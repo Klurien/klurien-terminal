@@ -1,0 +1,35 @@
+[project]
+name = "klurien-api"
+version = "0.1.0"
+description = "Klurien Terminal API — market data, provenance and research services"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168",
+    "uvicorn[standard]>=0.35",
+    "httpx>=0.28",
+    "sqlalchemy>=2.0.40",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.8",
+    "redis>=6.0",
+    "orjson>=3.10",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.11",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]  # FastAPI dependency injection uses call expressions in defaults

@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration. Everything has a safe local-development default."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "Klurien Terminal API"
+    version: str = "0.1.0"
+    env: str = "development"
+    log_level: str = "INFO"
+
+    api_prefix: str = "/api/v1"
+    database_url: str = "postgresql+psycopg:///klurien"
+    redis_url: str | None = None
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    rate_limit_per_minute: int = 180
+    quote_cache_ttl_s: int = 45
+
+    # Optional providers are reported as not_configured when these are absent.
+    fred_api_key: str | None = None
+    sec_user_agent: str = "Klurien Terminal research contact@example.com"
+
+    http_timeout_s: float = 15.0
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

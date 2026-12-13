@@ -1,0 +1,106 @@
+# KLURIEN TERMINAL
+
+A provenance-first market terminal for research: real quotes, real OHLCV
+history, instrument search and an explicit data-lineage rail. Built as an
+original project after auditing the open-source financial stack; no project was
+copied wholesale and every dataset names its provider.
+
+Current milestone: **M1 — Market dashboard, instrument search, historical charting.**
+
+## What is actually implemented
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Instrument catalog + search | Working | 59 curated instruments in PostgreSQL; external search via Yahoo when the provider allows it |
+| Batch quotes | Working | CNBC first for non-crypto, Binance first for crypto, Nasdaq/Yahoo fallbacks |
+| OHLCV charting | Working | TradingView Lightweight Charts 5.4.0, daily/weekly/monthly and intraday (1h/15m) |
+| Provenance rail | Working | Provider, timestamps, currency, units, frequency, delay, quality, license per response |
+| Watchlist + preferences | Working | Persisted in `localStorage` (single-user M1; auth is deferred) |
+| Backend persistence | Working | Bar sets and every provider fetch are stored in PostgreSQL |
+| Health reporting | Working | DB, cache and per-provider status with 5-minute provider cache |
+| Tests | Working | 47 backend tests (parsers, provenance, market service, API smoke) |
+
+There are no mock prices anywhere in the product. When a provider fails, the UI
+shows the failure and the API returns a structured error.
+
+## Stack
+
+- **Web:** Next.js 16.5.1 (App Router, Turbopack), React 19.3.1, TypeScript 5,
+  Tailwind CSS 4.3.3, TradingView Lightweight Charts 5.4.0.
+- **API:** Python 3.12, FastAPI, SQLAlchemy 2, Pydantic Settings, httpx.
+- **Data:** PostgreSQL 18 (TimescaleDB-ready hypertable created when the
+  extension exists), optional Redis (in-process TTL cache otherwise).
+- **Tooling:** `uv` for Python, npm for the web app, pytest, ruff, eslint.
+
+## Repository layout
+
+```
+klurien-terminal/
+├── apps/web/                  Next.js terminal UI
+│   └── src/
+│       ├── app/               layout, page, global terminal theme
+│       ├── components/        Terminal, ChartPanel, ChartCanvas, Watchlist, …
+│       └── lib/               typed API client, hooks, formatting
+├── services/api/              FastAPI service
+│   ├── app/
+│   │   ├── api/routes/        health, instruments, market, meta
+│   │   ├── providers/         Yahoo, Binance, CNBC, Nasdaq adapters
+│   │   ├── services/          market orchestration + provenance
+│   │   └── instruments_seed.py
+│   ├── migrations/            forward-only SQL migrations
+│   └── tests/                 backend test suite
+└── docs/                      audit, architecture, licensing, schema, roadmap
+```
+
+## Running locally
+
+Prerequisites: PostgreSQL running locally, Python 3.12, Node 26+, `uv`.
+
+```bash
+# 1. Database
+createdb klurien            # once
+createdb klurien_test       # once, for tests
+
+# 2. API
+cd services/api
+cp .env.example .env        # adjust DATABASE_URL if needed
+uv sync
+.venv/bin/python -m app.seed # optional: catalog is also seeded at startup
+.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# 3. Web
+cd apps/web
+npm install
+npm run dev                 # http://127.0.0.1:3000
+```
+
+The web app talks to `http://127.0.0.1:8000` by default; override with
+`NEXT_PUBLIC_KLURIEN_API`.
+
+## Verification
+
+```bash
+cd services/api && .venv/bin/python -m pytest && .venv/bin/ruff check app tests
+cd apps/web && npm run lint && npx tsc --noEmit && npm run build
+```
+
+## Data and licensing (read this)
+
+M1 uses **public, undocumented website endpoints** from CNBC, Nasdaq, Yahoo
+Finance and Binance. They are suitable for research and prototyping only; their
+terms prohibit redistribution and they have no SLA. Every API response carries
+the provider's license metadata and the UI displays it. See
+[docs/03-licensing.md](docs/03-licensing.md) and
+[docs/04-data-provenance.md](docs/04-data-provenance.md).
+
+This is not investment advice and not a production trading system.
+
+## Documentation
+
+- [00 — Open-source audit](docs/00-audit.md)
+- [01 — Feature comparison](docs/01-feature-matrix.md)
+- [02 — Architecture](docs/02-architecture.md)
+- [03 — Licensing constraints](docs/03-licensing.md)
+- [04 — Data provenance](docs/04-data-provenance.md)
+- [05 — Database schema](docs/05-schema.md)
+- [06 — Roadmap](docs/06-roadmap.md)

@@ -1,0 +1,264 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useMemo } from "react";
+
+import {
+  cacheLabel,
+  delayLabel,
+  formatCompact,
+  formatDateOnly,
+  formatPct,
+  formatPrice,
+  formatUtc,
+  pricePrecision,
+} from "@/lib/format";
+import type { BarsState } from "@/lib/hooks";
+
+const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
+  ssr: false,
+  loading: () => <div className="chart-loading">INITIALISING CHART ENGINE…</div>,
+});
+
+const DAILY_RANGES = [
+  { id: "1mo", label: "1M" },
+  { id: "3mo", label: "3M" },
+  { id: "6mo", label: "6M" },
+  { id: "ytd", label: "YTD" },
+  { id: "1y", label: "1Y" },
+  { id: "2y", label: "2Y" },
+] as const;
+
+const INTRADAY_RANGES = [
+  { id: "1d", label: "1D" },
+  { id: "5d", label: "5D" },
+] as const;
+
+const INTERVALS = [
+  { id: "1d", label: "D", title: "Daily" },
+  { id: "1wk", label: "W", title: "Weekly" },
+  { id: "1mo", label: "M", title: "Monthly" },
+  { id: "1h", label: "1H", title: "Hourly" },
+  { id: "15m", label: "15M", title: "15 minutes" },
+] as const;
+
+interface ChartPanelProps {
+  symbol: string;
+  interval: string;
+  range: string;
+  bars: BarsState;
+  onIntervalChange: (interval: string) => void;
+  onRangeChange: (range: string) => void;
+  onRefresh: () => void;
+}
+
+interface BarStats {
+  changePct: number | null;
+  high: number | null;
+  low: number | null;
+  volume: number | null;
+}
+
+function computeStats(bars: BarsState["envelope"]): BarStats {
+  const rows = bars?.data.bars ?? [];
+  if (rows.length === 0) return { changePct: null, high: null, low: null, volume: null };
+  const firstClose = rows[0].close;
+  const lastClose = rows[rows.length - 1].close;
+  let high = rows[0].high;
+  let low = rows[0].low;
+  let volume = 0;
+  let hasVolume = false;
+  for (const row of rows) {
+    if (row.high > high) high = row.high;
+    if (row.low < low) low = row.low;
+    if (row.volume != null) {
+      volume += row.volume;
+      hasVolume = true;
+    }
+  }
+  return {
+    changePct: firstClose !== 0 ? ((lastClose - firstClose) / firstClose) * 100 : null,
+    high,
+    low,
+    volume: hasVolume ? volume : null,
+  };
+}
+
+export default function ChartPanel({
+  symbol,
+  interval,
+  range,
+  bars,
+  onIntervalChange,
+  onRangeChange,
+  onRefresh,
+}: ChartPanelProps) {
+  const envelope = bars.envelope;
+  const meta = envelope?.meta;
+  const rows = envelope?.data.bars ?? [];
+  const units = meta?.units ?? "price";
+  const lastClose = rows[rows.length - 1]?.close ?? null;
+  const precision = pricePrecision(units, lastClose);
+  // Derive from the requested interval, not from a metadata field that only
+  // arrives after the fetch: the range selector must be correct while loading.
+  const isIntraday = ["1h", "15m", "5m"].includes(interval);
+  const stats = useMemo(() => computeStats(envelope), [envelope]);
+  const ranges = isIntraday ? INTRADAY_RANGES : DAILY_RANGES;
+  const qualityStatus = meta?.quality?.status ?? "unknown";
+  const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
+
+  return (
+    <section className="chart-panel panel" aria-label={`${symbol} price chart`}>
+      <div className="chart-toolbar">
+        <div className="toolbar-group" role="group" aria-label="Bar interval">
+          <span className="toolbar-label">TF</span>
+          {INTERVALS.map((option) => (
+            <button
+              key={option.id}
+              className={`toolbar-button ${interval === option.id ? "is-active" : ""}`}
+              onClick={() => onIntervalChange(option.id)}
+              title={option.title}
+              aria-pressed={interval === option.id}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="toolbar-divider" aria-hidden="true" />
+
+        <div className="toolbar-group" role="group" aria-label="Chart range">
+          <span className="toolbar-label">RANGE</span>
+          {ranges.map((option) => (
+            <button
+              key={option.id}
+              className={`toolbar-button ${range === option.id ? "is-active" : ""}`}
+              onClick={() => onRangeChange(option.id)}
+              aria-pressed={range === option.id}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="chart-toolbar-right">
+          {meta ? (
+            <>
+              <span className="toolbar-badge" title={meta.provider_name}>
+                {meta.provider.toUpperCase()}
+              </span>
+              <span className="toolbar-badge">{cacheLabel(meta.cache)}</span>
+              <span className={`toolbar-badge quality-${qualityStatus}`}>
+                {qualityStatus.toUpperCase()}
+              </span>
+            </>
+          ) : null}
+          <button
+            className={`refresh-button ${bars.loading ? "is-loading" : ""}`}
+            onClick={onRefresh}
+            disabled={bars.loading}
+            title="Refresh chart and quote snapshots"
+          >
+            ↻ REFRESH
+          </button>
+        </div>
+      </div>
+
+      <div className="chart-stage">
+        {bars.error ? (
+          <div className="chart-state chart-state-error" role="alert">
+            <span className="state-kicker">PROVIDER / API FAILURE</span>
+            <p className="state-title">No chart data loaded for {symbol}.</p>
+            <p className="state-detail">{bars.error}</p>
+            <p className="state-note">
+              The terminal does not substitute synthetic prices. Try another range, retry, or inspect the
+              provider status in the footer.
+            </p>
+            <button className="state-action" onClick={onRefresh}>
+              RETRY FETCH
+            </button>
+          </div>
+        ) : null}
+
+        {!bars.error && bars.loading && rows.length === 0 ? (
+          <div className="chart-state">
+            <span className="state-kicker">FETCHING OHLCV</span>
+            <p className="state-title">Requesting {symbol} · {interval} · {range}</p>
+            <p className="state-note">Waiting for a provider response. No placeholder series is drawn.</p>
+            <div className="loading-track" aria-hidden="true">
+              <span />
+            </div>
+          </div>
+        ) : null}
+
+        {!bars.error && !bars.loading && rows.length === 0 ? (
+          <div className="chart-state">
+            <span className="state-kicker">EMPTY SERIES</span>
+            <p className="state-title">The provider returned no usable bars.</p>
+            <p className="state-note">
+              This can happen outside market hours, for unsupported symbol/range pairs, or when upstream
+              validation rejected every row. The response metadata below is authoritative.
+            </p>
+          </div>
+        ) : null}
+
+        {rows.length > 0 && !bars.error ? (
+          <ChartCanvas
+            bars={rows}
+            symbol={envelope?.data.symbol ?? symbol}
+            precision={precision}
+            isIntraday={isIntraday}
+          />
+        ) : null}
+      </div>
+
+      <div className="chart-stats" aria-label="Series statistics">
+        <div className="stat-cell">
+          <span className="stat-label">PERIOD CHANGE</span>
+          <span className={`stat-value ${changeTone}`}>{formatPct(stats.changePct)}</span>
+          <span className="stat-note">first → last close</span>
+        </div>
+        <div className="stat-cell">
+          <span className="stat-label">RANGE HIGH</span>
+          <span className="stat-value">{formatPrice(stats.high, units)}</span>
+          <span className="stat-note">visible series</span>
+        </div>
+        <div className="stat-cell">
+          <span className="stat-label">RANGE LOW</span>
+          <span className="stat-value">{formatPrice(stats.low, units)}</span>
+          <span className="stat-note">visible series</span>
+        </div>
+        <div className="stat-cell">
+          <span className="stat-label">BARS</span>
+          <span className="stat-value">{rows.length > 0 ? rows.length : "—"}</span>
+          <span className="stat-note">{meta?.frequency ?? interval}</span>
+        </div>
+        <div className="stat-cell">
+          <span className="stat-label">VOLUME</span>
+          <span className="stat-value">{formatCompact(stats.volume)}</span>
+          <span className="stat-note">sum, if reported</span>
+        </div>
+        <div className="stat-cell">
+          <span className="stat-label">OBSERVED</span>
+          <span className="stat-value stat-value-small">
+            {meta?.observation_start ? formatDateOnly(meta.observation_start) : "—"}
+          </span>
+          <span className="stat-note">
+            {meta?.observation_end ? `to ${formatDateOnly(meta.observation_end)}` : "no observation end"}
+          </span>
+        </div>
+      </div>
+
+      <div className="chart-foot">
+        <span>
+          {meta ? `${delayLabel(meta.delay)} · ${meta.update_frequency}` : "No series metadata"}
+        </span>
+        <span>
+          {meta?.observation_end
+            ? `LAST BAR ${formatUtc(meta.observation_end, meta.bar_time_format === "epoch_seconds")}`
+            : "LAST BAR —"}
+        </span>
+      </div>
+    </section>
+  );
+}

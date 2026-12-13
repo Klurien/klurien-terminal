@@ -1,0 +1,31 @@
+KLURIEN TERMINAL
+Third-party notices
+
+This product includes software developed by third parties. The notices below
+are provided for attribution and must be preserved in distributions.
+
+--------------------------------------------------------------------------
+TradingView Lightweight Charts 5.4.0
+Created by TradingView, Inc.
+Licensed under the Apache License, Version 2.0.
+https://www.tradingview.com/lightweight-charts/
+https://github.com/tradingview/lightweight-charts
+
+The user interface displays "Charts by TradingView" with a link to
+https://www.tradingview.com/ as required by the attribution terms.
+
+--------------------------------------------------------------------------
+Next.js, React, Tailwind CSS, FastAPI, SQLAlchemy, Pydantic, httpx,
+Redis client, pytest and ruff are distributed under their respective
+MIT / BSD / Apache-2.0 licenses. Their full license texts are available in
+the installed packages (node_modules / Python site-packages).
+
+psycopg is distributed under the GNU Lesser General Public License v3.0
+with exceptions; it is used unmodified as a library.
+
+orjson is distributed under the Apache License 2.0 / MIT dual license.
+
+Uvicorn is distributed under the BSD 3-Clause license.
+
+Market data displayed by this prototype comes from public, unofficial
+provider endpoints and is NOT redistributable. See docs/03-licensing.md.
