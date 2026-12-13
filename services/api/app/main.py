@@ -41,12 +41,17 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     configure_logging(settings.log_level)
     logger.info("Starting %s %s", settings.app_name, settings.version)
-    if init_database():
-        try:
-            with SessionLocal() as session:
-                seed_instruments(session)
-        except Exception:  # noqa: BLE001
-            logger.exception("Instrument seeding failed; API remains available")
+    if settings.auto_migrate:
+        if init_database():
+            try:
+                with SessionLocal() as session:
+                    seed_instruments(session)
+            except Exception:  # noqa: BLE001
+                logger.exception("Instrument seeding failed; API remains available")
+    else:
+        # Serverless: migrations and seeding are run by an operator against the
+        # managed database; cold starts only connect.
+        logger.info("Startup migrations disabled (AUTO_MIGRATE=false)")
     alert_task = asyncio.create_task(alert_loop()) if settings.alerts_enabled else None
     try:
         yield

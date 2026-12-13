@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import time
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,11 +20,14 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models import CompanyFactSnapshot, CompanyFiling, CompanyProfile
+from app.db import SessionLocal
+from app.models import CompanyFactSnapshot, CompanyFiling, CompanyProfile, ProviderFetch
 from app.providers.base import ProviderError
 from app.providers.registry import registry
 from app.providers.sec import FACTS_URL, SUBMISSIONS_URL, SecEdgarProvider
 from app.services.provenance import iso_utc
+
+logger = logging.getLogger(__name__)
 
 sec: SecEdgarProvider = registry.get("sec_edgar")  # type: ignore[assignment]
 
@@ -118,6 +123,35 @@ class CompanyService:
     def __init__(self, db: Session) -> None:
         self.db = db
 
+    def _record_sec(
+        self,
+        dataset: str,
+        symbol: str,
+        status: str,
+        started: float,
+        error_code: str | None = None,
+        detail: str | None = None,
+    ) -> None:
+        """Log SEC calls so the Data Center freshness panel reflects company data."""
+        try:
+            # A separate short session keeps the request transaction untouched.
+            with SessionLocal() as log_db:
+                log_db.add(
+                    ProviderFetch(
+                        provider=sec.meta.id,
+                        dataset=dataset,
+                        symbol=symbol,
+                        status=status,
+                        latency_ms=int((time.perf_counter() - started) * 1000),
+                        error_code=error_code,
+                        error_detail=(detail or "")[:2000] or None,
+                        requested_at=datetime.now(UTC),
+                    )
+                )
+                log_db.commit()
+        except Exception:  # noqa: BLE001 - observability must not mask the result
+            logger.exception("Could not record SEC provider fetch")
+
     # ---------------------------------------------------------------- profile
     def _profile(self, symbol: str, force: bool = False) -> tuple[CompanyProfile, str]:
         symbol = symbol.strip().upper()
@@ -135,7 +169,12 @@ class CompanyService:
                 status_code=404,
                 detail="The SEC ticker directory has no CIK for this symbol.",
             )
-        submissions = sec.submissions(cik)
+        started = time.perf_counter()
+        try:
+            submissions = sec.submissions(cik)
+        except ProviderError as exc:
+            self._record_sec("company.profile", symbol, "error", started, exc.code, exc.detail or exc.message)
+            raise
         source_url = SUBMISSIONS_URL.format(cik=cik)
 
         profile = existing or CompanyProfile(symbol=symbol, cik=cik, name=symbol)
@@ -157,6 +196,7 @@ class CompanyService:
         self._store_filings(symbol, cik, submissions, now)
         self.db.commit()
         self.db.refresh(profile)
+        self._record_sec("company.profile", symbol, "ok", started)
         return profile, "miss"
 
     def _store_filings(self, symbol: str, cik: str, submissions: dict[str, Any], now: datetime) -> None:
@@ -302,7 +342,19 @@ class CompanyService:
         if latest and not force and now - latest.retrieved_at < FACTS_TTL:
             return latest, "db_hit"
 
-        payload = sec.company_facts(profile.cik)
+        started = time.perf_counter()
+        try:
+            payload = sec.company_facts(profile.cik)
+        except ProviderError as exc:
+            self._record_sec(
+                "company.statements",
+                profile.symbol,
+                "error",
+                started,
+                exc.code,
+                exc.detail or exc.message,
+            )
+            raise
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         digest = f"sha256:{hashlib.sha256(canonical.encode('utf-8')).hexdigest()}"
         if latest and latest.content_hash == digest:
@@ -321,6 +373,7 @@ class CompanyService:
         self.db.add(snapshot)
         self.db.commit()
         self.db.refresh(snapshot)
+        self._record_sec("company.statements", profile.symbol, "ok", started)
         return snapshot, "miss"
 
     def statements(

@@ -27,8 +27,12 @@ import type {
   WorkspacesEnvelope,
 } from "./types";
 
+const CONFIGURED_API = process.env.NEXT_PUBLIC_KLURIEN_API?.replace(/\/$/, "");
+// In production the terminal and the API are served from one Vercel Services
+// domain, so relative URLs keep session cookies first-party. Local development
+// talks to the API on its own port.
 const API_BASE =
-  process.env.NEXT_PUBLIC_KLURIEN_API?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
+  CONFIGURED_API ?? (process.env.NODE_ENV === "production" ? "" : "http://127.0.0.1:8000");
 
 export class ApiError extends Error {
   readonly code: string;
@@ -45,7 +49,9 @@ export class ApiError extends Error {
 }
 
 function buildUrl(path: string, params?: Record<string, string | number | undefined>): string {
-  const url = new URL(`${API_BASE}${path}`);
+  const origin =
+    API_BASE || (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3000");
+  const url = new URL(`${origin}${path}`);
   if (params) {
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined && value !== "") {
@@ -102,7 +108,8 @@ async function request<T>(
       throw error;
     }
     throw new ApiError(
-      `Cannot reach the Klurien API at ${API_BASE}. Start the backend or check NEXT_PUBLIC_KLURIEN_API.`,
+      `Cannot reach the Klurien API at ${API_BASE || "the same-origin /api route"}. ` +
+        "Start the backend or check NEXT_PUBLIC_KLURIEN_API.",
       "network_error",
       0,
     );
@@ -311,4 +318,4 @@ export const api = {
   },
 };
 
-export const apiBase = API_BASE;
+export const apiBase = API_BASE || "same-origin";

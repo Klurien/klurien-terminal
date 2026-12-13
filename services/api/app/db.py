@@ -18,9 +18,9 @@ _SCHEMA_LOCK_ID = 7_270_012
 engine = create_engine(
     settings.database_url,
     pool_pre_ping=True,
-    pool_size=5,
-    max_overflow=5,
-    connect_args={"connect_timeout": 3},
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
+    connect_args={"connect_timeout": 5},
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

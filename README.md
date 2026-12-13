@@ -5,7 +5,9 @@ history, instrument search and an explicit data-lineage rail. Built as an
 original project after auditing the open-source financial stack; no project was
 copied wholesale and every dataset names its provider.
 
-Current milestone: **M2 — Institutional foundation** (M1 market terminal is complete).
+Current milestone: **M3 — Financial intelligence** (M2 institutional foundation is working).
+
+**Live:** https://klurien-terminal.vercel.app · **Repo:** private (`Klurien/klurien-terminal`)
 See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the audit, scope and
 verified status.
 
@@ -122,3 +124,4 @@ This is not investment advice and not a production trading system.
 - [06 — Roadmap](docs/06-roadmap.md)
 - [07 — M2 institutional foundation](docs/07-m2-foundation.md)
 - [08 — Company intelligence (SEC EDGAR)](docs/08-company-intelligence.md)
+- [09 — Deployment](docs/09-deployment.md)

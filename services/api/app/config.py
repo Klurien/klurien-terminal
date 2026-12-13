@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,11 +13,17 @@ class Settings(BaseSettings):
 
     app_name: str = "Klurien Terminal API"
     version: str = "0.1.0"
-    env: str = "development"
+    # KLURIEN_ENV is the documented name; ENV remains accepted for compatibility.
+    env: str = Field(default="development", validation_alias=AliasChoices("KLURIEN_ENV", "ENV"))
     log_level: str = "INFO"
 
     api_prefix: str = "/api/v1"
     database_url: str = "postgresql+psycopg:///klurien"
+    # Serverless deployments disable startup migrations and run them from an
+    # operator machine against the managed database instead.
+    auto_migrate: bool = True
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
     redis_url: str | None = None
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
@@ -39,6 +46,16 @@ class Settings(BaseSettings):
     sec_user_agent: str = "Klurien Terminal research contact@example.com"
 
     http_timeout_s: float = 15.0
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        """Accept the URL forms managed Postgres providers hand out."""
+        if value.startswith("postgres://"):
+            return "postgresql+psycopg://" + value.removeprefix("postgres://")
+        if value.startswith("postgresql://"):
+            return "postgresql+psycopg://" + value.removeprefix("postgresql://")
+        return value
 
     @property
     def cors_origin_list(self) -> list[str]:
