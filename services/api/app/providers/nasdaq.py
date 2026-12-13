@@ -13,6 +13,7 @@ from app.providers.base import (
     LicenseInfo,
     MarketDataProvider,
     OHLCVResult,
+    ProviderCapabilities,
     ProviderError,
     ProviderHealth,
     ProviderMeta,
@@ -132,6 +133,18 @@ class NasdaqProvider(MarketDataProvider):
         ),
         homepage="https://www.nasdaq.com",
         delay_policy="delayed",
+        capabilities=ProviderCapabilities(
+            asset_classes=("equity", "etf", "fixed_income", "index"),
+            intervals=("1d", "1wk", "1mo"),
+            realtime="delayed",
+            authentication="none",
+            redistribution="prohibited",
+            historical_depth="Deep US daily history, capped at 5,000 rows per request.",
+            notes=(
+                "Undocumented website endpoints; no SLA.",
+                "Weekly/monthly bars are aggregated locally from daily bars.",
+            ),
+        ),
     )
 
     def __init__(self) -> None:

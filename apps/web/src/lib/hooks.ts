@@ -6,8 +6,10 @@ import { api, ApiError } from "./api";
 import type {
   HealthEnvelope,
   OhlcvEnvelope,
+  ProvidersEnvelope,
   QuoteEnvelope,
   QuoteError,
+  User,
 } from "./types";
 
 function errorMessage(error: unknown): string {
@@ -179,6 +181,71 @@ export function useHealth(refreshTick = 0): HealthState {
   }, [refreshTick]);
 
   return state;
+}
+
+export interface SessionState {
+  user: User | null;
+  loading: boolean;
+  error: string | null;
+  refresh: () => void;
+}
+
+export function useSession(): SessionState {
+  const [state, setState] = useState<{ user: User | null; loading: boolean; error: string | null }>({
+    user: null,
+    loading: true,
+    error: null,
+  });
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .me()
+      .then((response) => {
+        if (active) setState({ user: response.data.user, loading: false, error: null });
+      })
+      .catch((error) => {
+        if (active) setState({ user: null, loading: false, error: errorMessage(error) });
+      });
+    return () => {
+      active = false;
+    };
+  }, [tick]);
+
+  return { ...state, refresh: () => setTick((value) => value + 1) };
+}
+
+export interface ProvidersState {
+  envelope: ProvidersEnvelope | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export function useProviders(open: boolean, refreshTick = 0): ProvidersState {
+  const [state, setState] = useState<ProvidersState>({
+    envelope: null,
+    loading: false,
+    error: null,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    api
+      .providers(controller.signal)
+      .then((envelope) => setState({ envelope, loading: false, error: null }))
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setState({ envelope: null, loading: false, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, [open, refreshTick]);
+
+  return {
+    ...state,
+    loading: open && state.envelope === null && state.error === null,
+  };
 }
 
 export function useClock(): Date | null {

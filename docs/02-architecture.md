@@ -16,12 +16,18 @@
 │ FastAPI (services/api)                                              │
 │                                                                     │
 │  Routes            /health                                          │
+│                    /api/v1/auth/{register,login,logout,me}          │
+│                    /api/v1/watchlists[/{id}/items]                  │
+│                    /api/v1/workspaces[/{id}]                        │
 │                    /api/v1/instruments[/{symbol}]                   │
 │                    /api/v1/market/{ohlcv,quote,quotes,search}       │
 │                    /api/v1/meta/providers                           │
 │                                                                     │
+│  Identity          scrypt password hashes, SHA-256 session tokens,  │
+│                    httpOnly cookies, owner-scoped queries           │
+│                                                                     │
 │  MarketService     provider routing, fallback, caching, envelope    │
-│                    assembly, fetch logging                          │
+│                    assembly, content hashing, fetch logging         │
 │                                                                     │
 │  Providers         cnbc ── nasdaq ── yahoo ── binance                │
 │                    (MarketDataProvider interface)                   │
@@ -33,9 +39,11 @@
 ┌──────────────▼────────────────┐   ┌──────────▼──────────────────────┐
 │ PostgreSQL 18                 │   │ Redis (optional)                │
 │  instruments                  │   │  quote snapshots                │
-│  bar_sets                     │   │  fallback: in-process TTL cache │
+│  bar_sets (+ content_hash)     │   │  fallback: in-process TTL cache │
 │  price_bars (hypertable-ready) │   └─────────────────────────────────┘
 │  provider_fetches             │                │
+│  users / sessions             │                │
+│  watchlists / workspaces      │                │
 └───────────────────────────────┘                │
                │                                 │
                └──────── public HTTP upstreams ──┘
@@ -59,6 +67,24 @@
    the provenance envelope is returned.
 7. The UI renders candles only from `data.bars`; `meta` drives the badges,
    stats and provenance rail.
+
+## Request flow: identity and user state (M2)
+
+1. `POST /api/v1/auth/register` or `/login` validates input, throttles by
+   IP + identity, and verifies a scrypt hash.
+2. A random 32-byte token is returned in an httpOnly, SameSite=Lax cookie.
+   Only its SHA-256 hash is stored in `sessions`, with an expiry.
+3. `get_current_user` resolves cookie or bearer token, rejects revoked/expired
+   sessions and inactive users.
+4. Watchlist and workspace queries are filtered by `user_id`; a foreign id
+   returns 404 rather than leaking existence.
+5. `GET /auth/me` distinguishes signed-in from signed-out without an error, so
+   the UI can fall back to local storage silently.
+
+The frontend keeps watchlist and layout state in `localStorage` when signed out,
+and reconciles to the server watchlist on sign-in (server wins; edits are
+debounced back). The Data Center reads the provider capability/freshness
+directory from `/api/v1/meta/providers`.
 
 ## Failure behaviour
 

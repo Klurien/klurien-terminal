@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -8,6 +9,66 @@ from sqlalchemy.orm import Session
 from app.models import Instrument
 
 logger = logging.getLogger(__name__)
+
+# Exchange-level reference metadata. Country is the listing venue's country;
+# the timezone is the one used to interpret that venue's trading day. These are
+# descriptive fields, not a claim that Klurien has licensed data for the venue.
+EXCHANGE_METADATA: dict[str, tuple[str, str, str]] = {
+    "NASDAQ": ("US", "America/New_York", "XNYS"),
+    "NYSE": ("US", "America/New_York", "XNYS"),
+    "NYSEARCA": ("US", "America/New_York", "XNYS"),
+    "CBOE": ("US", "America/New_York", "XNYS"),
+    "COMEX": ("US", "America/New_York", "XCME"),
+    "NYMEX": ("US", "America/New_York", "XNYM"),
+    "CBOT": ("US", "America/Chicago", "XCBT"),
+    "ICE": ("US", "America/New_York", "IFUS"),
+    "FX": ("GLOBAL", "America/New_York", "24/5"),
+    "CCC": ("GLOBAL", "UTC", "24/7"),
+    "LSE": ("GB", "Europe/London", "XLON"),
+    "XETRA": ("DE", "Europe/Berlin", "XETR"),
+    "JPX": ("JP", "Asia/Tokyo", "XTKS"),
+    "HKEX": ("HK", "Asia/Hong_Kong", "XHKG"),
+}
+
+# Venue exceptions that a single exchange-level row cannot express.
+SYMBOL_METADATA_OVERRIDES: dict[str, tuple[str, str, str]] = {
+    "BZ=F": ("GB", "Europe/London", "IFEU"),  # ICE Futures Europe
+    "DX-Y.NYB": ("US", "America/New_York", "IFUS"),  # ICE Futures U.S.
+}
+
+INSTRUMENT_TYPE_BY_ASSET_CLASS = {
+    "equity": "EQUITY",
+    "etf": "ETF",
+    "index": "INDEX",
+    "fx": "FX",
+    "commodity": "FUTURE",
+    "crypto": "CRYPTO",
+    "fixed_income": "BOND_FUND",
+    "derivative": "DERIVATIVE",
+}
+SYMBOL_INSTRUMENT_TYPE_OVERRIDES = {"^TNX": "YIELD_INDEX"}
+
+PROTOTYPE_DATA_NOTE = (
+    "Served from public unofficial endpoints for research/prototyping. "
+    "Redistribution is prohibited and no SLA exists; a licensed feed is required for production."
+)
+
+
+def _metadata_for(symbol: str, exchange: str, asset_class: str) -> dict[str, str]:
+    country, timezone, calendar = SYMBOL_METADATA_OVERRIDES.get(
+        symbol, EXCHANGE_METADATA.get(exchange, ("GLOBAL", "UTC", "24/7"))
+    )
+    return {
+        "country": country,
+        "timezone": timezone,
+        "trading_calendar": calendar,
+        "instrument_type": SYMBOL_INSTRUMENT_TYPE_OVERRIDES.get(
+            symbol, INSTRUMENT_TYPE_BY_ASSET_CLASS.get(asset_class, "INSTRUMENT")
+        ),
+        "data_status": "prototype_public",
+        "data_status_note": PROTOTYPE_DATA_NOTE,
+    }
+
 
 # Curated launch catalog. Every row resolves to a real provider symbol; the
 # provider remains the source of truth and missing data is reported, not filled.
@@ -103,6 +164,8 @@ def seed_instruments(session: Session) -> int:
             "provider_symbol": symbol,
             "active": True,
             "sort_order": sort_order,
+            "updated_at": datetime.now(UTC),
+            **_metadata_for(symbol, exchange, asset_class),
         }
         for symbol, name, asset_class, exchange, currency, units, sort_order in INSTRUMENTS
     ]
@@ -119,6 +182,13 @@ def seed_instruments(session: Session) -> int:
             "provider_symbol": statement.excluded.provider_symbol,
             "active": statement.excluded.active,
             "sort_order": statement.excluded.sort_order,
+            "country": statement.excluded.country,
+            "timezone": statement.excluded.timezone,
+            "trading_calendar": statement.excluded.trading_calendar,
+            "instrument_type": statement.excluded.instrument_type,
+            "data_status": statement.excluded.data_status,
+            "data_status_note": statement.excluded.data_status_note,
+            "updated_at": statement.excluded.updated_at,
         },
     )
     session.execute(statement)

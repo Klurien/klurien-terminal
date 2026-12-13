@@ -248,6 +248,7 @@ class MarketService:
             observation_end=result.bars[-1].ts,
             row_count=len(result.bars),
             meta=meta,
+            content_hash=meta.get("content_hash"),
         )
         barset.bars = [
             PriceBar(

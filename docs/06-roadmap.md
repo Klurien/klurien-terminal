@@ -1,9 +1,10 @@
 # 06 — Roadmap
 
-Milestones are capability gates, not dates. A milestone ships only when its
-data sources, provenance and failure states are real.
+Milestones are capability gates, not dates. A milestone ships only when its data
+sources, provenance and failure states are real. Numbering follows the M2 master
+directive (institutional foundation first).
 
-## M1 — Market terminal (current, working)
+## M1 — Market terminal (complete)
 
 - [x] Monorepo, PostgreSQL schema + forward-only migrations.
 - [x] Provider abstraction with CNBC, Nasdaq, Yahoo and Binance adapters.
@@ -11,43 +12,82 @@ data sources, provenance and failure states are real.
 - [x] OHLCV history: daily/weekly/monthly and 1h/15m intraday.
 - [x] Append-only bar persistence and provider fetch log.
 - [x] Curated catalog (59 instruments) and local search.
-- [x] Dark terminal UI with command search (`⌘K` / `/`), chart controls,
-      stats, watchlist, provenance rail, status bar, responsive layout.
-- [x] Backend tests (47) and clean lint/type/build for the web app.
-- [ ] Server-side watchlists and user accounts (moved to M5).
-- [ ] Licensed production market-data feed (external dependency).
+- [x] Dark terminal UI with command search, chart controls, stats, watchlist,
+      provenance rail, status bar and responsive layout.
+- [x] Backend tests and clean lint/type/build for the web app.
 
 Known M1 limits: public unofficial endpoints, ~2-year CNBC daily history,
 Yahoo rate limits, no futures quotes, single user, `localStorage` preferences.
 
-## M2 — Economic, company and news intelligence
+## M2 — Institutional foundation (in progress)
 
-- Economic calendar and macro series (FRED/ECB/World Bank adapters; keys
-  required, reported as `not_configured` until then).
-- Company profiles, fundamentals and SEC filings (EDGAR adapter with a proper
-  user agent).
-- News ingestion with source, timestamp and sentiment provenance.
-- Global search across instruments, companies, events and news.
+Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 
-## M3 — Quant and portfolio research
+- [x] Instrument master fields with verified venue metadata and nullable
+      ISIN/FIGI/CUSIP (no invented identifiers).
+- [x] Provider capability registry exposed by the Data Center API.
+- [x] Data freshness from the provider fetch log.
+- [x] Content-addressed bar sets (`sha256:` provenance hashes).
+- [x] Users, scrypt password hashing, hashed session tokens, httpOnly cookies.
+- [x] Server-side default watchlists with local fallback.
+- [x] Saved workspace layouts.
+- [x] Data Center UI and sign-in/registration UI.
+- [ ] Alerts, scheduled automation and WebSocket streams.
+- [ ] Multi-panel dockable workspace.
+- [ ] API keys, admin center, organization/RBAC enforcement.
+- [ ] Email verification, password reset, CSRF tokens.
+- [ ] CI, browser E2E suite in the repository, dependency scanning, backups.
+- [ ] Licensed production market-data feed (external commercial dependency).
 
-- Returns/risk analytics (independently implemented; QuantLib/Riskfolio/
-  QuantStats may be adopted under their permissive licenses).
-- Portfolio construction and backtesting. vectorbt stays out unless its
-  Commons Clause is resolved or an independent engine is built.
-- Derivatives modeling with a licensed feed (re-activates `ES=F`/`NQ=F`).
+## M3 — Financial intelligence
 
-## M4 — AI research workspace
+- Company profiles, standardized statements, fundamentals, estimates.
+- Corporate events, dividends/splits, ownership and filings.
+- Economic indicators and central-bank data (FRED/ECB/World Bank adapters,
+  keys required and reported as `not_configured` until then).
+- Fixed-income basics: yield curves, duration, bond math.
+- News and event intelligence with source attribution.
+- Research document library with full-text search and citations.
+- Company comparison and transparent financial modelling.
 
-- Retrieval over filings/news/economic data with citations.
-- Research notes, saved queries and reproducible prompts.
-- Model/provider abstraction with explicit data-retention settings.
+## M4 — Quantitative intelligence
 
-## M5 — Workspaces, auth and collaboration
+- Quant Lab with reproducible experiments.
+- Descriptive statistics, correlations, regressions, stationarity and
+  cointegration tests.
+- Portfolio analytics, risk metrics, scenario and stress analysis.
+- Backtesting with explicit costs, slippage, out-of-sample and walk-forward
+  evaluation and bias labelling.
+- Independent implementations; vectorbt stays excluded while its Commons
+  Clause applies.
 
-- Users, sessions, RBAC, server-side watchlists and preferences.
-- Shared workspaces, saved layouts and command palette actions.
-- Audit trail for research actions.
+## M5 — AI research system
+
+- Research agent over controlled, typed tools.
+- Specialized agents (market, fundamentals, macro, quant, risk, documents,
+  synthesis).
+- Evidence-linked answers, execution logs, token/cost monitoring and
+  permissions.
+- Research sessions, report generation and the reproducibility engine
+  (question, dataset hashes, sources, calculations, assumptions, model version,
+  final report).
+
+## M6 — Institutional operations
+
+- Organizations, team workspaces, enforced RBAC.
+- Audit logs, API key management and data access policies.
+- Alerts, monitoring, scheduled research and reporting.
+- Admin center for users, providers, queues, errors and usage.
+- PDF/CSV/XLSX/JSON exports with methodology and citations.
+
+## M7 — Advanced market infrastructure
+
+- Derivatives analytics, volatility surfaces, futures curves.
+- Advanced fixed income and global coverage expansion.
+- Paper trading and isolated broker connectivity interfaces.
+- Enterprise deployment options. Live transaction execution remains a
+  separate, gated project requiring legal, compliance, security and
+  authorization review.
 
 ## Engineering invariants for every milestone
 
@@ -57,4 +97,4 @@ Yahoo rate limits, no futures quotes, single user, `localStorage` preferences.
 3. Delayed or historical data is never labelled live.
 4. Missing data and provider failures are visible to the user.
 5. Licenses are checked before a dependency ships.
-6. Tests and lint must pass before a milestone is called done.
+6. Every feature is implemented end-to-end and tested before it is called done.

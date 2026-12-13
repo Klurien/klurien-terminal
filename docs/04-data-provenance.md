@@ -21,6 +21,7 @@ Every market response from the Klurien API is an envelope:
     "currency": "USD",
     "units": "index_points",
     "frequency": "1d",
+    "content_hash": "sha256:57e3dd12…",
     "update_frequency": "daily after exchange close",
     "delay": "end_of_day",
     "is_live": false,
@@ -44,6 +45,7 @@ Every market response from the Klurien API is an envelope:
 | `served_at` | When the response was assembled (UTC). |
 | `observation_start` / `observation_end` | The actual time span of the returned bars. |
 | `frequency` / `update_frequency` | Bar interval and the provider's expected cadence. |
+| `content_hash` | `sha256:` over the canonical bar payload (symbol, interval, time format, timestamps and 8-decimal values). Identifies the dataset content independently of fetch time. |
 | `delay` | `end_of_day`, `delayed`, `delayed_or_realtime_unverified`, `near_realtime_public`, `indicative_delayed`. |
 | `is_live` | Always `false` in M1: no source is verified real-time. |
 | `cache` | `miss`, `db_hit` or `cache_hit`. |
@@ -70,6 +72,20 @@ Every market response from the Klurien API is an envelope:
    intraday bars are epoch seconds.
 6. **Currency and units are explicit.** FX uses `exchange_rate`, the 10-year
    yield uses `percent`, indices use `index_points`, everything else `price`.
+
+## Reproducibility
+
+Every new bar set is content-addressed. The hash is computed from values
+formatted at the database's 8-decimal scale and timestamps at second-precision
+UTC, so a hash recomputed from stored `NUMERIC` values matches the hash recorded
+at ingestion. Two fetches of the same content share a hash but keep separate
+provenance rows (provider, retrieval time, latency); a changed value produces a
+different hash. Pre-M2 bar sets have no hash and are displayed as
+"unavailable (pre-M2)" rather than being hashed retroactively.
+
+This is the substrate for the Research Reproducibility Engine: a future
+research run can reference exact bar-set hashes, document snapshots and model
+versions and be re-verified later.
 
 ## Quality checks currently emitted
 

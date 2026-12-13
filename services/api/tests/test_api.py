@@ -25,7 +25,15 @@ def test_instruments_list_and_detail(client: TestClient) -> None:
 
     detail = client.get("/api/v1/instruments/AAPL")
     assert detail.status_code == 200
-    assert detail.json()["name"] == "Apple Inc."
+    instrument = detail.json()
+    assert instrument["name"] == "Apple Inc."
+    # Verified reference metadata; identifiers remain null rather than invented.
+    assert instrument["country"] == "US"
+    assert instrument["timezone"] == "America/New_York"
+    assert instrument["trading_calendar"] == "XNYS"
+    assert instrument["data_status"] == "prototype_public"
+    assert instrument["isin"] is None
+    assert instrument["figi"] is None
 
 
 def test_unknown_instrument_returns_structured_404(client: TestClient) -> None:
@@ -73,6 +81,7 @@ def test_health_reports_checks_without_network(client: TestClient, monkeypatch) 
     assert body["checks"]["database"]["status"] == "ok"
     assert body["checks"]["cache"]["backend"] == "memory"
     assert body["checks"]["providers"][0]["provider"] == "fixture"
+    assert isinstance(body["checks"]["data_freshness"], dict)
 
 
 def test_provider_registry_metadata_is_licensed(client: TestClient, monkeypatch) -> None:
@@ -85,3 +94,11 @@ def test_provider_registry_metadata_is_licensed(client: TestClient, monkeypatch)
         assert item["license"]["name"]
         assert item["license"]["terms_url"].startswith("http")
         assert item["delay_policy"]
+        assert item["capabilities"]["asset_classes"]
+        assert item["capabilities"]["intervals"]
+        assert item["capabilities"]["realtime"] != "licensed_realtime"
+        assert item["capabilities"]["redistribution"] == item["license"]["redistribution"]
+        assert item["freshness"]["status"] in {"fresh", "stale", "unknown"}
+    cnbc = {item["id"]: item for item in providers}["cnbc"]
+    assert cnbc["capabilities"]["realtime"] == "delayed"
+    assert cnbc["license"]["redistribution"] == "prohibited"

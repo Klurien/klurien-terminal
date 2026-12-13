@@ -1,15 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
+import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
 import ProvenancePanel from "./ProvenancePanel";
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
 import Watchlist from "./Watchlist";
-import { useBars, useHealth, usePersistentState, useQuotes } from "@/lib/hooks";
+import WorkspacePanel from "./WorkspacePanel";
+import { api } from "@/lib/api";
+import {
+  useBars,
+  useHealth,
+  usePersistentState,
+  useQuotes,
+  useSession,
+} from "@/lib/hooks";
 
 const MAX_WATCHLIST = 12;
 
@@ -48,6 +58,18 @@ export default function Terminal() {
   const [searchIntent, setSearchIntent] = useState<SearchIntent>("view");
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [dataCenterOpen, setDataCenterOpen] = useState(false);
+
+  const session = useSession();
+  const [serverWatchlist, setServerWatchlist] = useState<{ userId: string; id: string } | null>(
+    null,
+  );
+  const watchlistSynced = useRef(false);
+  const lastPushedWatchlist = useRef("");
+  const serverWatchlistId =
+    session.user && serverWatchlist?.userId === session.user.id ? serverWatchlist.id : null;
 
   const watchlist = useMemo(() => {
     if (!Array.isArray(storedWatchlist)) return DEFAULT_WATCHLIST;
@@ -142,6 +164,79 @@ export default function Terminal() {
     [range, setInterval, setRange],
   );
 
+  // When a session appears, the server's default watchlist becomes the source
+  // of truth. Local storage keeps working when signed out.
+  useEffect(() => {
+    if (!session.user) {
+      watchlistSynced.current = false;
+      lastPushedWatchlist.current = "";
+      return;
+    }
+    const userId = session.user.id;
+    let active = true;
+    api
+      .watchlists()
+      .then((response) => {
+        if (!active) return;
+        const watchlists = response.data.watchlists;
+        const primary = watchlists.find((item) => item.is_default) ?? watchlists[0];
+        if (!primary) return;
+        setServerWatchlist({ userId, id: primary.id });
+        lastPushedWatchlist.current = JSON.stringify(primary.symbols);
+        watchlistSynced.current = true;
+        if (primary.symbols.length > 0) setStoredWatchlist(primary.symbols);
+      })
+      .catch(() => {
+        watchlistSynced.current = false;
+      });
+    return () => {
+      active = false;
+    };
+  }, [session.user, setStoredWatchlist]);
+
+  // Push local edits to the server, debounced. Setting the watchlist from the
+  // server above updates lastPushedWatchlist so it does not echo back.
+  useEffect(() => {
+    if (!session.user || !serverWatchlistId || !watchlistSynced.current) return;
+    const serialized = JSON.stringify(watchlist);
+    if (serialized === lastPushedWatchlist.current) return;
+    const timer = window.setTimeout(() => {
+      api
+        .replaceWatchlistItems(serverWatchlistId, watchlist)
+        .then(() => {
+          lastPushedWatchlist.current = serialized;
+        })
+        .catch(() => {
+          setNotice("Watchlist changes could not be saved to the server.");
+        });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [watchlist, serverWatchlistId, session.user]);
+
+  const currentLayout = useMemo(
+    () => ({ symbol: active, interval, range: effectiveRange, watchlist }),
+    [active, interval, effectiveRange, watchlist],
+  );
+
+  const applyLayout = useCallback(
+    (layout: Record<string, unknown>) => {
+      if (typeof layout.symbol === "string" && layout.symbol.trim()) {
+        setStoredActive(cleanSymbol(layout.symbol));
+      }
+      if (typeof layout.interval === "string") setInterval(layout.interval);
+      if (typeof layout.range === "string") setRange(layout.range);
+      if (Array.isArray(layout.watchlist)) {
+        const symbols = layout.watchlist
+          .filter((item): item is string => typeof item === "string")
+          .map(cleanSymbol)
+          .filter(Boolean)
+          .slice(0, MAX_WATCHLIST);
+        if (symbols.length > 0) setStoredWatchlist(symbols);
+      }
+    },
+    [setInterval, setRange, setStoredActive, setStoredWatchlist],
+  );
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -179,7 +274,21 @@ export default function Terminal() {
 
   return (
     <div className="terminal-shell">
-      <TopBar onOpenSearch={() => openSearch("view")} />
+      <TopBar
+        user={session.user}
+        sessionLoading={session.loading}
+        onOpenSearch={() => openSearch("view")}
+        onOpenAuth={() => setAuthOpen(true)}
+        onOpenWorkspaces={() => setWorkspaceOpen(true)}
+        onLogout={async () => {
+          try {
+            await api.logout();
+          } catch {
+            // The local session state is refreshed regardless.
+          }
+          session.refresh();
+        }}
+      />
 
       <main className="terminal-grid">
         <Watchlist
@@ -239,7 +348,12 @@ export default function Terminal() {
         <ProvenancePanel symbol={active} bars={bars} quote={activeQuote} />
       </main>
 
-      <StatusBar health={health} meta={meta} barsError={bars.error} />
+      <StatusBar
+        health={health}
+        meta={meta}
+        barsError={bars.error}
+        onOpenDataCenter={() => setDataCenterOpen(true)}
+      />
 
       <CommandSearch
         key={searchOpen ? "search-open" : "search-closed"}
@@ -253,6 +367,27 @@ export default function Terminal() {
           }
         }}
       />
+
+      <AuthPanel
+        key={authOpen ? "auth-open" : "auth-closed"}
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onSuccess={session.refresh}
+      />
+
+      <WorkspacePanel
+        open={workspaceOpen}
+        signedIn={Boolean(session.user)}
+        currentLayout={currentLayout}
+        onClose={() => setWorkspaceOpen(false)}
+        onLoad={applyLayout}
+        onRequestSignIn={() => {
+          setWorkspaceOpen(false);
+          setAuthOpen(true);
+        }}
+      />
+
+      <DataCenter open={dataCenterOpen} onClose={() => setDataCenterOpen(false)} />
 
       {notice ? (
         <div className="terminal-toast" role="status">

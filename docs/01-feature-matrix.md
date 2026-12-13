@@ -13,12 +13,12 @@ studied the capability; it does not mean code was reused.
 | Explicit per-dataset provenance | Partial | Partial | No | No | No | Exchange metadata | **Yes** (mandatory envelope) |
 | Provider health surface | Yes | Yes | — | — | — | Partial | **Yes** (`/health`, status bar) |
 | Watchlist / preferences | Yes | Yes | — | — | — | — | **Yes** (local persistence; server-side later) |
-| Backtesting | Extension | No | **Core** | — | — | — | M3 (deferred) |
-| Portfolio optimization | Extension | Partial | Partial | **Core** | Partial | — | M3 (deferred) |
-| Performance reports | Extension | Partial | Partial | Partial | **Core** | — | M3 (deferred) |
-| Macro / company / news intelligence | Yes | Yes | — | — | — | — | M2 (deferred) |
-| AI research assistant | Yes | Yes | — | — | — | — | M4 (deferred) |
-| Workspaces / auth / RBAC | Yes | Desktop-local | — | — | — | API keys | M5 (deferred) |
+| Backtesting | Extension | No | **Core** | — | — | — | M4 (deferred) |
+| Portfolio optimization | Extension | Partial | Partial | **Core** | Partial | — | M4 (deferred) |
+| Performance reports | Extension | Partial | Partial | Partial | **Core** | — | M4 (deferred) |
+| Macro / company / news intelligence | Yes | Yes | — | — | — | — | M3 (deferred) |
+| AI research assistant | Yes | Yes | — | — | — | — | M5 (deferred) |
+| Workspaces / auth / RBAC | Yes | Desktop-local | — | — | — | API keys | M6 (deferred; per-user sessions landed in M2) |
 
 ## M1 scope boundary
 

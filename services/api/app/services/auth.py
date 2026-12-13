@@ -1,0 +1,187 @@
+"""Identity, sessions and authorization dependencies."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+
+from fastapi import Depends, HTTPException, Request, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db import get_db
+from app.models import User, UserSession, Watchlist
+from app.ratelimit import FixedWindowLimiter
+from app.security import hash_password, hash_session_token, new_session_token, verify_password
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+SYMBOL_RE = re.compile(r"^[A-Z0-9^=._-]{1,32}$")
+MIN_PASSWORD_LENGTH = 10
+MAX_PASSWORD_LENGTH = 200
+
+_auth_limiter = FixedWindowLimiter(settings.auth_attempt_limit, settings.auth_attempt_window_s)
+
+
+def api_error(status_code: int, code: str, message: str) -> HTTPException:
+    return HTTPException(
+        status_code=status_code,
+        detail={"error": {"code": code, "message": message}},
+    )
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def validate_credentials(email: str, password: str) -> str:
+    normalized = normalize_email(email)
+    if not EMAIL_RE.match(normalized) or len(normalized) > 254:
+        raise api_error(422, "invalid_email", "A valid email address is required.")
+    if not (MIN_PASSWORD_LENGTH <= len(password) <= MAX_PASSWORD_LENGTH):
+        raise api_error(
+            422,
+            "invalid_password",
+            f"Password must be between {MIN_PASSWORD_LENGTH} and {MAX_PASSWORD_LENGTH} characters.",
+        )
+    return normalized
+
+
+def validate_symbol(raw: str) -> str:
+    symbol = (raw or "").strip().upper()
+    if not SYMBOL_RE.match(symbol):
+        raise api_error(422, "invalid_symbol", f"'{raw}' is not a valid instrument symbol.")
+    return symbol
+
+
+def throttle_key(request: Request, scope: str, identity: str = "") -> str:
+    client = request.client.host if request.client else "unknown"
+    return f"{scope}:{client}:{identity.lower()}"
+
+
+def check_throttle(request: Request, scope: str, identity: str = "") -> str:
+    key = throttle_key(request, scope, identity)
+    retry_after = _auth_limiter.hit(key)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "error": {
+                    "code": "rate_limited",
+                    "message": "Too many authentication attempts. Retry later.",
+                    "retry_after_s": retry_after,
+                }
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+    return key
+
+
+def clear_throttle(key: str) -> None:
+    _auth_limiter.reset(key)
+
+
+def _cookie_secure() -> bool:
+    return settings.env not in {"development", "test"}
+
+
+def start_session(db: Session, user: User, request: Request, response: Response) -> tuple[str, datetime]:
+    token = new_session_token()
+    expires_at = datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)
+    db.add(
+        UserSession(
+            user_id=user.id,
+            token_hash=hash_session_token(token),
+            expires_at=expires_at,
+            user_agent=(request.headers.get("User-Agent") or "")[:400] or None,
+        )
+    )
+    db.commit()
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=token,
+        max_age=settings.session_ttl_hours * 3600,
+        httponly=True,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+    return token, expires_at
+
+
+def end_session(db: Session, token: str | None, response: Response) -> None:
+    if token:
+        session = db.execute(
+            select(UserSession).where(UserSession.token_hash == hash_session_token(token))
+        ).scalar_one_or_none()
+        if session is not None and session.revoked_at is None:
+            session.revoked_at = datetime.now(UTC)
+            db.commit()
+    response.delete_cookie(settings.session_cookie_name, path="/")
+
+
+def request_token(request: Request) -> str | None:
+    cookie = request.cookies.get(settings.session_cookie_name)
+    if cookie:
+        return cookie
+    header = request.headers.get("Authorization", "")
+    if header.lower().startswith("bearer "):
+        return header[7:].strip() or None
+    return None
+
+
+def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    token = request_token(request)
+    if not token:
+        return None
+    session = db.execute(
+        select(UserSession).where(
+            UserSession.token_hash == hash_session_token(token),
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > datetime.now(UTC),
+        )
+    ).scalar_one_or_none()
+    if session is None:
+        return None
+    user = db.get(User, session.user_id)
+    if user is None or not user.is_active:
+        return None
+    # Avoid a write on every request; refresh at most once every five minutes.
+    now = datetime.now(UTC)
+    if session.last_seen_at < now - timedelta(minutes=5):
+        session.last_seen_at = now
+        db.commit()
+    return user
+
+
+def get_current_user(user: User | None = Depends(get_optional_user)) -> User:
+    if user is None:
+        raise api_error(401, "unauthenticated", "Sign in to access this resource.")
+    return user
+
+
+def ensure_default_watchlist(db: Session, user: User) -> Watchlist:
+    watchlist = db.execute(
+        select(Watchlist).where(Watchlist.user_id == user.id, Watchlist.is_default.is_(True))
+    ).scalar_one_or_none()
+    if watchlist is None:
+        watchlist = Watchlist(user_id=user.id, name="Default", is_default=True)
+        db.add(watchlist)
+        db.commit()
+        db.refresh(watchlist)
+    return watchlist
+
+
+def authenticate(db: Session, email: str, password: str) -> User:
+    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    # Always perform a hash comparison to keep the failure path timing closer
+    # to the success path (user enumeration resistance).
+    stored = user.password_hash if user is not None else _DUMMY_HASH
+    valid = verify_password(password, stored)
+    if user is None or not valid or not user.is_active:
+        raise api_error(401, "invalid_credentials", "Email or password is incorrect.")
+    return user
+
+
+# Never a real credential: only used to equalize failed-login timing.
+_DUMMY_HASH = hash_password("klurien-dummy-password")

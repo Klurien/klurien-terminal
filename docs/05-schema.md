@@ -4,7 +4,11 @@ PostgreSQL 18, forward-only SQL migrations in `services/api/migrations/`,
 tracked in `schema_migrations` and applied under a PostgreSQL advisory lock.
 
 ```
-instruments 1──* (symbol, logical reference only)
+users 1──* sessions
+users 1──* watchlists 1──* watchlist_items
+users 1──* saved_workspaces
+
+instruments                        (reference data)
 bar_sets    1──* price_bars        (ON DELETE CASCADE)
 provider_fetches                   (operational log, no FK)
 ```
@@ -26,8 +30,14 @@ Curated catalog. Also the local search source.
 | `active` | boolean NOT NULL | Inactive rows stay for history (e.g. deactivated futures). |
 | `sort_order` | integer NOT NULL | Curated ordering. |
 | `created_at` | timestamptz NOT NULL | Default `now()`. |
+| `isin`, `figi`, `cusip` | text, nullable | M2 identity fields. Only populated from a verified source; currently `null`. |
+| `country`, `timezone`, `trading_calendar` | text, nullable | Venue metadata (e.g. `US`, `America/New_York`, `XNYS`). |
+| `instrument_type` | text, nullable | e.g. `EQUITY`, `ETF`, `INDEX`, `FUTURE`, `YIELD_INDEX`. |
+| `data_status` | text NOT NULL | CHECK: `prototype_public`, `licensed`, `delayed_licensed`, `unavailable`. |
+| `data_status_note` | text | Human-readable explanation of the data rights. |
+| `updated_at` | timestamptz NOT NULL | Maintained on seed/update. |
 
-Indexes: `asset_class`, `lower(name)`.
+Indexes: `asset_class`, `lower(name)`, partial indexes on `isin`, `figi`, `country`.
 
 ## `bar_sets`
 
@@ -45,6 +55,7 @@ set rather than updating the old one.
 | `observation_start` / `observation_end` | timestamptz NOT NULL | Span of returned bars. |
 | `row_count` | integer NOT NULL | Rows stored; a mismatch with `price_bars` degrades the cached response. |
 | `meta` | jsonb NOT NULL | Full provenance envelope metadata. |
+| `content_hash` | text | M2: `sha256:` over the canonical bar payload, for reproducibility. Partial index. |
 
 Index: `(symbol, interval, range, retrieved_at DESC)` for the cache lookup.
 
@@ -81,6 +92,34 @@ Operational provenance for every outbound provider call.
 
 Index: `requested_at DESC`.
 
+## Identity and user state (M2)
+
+### `users`
+
+`id uuid PK`, `email text NOT NULL` (unique on `lower(email)`),
+`display_name`, `password_hash` (scrypt with parameters), `role`
+(`member`/`admin`), `is_active`, `created_at`, `updated_at`.
+
+### `sessions`
+
+`id uuid PK`, `user_id FK → users ON DELETE CASCADE`, `token_hash text UNIQUE`
+(SHA-256 of the opaque cookie token; the raw token is never stored),
+`created_at`, `expires_at`, `last_seen_at`, `user_agent`, `revoked_at`.
+Indexes: `user_id`, `expires_at`.
+
+### `watchlists` / `watchlist_items`
+
+`watchlists`: `id uuid PK`, `user_id FK`, `name`, `is_default` (one default per
+user via partial unique index), timestamps. `watchlist_items`: composite PK
+`(watchlist_id, symbol)`, `position`, `added_at`, FK cascade. Symbols are
+validated at the API boundary; the table does not require catalog membership so
+ad-hoc instruments can be watched.
+
+### `saved_workspaces`
+
+`id uuid PK`, `user_id FK`, `name`, `layout jsonb`, `is_default`, timestamps.
+Layouts are capped at 64 KB by the API.
+
 ## Migrations
 
 | Version | Purpose |
@@ -88,11 +127,12 @@ Index: `requested_at DESC`.
 | `001_init` | Tables, indexes and the conditional Timescale hypertable. |
 | `002_deactivate_derivatives` | Deactivates `ES=F`/`NQ=F` until a derivatives feed exists. |
 | `003_instrument_provider_default` | Changes the catalog provider default to `multi` (routing is decided per asset class). |
+| `004_m2_foundation` | Instrument master fields, `bar_sets.content_hash`, users/sessions/watchlists/saved workspaces. |
 
 ## Deliberately deferred
 
-- Users, sessions, roles, permissions (M5).
-- Watchlists and preferences in the database (M1 keeps them in `localStorage`).
-- Economic series, company fundamentals, filings, news (M2).
-- Portfolio, orders, backtests (M3).
-- Embeddings and AI research artifacts (M4).
+- Organizations, team workspaces, enforced RBAC and API keys (M6).
+- Economic series, company fundamentals, filings, news (M3).
+- Portfolio, orders, backtests (M4).
+- Research runs, embeddings and AI artifacts (M5).
+- Alerts, scheduled automation and WebSocket streams (M6).

@@ -28,6 +28,15 @@ export interface InstrumentRef {
   currency: string;
   units: string;
   in_catalog: boolean;
+  isin?: string | null;
+  figi?: string | null;
+  cusip?: string | null;
+  country?: string | null;
+  timezone?: string | null;
+  trading_calendar?: string | null;
+  instrument_type?: string | null;
+  data_status?: string;
+  data_status_note?: string | null;
 }
 
 export interface LicenseInfo {
@@ -174,4 +183,114 @@ export interface HealthEnvelope {
 export interface ApiErrorBody {
   error?: { code?: string; message?: string; detail?: string | null };
   request_id?: string;
+}
+
+/* ------------------------------------------------------------------ identity */
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  created_at: string;
+}
+
+export interface AuthEnvelope {
+  data: {
+    authenticated: boolean;
+    user: User | null;
+    session_expires_at: string | null;
+  };
+  meta: Record<string, unknown>;
+}
+
+/* ---------------------------------------------------------------- watchlists */
+
+export interface WatchlistRecord {
+  id: string;
+  name: string;
+  is_default: boolean;
+  symbols: string[];
+  updated_at: string;
+}
+
+export interface WatchlistsEnvelope {
+  data: { watchlists: WatchlistRecord[] };
+  meta: { count: number; served_at: string };
+}
+
+export interface WatchlistEnvelope {
+  data: WatchlistRecord;
+  meta: { served_at: string };
+}
+
+/* ------------------------------------------------------------------ workspace */
+
+export interface WorkspaceRecord {
+  id: string;
+  name: string;
+  layout: Record<string, unknown>;
+  is_default: boolean;
+  updated_at: string;
+}
+
+export interface WorkspacesEnvelope {
+  data: { workspaces: WorkspaceRecord[] };
+  meta: { count: number; served_at: string };
+}
+
+export interface WorkspaceEnvelope {
+  data: WorkspaceRecord;
+  meta: { served_at: string };
+}
+
+/* --------------------------------------------------------------- data center */
+
+export interface ProviderCapabilities {
+  asset_classes: string[];
+  intervals: string[];
+  realtime: string;
+  authentication: string;
+  redistribution: string;
+  historical_depth: string;
+  notes: string[];
+}
+
+export interface ProviderFreshness {
+  status: "fresh" | "stale" | "unknown" | string;
+  last_attempt_at: string | null;
+  last_attempt_status: string | null;
+  last_success_at: string | null;
+  age_s: number | null;
+  stale_after_s?: number;
+  latency_ms: number | null;
+  last_error_code: string | null;
+}
+
+export interface ProviderDirectoryEntry {
+  id: string;
+  name: string;
+  datasets: string[];
+  homepage: string;
+  delay_policy: string;
+  capabilities: ProviderCapabilities;
+  license: LicenseInfo;
+  freshness: ProviderFreshness;
+  health: ProviderHealth | null;
+}
+
+export interface ProvidersEnvelope {
+  data: {
+    providers: ProviderDirectoryEntry[];
+    configured: string[];
+    not_configured: string[];
+    cache: { backend: string; status: string; entries?: number };
+  };
+  meta: {
+    retrieved_at: string;
+    env: string;
+    version: string;
+    freshness_stale_after_s: number;
+    note: string;
+  };
 }

@@ -15,6 +15,15 @@ class InstrumentOut(BaseModel):
     provider: str
     provider_symbol: str
     in_catalog: bool = True
+    isin: str | None = None
+    figi: str | None = None
+    cusip: str | None = None
+    country: str | None = None
+    timezone: str | None = None
+    trading_calendar: str | None = None
+    instrument_type: str | None = None
+    data_status: str = "prototype_public"
+    data_status_note: str | None = None
 
 
 class BarOut(BaseModel):
@@ -145,3 +154,96 @@ class HealthData(BaseModel):
 
 class HealthEnvelope(BaseModel):
     data: HealthData
+
+
+# --------------------------------------------------------------------- identity
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=200)
+    display_name: str = Field(min_length=1, max_length=80)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class UserOut(BaseModel):
+    id: str
+    email: str
+    display_name: str
+    role: str
+    created_at: str
+
+
+class AuthData(BaseModel):
+    authenticated: bool
+    user: UserOut | None = None
+    session_expires_at: str | None = None
+
+
+class AuthEnvelope(BaseModel):
+    data: AuthData
+    meta: dict[str, Any]
+
+
+# ------------------------------------------------------------------- watchlists
+class WatchlistOut(BaseModel):
+    id: str
+    name: str
+    is_default: bool
+    symbols: list[str]
+    updated_at: str
+
+
+class WatchlistsData(BaseModel):
+    watchlists: list[WatchlistOut]
+
+
+class WatchlistsEnvelope(BaseModel):
+    data: WatchlistsData
+    meta: dict[str, Any]
+
+
+class WatchlistEnvelope(BaseModel):
+    data: WatchlistOut
+    meta: dict[str, Any]
+
+
+class WatchlistCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class WatchlistItemsUpdate(BaseModel):
+    symbols: list[str] = Field(max_length=50)
+
+
+# -------------------------------------------------------------------- workspaces
+class WorkspaceOut(BaseModel):
+    id: str
+    name: str
+    layout: dict[str, Any]
+    is_default: bool
+    updated_at: str
+
+
+class WorkspacesEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
+class WorkspaceEnvelope(BaseModel):
+    data: WorkspaceOut
+    meta: dict[str, Any]
+
+
+class WorkspaceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    layout: dict[str, Any] = Field(default_factory=dict)
+    is_default: bool = False
+
+
+class WorkspaceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    layout: dict[str, Any] | None = None
+    is_default: bool | None = None

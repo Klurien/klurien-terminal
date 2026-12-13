@@ -15,6 +15,7 @@ from app.providers.base import (
     LicenseInfo,
     MarketDataProvider,
     OHLCVResult,
+    ProviderCapabilities,
     ProviderError,
     ProviderHealth,
     ProviderMeta,
@@ -69,6 +70,27 @@ class YahooProvider(MarketDataProvider):
         ),
         homepage="https://finance.yahoo.com",
         delay_policy="indicative_delayed",
+        capabilities=ProviderCapabilities(
+            asset_classes=(
+                "equity",
+                "etf",
+                "index",
+                "fx",
+                "commodity",
+                "crypto",
+                "fixed_income",
+                "derivative",
+            ),
+            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m"),
+            realtime="indicative_delayed",
+            authentication="none",
+            redistribution="prohibited",
+            historical_depth="Provider-dependent; intraday history is shallow.",
+            notes=(
+                "Unofficial chart/search endpoint, frequently rate-limited.",
+                "Used as fallback and for external symbol search only.",
+            ),
+        ),
     )
 
     def __init__(self) -> None:

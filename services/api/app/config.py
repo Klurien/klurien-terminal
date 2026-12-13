@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 180
     quote_cache_ttl_s: int = 45
 
+    # Identity. Sessions are httpOnly cookies; only their SHA-256 hash is stored.
+    session_cookie_name: str = "klurien_session"
+    session_ttl_hours: int = 168
+    allow_open_registration: bool = True
+    auth_attempt_limit: int = 10
+    auth_attempt_window_s: int = 300
+
     # Optional providers are reported as not_configured when these are absent.
     fred_api_key: str | None = None
     sec_user_agent: str = "Klurien Terminal research contact@example.com"

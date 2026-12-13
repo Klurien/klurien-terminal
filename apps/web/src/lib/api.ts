@@ -1,10 +1,16 @@
 import type {
   ApiErrorBody,
+  AuthEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
+  ProvidersEnvelope,
   QuotesEnvelope,
   QuoteEnvelope,
   SearchEnvelope,
+  WatchlistEnvelope,
+  WatchlistsEnvelope,
+  WorkspaceEnvelope,
+  WorkspacesEnvelope,
 } from "./types";
 
 const API_BASE =
@@ -36,29 +42,7 @@ function buildUrl(path: string, params?: Record<string, string | number | undefi
   return url.toString();
 }
 
-async function getJson<T>(
-  path: string,
-  params?: Record<string, string | number | undefined>,
-  signal?: AbortSignal,
-): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, params), {
-      signal,
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw error;
-    }
-    throw new ApiError(
-      `Cannot reach the Klurien API at ${API_BASE}. Start the backend or check NEXT_PUBLIC_KLURIEN_API.`,
-      "network_error",
-      0,
-    );
-  }
-
+async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let body: ApiErrorBody | null = null;
     try {
@@ -73,8 +57,43 @@ async function getJson<T>(
       body?.error?.detail,
     );
   }
-
   return (await response.json()) as T;
+}
+
+async function request<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  options: {
+    params?: Record<string, string | number | undefined>;
+    body?: unknown;
+    signal?: AbortSignal;
+  } = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, options.params), {
+      method,
+      signal: options.signal,
+      // Session cookies are httpOnly; the browser attaches them here.
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    throw new ApiError(
+      `Cannot reach the Klurien API at ${API_BASE}. Start the backend or check NEXT_PUBLIC_KLURIEN_API.`,
+      "network_error",
+      0,
+    );
+  }
+  return readJson<T>(response);
 }
 
 export const api = {
@@ -84,27 +103,94 @@ export const api = {
     range: string,
     signal?: AbortSignal,
   ): Promise<OhlcvEnvelope> {
-    return getJson<OhlcvEnvelope>("/api/v1/market/ohlcv", { symbol, interval, range }, signal);
+    return request<OhlcvEnvelope>("GET", "/api/v1/market/ohlcv", {
+      params: { symbol, interval, range },
+      signal,
+    });
   },
 
   quote(symbol: string, signal?: AbortSignal): Promise<QuoteEnvelope> {
-    return getJson<QuoteEnvelope>("/api/v1/market/quote", { symbol }, signal);
+    return request<QuoteEnvelope>("GET", "/api/v1/market/quote", {
+      params: { symbol },
+      signal,
+    });
   },
 
   quotes(symbols: string[], signal?: AbortSignal): Promise<QuotesEnvelope> {
-    return getJson<QuotesEnvelope>(
-      "/api/v1/market/quotes",
-      { symbols: symbols.join(",") },
+    return request<QuotesEnvelope>("GET", "/api/v1/market/quotes", {
+      params: { symbols: symbols.join(",") },
       signal,
-    );
+    });
   },
 
   search(query: string, signal?: AbortSignal): Promise<SearchEnvelope> {
-    return getJson<SearchEnvelope>("/api/v1/market/search", { q: query }, signal);
+    return request<SearchEnvelope>("GET", "/api/v1/market/search", {
+      params: { q: query },
+      signal,
+    });
   },
 
   health(signal?: AbortSignal): Promise<HealthEnvelope> {
-    return getJson<HealthEnvelope>("/health", undefined, signal);
+    return request<HealthEnvelope>("GET", "/health", { signal });
+  },
+
+  providers(signal?: AbortSignal): Promise<ProvidersEnvelope> {
+    return request<ProvidersEnvelope>("GET", "/api/v1/meta/providers", { signal });
+  },
+
+  /* ------------------------------------------------------------------ auth */
+
+  register(email: string, password: string, displayName: string): Promise<AuthEnvelope> {
+    return request<AuthEnvelope>("POST", "/api/v1/auth/register", {
+      body: { email, password, display_name: displayName },
+    });
+  },
+
+  login(email: string, password: string): Promise<AuthEnvelope> {
+    return request<AuthEnvelope>("POST", "/api/v1/auth/login", { body: { email, password } });
+  },
+
+  logout(): Promise<AuthEnvelope> {
+    return request<AuthEnvelope>("POST", "/api/v1/auth/logout");
+  },
+
+  me(signal?: AbortSignal): Promise<AuthEnvelope> {
+    return request<AuthEnvelope>("GET", "/api/v1/auth/me", { signal });
+  },
+
+  /* ------------------------------------------------------------ watchlists */
+
+  watchlists(signal?: AbortSignal): Promise<WatchlistsEnvelope> {
+    return request<WatchlistsEnvelope>("GET", "/api/v1/watchlists", { signal });
+  },
+
+  replaceWatchlistItems(watchlistId: string, symbols: string[]): Promise<WatchlistEnvelope> {
+    return request<WatchlistEnvelope>("PUT", `/api/v1/watchlists/${watchlistId}/items`, {
+      body: { symbols },
+    });
+  },
+
+  /* ------------------------------------------------------------ workspaces */
+
+  workspaces(signal?: AbortSignal): Promise<WorkspacesEnvelope> {
+    return request<WorkspacesEnvelope>("GET", "/api/v1/workspaces", { signal });
+  },
+
+  createWorkspace(name: string, layout: Record<string, unknown>): Promise<WorkspaceEnvelope> {
+    return request<WorkspaceEnvelope>("POST", "/api/v1/workspaces", {
+      body: { name, layout },
+    });
+  },
+
+  updateWorkspace(
+    id: string,
+    patch: { name?: string; layout?: Record<string, unknown> },
+  ): Promise<WorkspaceEnvelope> {
+    return request<WorkspaceEnvelope>("PUT", `/api/v1/workspaces/${id}`, { body: patch });
+  },
+
+  deleteWorkspace(id: string): Promise<WorkspacesEnvelope> {
+    return request<WorkspacesEnvelope>("DELETE", `/api/v1/workspaces/${id}`);
   },
 };
 

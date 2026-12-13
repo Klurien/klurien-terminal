@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
-from app.providers.base import MarketDataProvider, OHLCVResult
+from app.providers.base import Bar, MarketDataProvider, OHLCVResult
+
+CONTENT_HASH_VERSION = 1
 
 INTERVAL_UPDATE_FREQUENCY = {
     "1d": "daily after exchange close",
@@ -47,6 +51,41 @@ def infer_asset_class(instrument_type: str | None) -> str | None:
     return _INSTRUMENT_TYPE_TO_ASSET_CLASS.get((instrument_type or "").upper())
 
 
+def bars_content_hash(symbol: str, interval: str, bar_time_format: str, bars: list[Bar]) -> str:
+    """Stable SHA-256 of a bar series.
+
+    Values are formatted to the database's 8-decimal scale and timestamps to
+    second-precision UTC, so the hash computed from provider floats matches a
+    hash recomputed from stored NUMERIC values. Fetch time and provider name
+    are deliberately excluded: the hash identifies content, while provenance
+    metadata identifies the fetch.
+    """
+
+    def price(value: float | None) -> str | None:
+        return None if value is None else f"{value:.8f}"
+
+    canonical = {
+        "v": CONTENT_HASH_VERSION,
+        "symbol": symbol.upper(),
+        "interval": interval,
+        "bar_time_format": bar_time_format,
+        "bars": [
+            {
+                "ts": bar.ts.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "open": price(bar.open),
+                "high": price(bar.high),
+                "low": price(bar.low),
+                "close": price(bar.close),
+                "adj_close": price(bar.adj_close),
+                "volume": price(bar.volume),
+            }
+            for bar in bars
+        ],
+    }
+    payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    return f"sha256:{hashlib.sha256(payload.encode('utf-8')).hexdigest()}"
+
+
 def build_ohlcv_meta(
     result: OHLCVResult,
     provider: MarketDataProvider,
@@ -83,6 +122,9 @@ def build_ohlcv_meta(
         "units": units,
         "price_adjustment": result.price_adjustment,
         "bar_time_format": result.bar_time_format,
+        "content_hash": bars_content_hash(
+            result.symbol, result.interval, result.bar_time_format, result.bars
+        ),
         "delay": delay_for(provider, result.interval),
         "is_live": False,
         "cache": cache,

@@ -14,6 +14,7 @@ from app.providers.base import (
     LicenseInfo,
     MarketDataProvider,
     OHLCVResult,
+    ProviderCapabilities,
     ProviderError,
     ProviderHealth,
     ProviderMeta,
@@ -239,6 +240,26 @@ class CnbcProvider(MarketDataProvider):
         ),
         homepage="https://www.cnbc.com",
         delay_policy="delayed",
+        capabilities=ProviderCapabilities(
+            asset_classes=(
+                "equity",
+                "etf",
+                "index",
+                "fx",
+                "commodity",
+                "crypto",
+                "fixed_income",
+            ),
+            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m"),
+            realtime="delayed",
+            authentication="none",
+            redistribution="prohibited",
+            historical_depth="Public daily chart history truncates at roughly two years.",
+            notes=(
+                "Undocumented website endpoints; no SLA.",
+                "Intraday bars include pre-market and after-hours sessions.",
+            ),
+        ),
     )
 
     def __init__(self) -> None:

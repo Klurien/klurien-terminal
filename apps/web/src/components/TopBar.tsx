@@ -1,16 +1,27 @@
 "use client";
 
 import { useClock } from "@/lib/hooks";
+import type { User } from "@/lib/types";
 
 interface TopBarProps {
+  user: User | null;
+  sessionLoading: boolean;
   onOpenSearch: () => void;
+  onOpenAuth: () => void;
+  onOpenWorkspaces: () => void;
+  onLogout: () => void;
 }
 
-export default function TopBar({ onOpenSearch }: TopBarProps) {
+export default function TopBar({
+  user,
+  sessionLoading,
+  onOpenSearch,
+  onOpenAuth,
+  onOpenWorkspaces,
+  onLogout,
+}: TopBarProps) {
   const clock = useClock();
-  const time = clock
-    ? `${clock.toISOString().slice(11, 19)}Z`
-    : "--:--:--Z";
+  const time = clock ? `${clock.toISOString().slice(11, 19)}Z` : "--:--:--Z";
 
   return (
     <header className="topbar">
@@ -27,17 +38,21 @@ export default function TopBar({ onOpenSearch }: TopBarProps) {
       <nav className="topnav" aria-label="Modules">
         <span className="nav-active">MARKETS</span>
         <span className="nav-pending">
-          ECONOMICS <em>M2</em>
+          ECONOMICS <em>M3</em>
         </span>
         <span className="nav-pending">
-          FILINGS <em>M2</em>
+          FILINGS <em>M3</em>
         </span>
         <span className="nav-pending">
-          RESEARCH <em>M3</em>
+          RESEARCH <em>M4</em>
         </span>
       </nav>
 
-      <button className="search-trigger" onClick={onOpenSearch} aria-keyshortcuts="Meta+K Control+K">
+      <button
+        className="search-trigger"
+        onClick={onOpenSearch}
+        aria-keyshortcuts="Meta+K Control+K"
+      >
         <span className="search-glyph" aria-hidden="true">
           ⌕
         </span>
@@ -46,7 +61,25 @@ export default function TopBar({ onOpenSearch }: TopBarProps) {
       </button>
 
       <div className="topbar-right">
-        <span className="build-chip">RESEARCH BUILD</span>
+        <button className="topbar-action" onClick={onOpenWorkspaces} title="Saved workspace layouts">
+          LAYOUTS
+        </button>
+        {sessionLoading ? (
+          <span className="session-chip is-loading">IDENTITY…</span>
+        ) : user ? (
+          <span className="session-chip">
+            <span className="session-name" title={user.email}>
+              {user.display_name}
+            </span>
+            <button className="session-signout" onClick={onLogout}>
+              SIGN OUT
+            </button>
+          </span>
+        ) : (
+          <button className="session-chip session-signin" onClick={onOpenAuth}>
+            SIGN IN
+          </button>
+        )}
         <span className="utc-clock" title="Coordinated Universal Time">
           {time}
         </span>

@@ -9,6 +9,7 @@ interface StatusBarProps {
   health: HealthState;
   meta: ProvenanceMeta | null;
   barsError: string | null;
+  onOpenDataCenter: () => void;
 }
 
 function shortenHost(url: string): string {
@@ -26,7 +27,7 @@ function healthTone(status: string | undefined): string {
   return "is-error";
 }
 
-export default function StatusBar({ health, meta, barsError }: StatusBarProps) {
+export default function StatusBar({ health, meta, barsError, onOpenDataCenter }: StatusBarProps) {
   const data = health.envelope?.data;
   const providers = data?.checks.providers ?? [];
   const db = data?.checks.database;
@@ -80,6 +81,10 @@ export default function StatusBar({ health, meta, barsError }: StatusBarProps) {
         ) : (
           <span className="status-item status-source">{barsError ? "SERIES ERROR" : "NO SERIES"}</span>
         )}
+        <span className="status-sep" aria-hidden="true" />
+        <button className="status-item status-button" onClick={onOpenDataCenter}>
+          DATA CENTER
+        </button>
         <span className="status-sep" aria-hidden="true" />
         <span className="status-item lwc-attribution">
           Charts by{" "}

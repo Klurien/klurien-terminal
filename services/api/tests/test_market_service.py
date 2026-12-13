@@ -9,6 +9,7 @@ from app.providers.base import (
     Bar,
     LicenseInfo,
     OHLCVResult,
+    ProviderCapabilities,
     ProviderError,
     ProviderMeta,
     Quote,
@@ -25,6 +26,14 @@ class QuoteProvider(FakeProvider):
         license=LicenseInfo(name="Test", redistribution="prohibited", terms_url="https://example.com"),
         homepage="https://example.com",
         delay_policy="delayed",
+        capabilities=ProviderCapabilities(
+            asset_classes=("equity",),
+            intervals=("1d",),
+            realtime="delayed",
+            authentication="none",
+            redistribution="prohibited",
+            historical_depth="fixture",
+        ),
     )
 
 

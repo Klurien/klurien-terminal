@@ -73,6 +73,7 @@ function quoteRows(meta: ProvenanceMeta | undefined) {
 export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanelProps) {
   const meta = bars.envelope?.meta;
   const quoteMeta = quote?.meta;
+  const contentHash = typeof meta?.content_hash === "string" ? meta.content_hash : null;
 
   return (
     <aside className="provenance-panel panel" aria-label="Data provenance and licensing">
@@ -165,6 +166,29 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
               value={meta.quality.duplicate_rows != null ? String(meta.quality.duplicate_rows) : null}
               tone={meta.quality.duplicate_rows ? "value-warn" : ""}
             />
+            <Row
+              label="Snapshot"
+              value={contentHash ? `${contentHash.slice(0, 24)}…` : "unavailable (pre-M2)"}
+              title={contentHash ?? "This bar set predates content-addressed storage."}
+            />
+          </div>
+
+          <div className="provenance-block">
+            <div className="provenance-block-head">
+              <span>INSTRUMENT MASTER</span>
+              <span className="provenance-age">
+                {(meta.instrument?.data_status ?? "prototype_public").replaceAll("_", " ").toUpperCase()}
+              </span>
+            </div>
+            <Row label="Country" value={meta.instrument?.country} />
+            <Row label="Time zone" value={meta.instrument?.timezone} />
+            <Row label="Calendar" value={meta.instrument?.trading_calendar} />
+            <Row label="Type" value={meta.instrument?.instrument_type} />
+            <Row label="ISIN" value={meta.instrument?.isin ?? "not available"} />
+            <Row label="FIGI" value={meta.instrument?.figi ?? "not available"} />
+            {meta.instrument?.data_status_note ? (
+              <p className="license-note">{meta.instrument.data_status_note}</p>
+            ) : null}
           </div>
 
           <div className="provenance-block">

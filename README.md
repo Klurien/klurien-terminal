@@ -5,7 +5,9 @@ history, instrument search and an explicit data-lineage rail. Built as an
 original project after auditing the open-source financial stack; no project was
 copied wholesale and every dataset names its provider.
 
-Current milestone: **M1 — Market dashboard, instrument search, historical charting.**
+Current milestone: **M2 — Institutional foundation** (M1 market terminal is complete).
+See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the audit, scope and
+verified status.
 
 ## What is actually implemented
 
@@ -15,10 +17,14 @@ Current milestone: **M1 — Market dashboard, instrument search, historical char
 | Batch quotes | Working | CNBC first for non-crypto, Binance first for crypto, Nasdaq/Yahoo fallbacks |
 | OHLCV charting | Working | TradingView Lightweight Charts 5.4.0, daily/weekly/monthly and intraday (1h/15m) |
 | Provenance rail | Working | Provider, timestamps, currency, units, frequency, delay, quality, license per response |
-| Watchlist + preferences | Working | Persisted in `localStorage` (single-user M1; auth is deferred) |
-| Backend persistence | Working | Bar sets and every provider fetch are stored in PostgreSQL |
-| Health reporting | Working | DB, cache and per-provider status with 5-minute provider cache |
-| Tests | Working | 47 backend tests (parsers, provenance, market service, API smoke) |
+| Watchlist + preferences | Working | Server-side per user when signed in; `localStorage` fallback when signed out |
+| Accounts + sessions | Working | scrypt password hashes, hashed opaque tokens, httpOnly cookie sessions |
+| Saved workspaces | Working | Per-user layout JSON (symbol, interval, range, watchlist) |
+| Data Center | Working | Provider capabilities, health, freshness, latency, licensing and redistribution |
+| Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
+| Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
+| Health reporting | Working | DB, cache, per-provider status and data freshness |
+| Tests | Working | 57 backend tests (parsers, provenance, market service, identity, data foundation, API smoke) |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.
@@ -77,6 +83,12 @@ npm run dev                 # http://127.0.0.1:3000
 The web app talks to `http://127.0.0.1:8000` by default; override with
 `NEXT_PUBLIC_KLURIEN_API`.
 
+Create an account from the terminal's **SIGN IN → CREATE ACCOUNT** panel to get
+server-side watchlists and saved layouts. Sessions are httpOnly cookies, so the
+API and web origin must be listed in `CORS_ORIGINS`. Open registration is a
+development default; set `ALLOW_OPEN_REGISTRATION=false` in a production
+deployment.
+
 ## Verification
 
 ```bash
@@ -104,3 +116,4 @@ This is not investment advice and not a production trading system.
 - [04 — Data provenance](docs/04-data-provenance.md)
 - [05 — Database schema](docs/05-schema.md)
 - [06 — Roadmap](docs/06-roadmap.md)
+- [07 — M2 institutional foundation](docs/07-m2-foundation.md)

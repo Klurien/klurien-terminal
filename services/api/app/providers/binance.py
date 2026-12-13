@@ -13,6 +13,7 @@ from app.providers.base import (
     LicenseInfo,
     MarketDataProvider,
     OHLCVResult,
+    ProviderCapabilities,
     ProviderError,
     ProviderHealth,
     ProviderMeta,
@@ -70,6 +71,18 @@ class BinanceProvider(MarketDataProvider):
         ),
         homepage="https://www.binance.com",
         delay_policy="near_realtime_public",
+        capabilities=ProviderCapabilities(
+            asset_classes=("crypto",),
+            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m"),
+            realtime="near_realtime_public",
+            authentication="none",
+            redistribution="check_terms",
+            historical_depth="Capped at 1,000 bars per request.",
+            notes=(
+                "Public exchange endpoints; jurisdiction and terms dependent.",
+                "Daily candles for a continuously trading market may be partial.",
+            ),
+        ),
     )
 
     def __init__(self) -> None:

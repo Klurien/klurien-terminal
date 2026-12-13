@@ -4,7 +4,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.providers.base import Bar, LicenseInfo, MarketDataProvider, OHLCVResult, ProviderMeta
+from app.providers.base import (
+    Bar,
+    LicenseInfo,
+    MarketDataProvider,
+    OHLCVResult,
+    ProviderCapabilities,
+    ProviderMeta,
+)
 from app.services.provenance import build_ohlcv_meta, delay_for, iso_utc
 
 
@@ -21,6 +28,14 @@ class FakeProvider(MarketDataProvider):
         ),
         homepage="https://example.com",
         delay_policy="delayed",
+        capabilities=ProviderCapabilities(
+            asset_classes=("equity",),
+            intervals=("1d", "15m"),
+            realtime="delayed",
+            authentication="none",
+            redistribution="prohibited",
+            historical_depth="fixture",
+        ),
     )
 
     def health(self):  # pragma: no cover - unused in these tests
@@ -41,6 +56,14 @@ class FastCryptoProvider(FakeProvider):
         license=LicenseInfo(name="x", redistribution="check_terms", terms_url="https://example.com"),
         homepage="https://example.com",
         delay_policy="near_realtime_public",
+        capabilities=ProviderCapabilities(
+            asset_classes=("crypto",),
+            intervals=("1d",),
+            realtime="near_realtime_public",
+            authentication="none",
+            redistribution="check_terms",
+            historical_depth="fixture",
+        ),
     )
 
 

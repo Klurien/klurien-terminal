@@ -1,0 +1,145 @@
+# 07 — M2 Institutional Foundation
+
+Master directive: turn Klurien from a working M1 market dashboard into dependable,
+extensible institutional infrastructure. This document is the audit record and the
+M2 plan. It is updated as work lands; only verified items are marked done.
+
+## 1. Repository audit (verified 2026-12-13, HEAD `f03d110`)
+
+### Genuinely working
+
+- FastAPI service with health, instruments, market and meta routes.
+- Provider adapters (CNBC, Nasdaq, Yahoo, Binance) with fallback, validation,
+  explicit errors and provider health checks.
+- OHLCV daily/weekly/monthly and 1h/15m intraday; quote and batch quote.
+- Append-only `bar_sets`/`price_bars`, `provider_fetches` log, forward-only
+  migrations under an advisory lock.
+- Provenance envelope on every market response.
+- Next.js terminal: charting, command search, watchlist (local), provenance rail,
+  status bar, responsive layout.
+- 47 backend tests; eslint, `tsc --noEmit` and `next build` clean.
+
+### Partially implemented
+
+- **Search** — local catalog works; external Yahoo search is rate-limited from
+  this network and surfaces a warning.
+- **Provider health** — live checks exist, but no data-freshness record, no
+  capability matrix, no per-provider license/coverage surface.
+- **Multi-asset catalog** — metadata exists, actual coverage depends on the
+  provider; derivatives are deactivated.
+- **Fixed income** — bond ETFs and the 10Y yield index only.
+- **Health** — first call can take ~5 s because providers are probed inline;
+  results are cached for 300 s.
+
+### Placeholder / absent
+
+- **Auth, users, RBAC** — none. All state is anonymous.
+- **Server-side watchlists / saved workspaces** — none; `localStorage` only.
+- **Instrument master** beyond symbol/name/class/exchange/currency/units.
+- **Data snapshots / reproducibility** — no content hashes or saved research runs.
+- **Data Center UI** and provider capability registry.
+- Navigation entries for M2/M3 modules are static labels, not fake screens.
+
+### Architecturally weak
+
+- No identity boundary: any future per-user feature has nothing to attach to.
+- Provider metadata says what a provider *is*, not what it *supports*; routing is
+  hard-coded in `MarketService`.
+- No freshness signal: health says "reachable", not "data is current".
+- `provider_fetches` grows without retention policy.
+- Rate limiting is per-process (documented).
+- No CI, no browser E2E suite, no dependency scanning, no backup procedure.
+
+### Security / reliability / licensing risks
+
+1. Unofficial public market-data endpoints with no redistribution rights
+   (documented in every response; production requires a licensed feed).
+2. No authentication or authorization surface yet.
+3. Session/secret handling must be designed before any user state is stored.
+4. No database backup/restore procedure documented.
+5. Provider rate limits can stall a request; timeouts are bounded but visible.
+
+### Retain
+
+Provenance contract, provider abstraction, append-only bar storage, forward-only
+migrations, explicit failure states, the terminal UI language and the M1 tests.
+
+## 2. M2 scope for this increment (prioritized)
+
+Ordered by dependency; each item must be end-to-end (schema → service → route →
+validation → UI → states → tests → docs).
+
+| # | Workstream | Depends on | Acceptance criteria |
+|---|---|---|---|
+| 1 | Git checkpoint + audit | M1 | HEAD is the M1 commit; tree clean |
+| 2 | Instrument master fields | 1 | Migration adds nullable identity fields (ISIN/FIGI/CUSIP/country/timezone/calendar/type/data status); catalog rows carry verified exchange metadata; no invented identifiers |
+| 3 | Provider capability registry | 1 | Every provider declares datasets, asset classes, intervals, real-time capability, redistribution and authentication needs; exposed by `/api/v1/meta/providers` |
+| 4 | Data freshness | 3 | Last success/attempt/error per provider read from `provider_fetches`; surfaced in the Data Center |
+| 5 | Content-addressed bar sets | 1 | New bar sets store a SHA-256 of the canonical bar payload; provenance exposes `content_hash`; cached responses preserve it |
+| 6 | Identity foundation | 2 | `users`, `sessions` tables; scrypt password hashing; opaque httpOnly cookie sessions (hashed at rest); register/login/logout/me; authorization dependency |
+| 7 | Server-side watchlists | 6 | Default watchlist per user; item CRUD; cross-user access returns 404; frontend syncs when signed in and falls back to local storage when signed out |
+| 8 | Saved workspaces | 6 | Layout JSON CRUD per user; cross-user access returns 404; frontend can save/load the active layout |
+| 9 | Data Center UI | 3, 4 | Provider cards show capabilities, health, freshness, latency, license and redistribution; no fabricated provider entries |
+| 10 | Documentation + verification | all | Tests, lint, type-check, build; schema and architecture docs updated; commit made |
+
+## 3. Explicitly deferred from this increment
+
+- Server-side alerts/automation, WebSockets, research documents, fundamentals,
+  macro, fixed-income analytics, Quant Lab, portfolio/risk, AI agents, RBAC
+  organizations, API keys, admin center, reporting/export.
+- Multi-panel dockable workspace (foundation only if the above land cleanly).
+- Licensed production data feed (external commercial dependency).
+
+These stay visible in the roadmap as not implemented; no placeholder screen will
+pretend otherwise.
+
+## 4. Design decisions
+
+- **Sessions are cookies, not localStorage tokens.** The API sets an httpOnly,
+  SameSite=Lax cookie; only a SHA-256 hash of the token is stored. Bearer tokens
+  remain accepted for programmatic clients. CORS credentials are enabled for the
+  explicit dev origins.
+- **Passwords use scrypt** (stdlib, per-user salt, stored with parameters) so no
+  new dependency is required. Password length and email normalization are
+  validated server-side.
+- **Authorization is enforced in the query**, not just the UI: every watchlist
+  and workspace read is scoped by `user_id`; foreign ids return 404.
+- **Instrument identity is never guessed.** New identifier columns are nullable
+  and only verified values are populated.
+- **Content hashes** are computed over canonical JSON (sorted keys, explicit
+  UTC timestamps) of the stored bars, so a dataset can be re-verified later.
+- **Provider capabilities are declarations reviewed by a test**: a provider
+  cannot silently claim a capability it does not implement.
+
+## 5. Status
+
+### Landed and verified (commit for this increment)
+
+| Workstream | Result |
+|---|---|
+| Instrument master | Migration 004 adds nullable `isin`/`figi`/`cusip`, `country`, `timezone`, `trading_calendar`, `instrument_type`, `data_status` + note, `updated_at`. Catalog rows carry verified venue metadata. Identifiers remain `null` because no verified source is in the repository; nothing was invented. |
+| Provider capability registry | Every adapter declares asset classes, intervals, real-time class, authentication, redistribution, historical depth and notes. `/api/v1/meta/providers` exposes them. A test asserts no provider claims licensed real-time data or a redistribution policy inconsistent with its license. |
+| Data freshness | `provider_freshness()` derives last attempt, last success, age and fresh/stale/unknown from `provider_fetches`. Exposed in the Data Center and `/health`. |
+| Content-addressed bar sets | New bar sets store `sha256:` hashes of the canonical bar payload (values at DB scale, second-precision UTC). Provenance exposes `content_hash`. A test verifies the hash survives the float → NUMERIC → Decimal round trip. Pre-M2 rows stay `null` and are labelled unavailable rather than re-hashed. |
+| Identity | `users` + `sessions`. scrypt password hashing with stored parameters; opaque tokens stored only as SHA-256; httpOnly SameSite=Lax cookie sessions; bearer tokens accepted for API clients; per-IP/identity throttle on login/registration. |
+| Watchlists | Default watchlist created per user; replace-items API; 50-symbol cap and symbol validation; cross-user access returns 404. Frontend syncs when signed in and falls back to `localStorage` when signed out. |
+| Workspaces | Saved layout JSON per user (64 KB cap); CRUD; cross-user 404. Frontend saves/loads the active symbol, interval, range and watchlist. |
+| Data Center UI | Provider cards with health, freshness, capabilities, latency, license/redistribution and terms links. No fabricated providers. |
+
+### Verification evidence
+
+- Backend: **57 tests pass** (`pytest`), `ruff check app tests` clean.
+- Frontend: `eslint` clean, `tsc --noEmit` clean, `next build` succeeds.
+- Browser E2E (Playwright, local): register → session chip; default watchlist pushed to the server; Data Center shows CNBC/NASDAQ/BINANCE/YAHOO with honest health/freshness; save + load workspace; sign out; **no console errors**, no horizontal overflow at 1600 px.
+- Live API smoke: instrument master, provider directory, register/me/logout, watchlist replace, workspace create/list/delete, and a fresh OHLCV response with a `sha256:` content hash.
+
+### Known limitations of this increment
+
+- Sessions live in cookies but there is no CSRF token; SameSite=Lax plus the explicit CORS origin list are the current mitigation.
+- Registration is open by default (`ALLOW_OPEN_REGISTRATION`); production deployments should disable it or add invitations.
+- Roles are stored but not enforced beyond owner-scoped resources; organizations/RBAC arrive in M6.
+- The auth throttle and request limiter are per-process (documented in code).
+- No email verification, password reset or account recovery yet.
+- `provider_fetches` has no retention/archival policy.
+- Multi-panel dockable workspace, alerts/automation, WebSockets, API keys and the admin center remain M2 work for the next increment.
+- Market data is still sourced from unofficial public endpoints with no redistribution rights.

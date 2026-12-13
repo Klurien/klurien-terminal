@@ -27,6 +27,23 @@ class LicenseInfo:
 
 
 @dataclass(frozen=True)
+class ProviderCapabilities:
+    """What a provider has actually been implemented and verified to support.
+
+    Declared here (not inferred from the vendor's marketing) and asserted by
+    tests, so a provider cannot silently claim more than its adapter does.
+    """
+
+    asset_classes: tuple[str, ...]
+    intervals: tuple[str, ...]
+    realtime: str  # delayed | indicative_delayed | near_realtime_public | licensed_realtime
+    authentication: str  # none | api_key | oauth | licensed_contract
+    redistribution: str  # prohibited | check_terms | licensed
+    historical_depth: str
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ProviderMeta:
     id: str
     name: str
@@ -34,6 +51,7 @@ class ProviderMeta:
     license: LicenseInfo
     homepage: str
     delay_policy: str
+    capabilities: ProviderCapabilities
 
 
 @dataclass(frozen=True)

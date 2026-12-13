@@ -26,6 +26,15 @@ def _out(row: Instrument) -> InstrumentOut:
         provider=row.provider,
         provider_symbol=row.provider_symbol,
         in_catalog=True,
+        isin=row.isin,
+        figi=row.figi,
+        cusip=row.cusip,
+        country=row.country,
+        timezone=row.timezone,
+        trading_calendar=row.trading_calendar,
+        instrument_type=row.instrument_type,
+        data_status=row.data_status,
+        data_status_note=row.data_status_note,
     )
 
 

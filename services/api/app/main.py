@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 
-from app.api.routes import health, instruments, market, meta
+from app.api.routes import auth, health, instruments, market, meta, watchlists, workspaces
 from app.config import settings
 from app.db import SessionLocal, engine, init_database
 from app.instruments_seed import seed_instruments
@@ -56,8 +56,8 @@ app.add_middleware(RateLimitMiddleware, limit_per_minute=settings.rate_limit_per
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=False,
-    allow_methods=["GET", "OPTIONS"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
     expose_headers=["X-Request-ID", "X-RateLimit-Limit"],
 )
@@ -151,6 +151,9 @@ async def unhandled_error_handler(_: Request, exc: Exception) -> ORJSONResponse:
 
 
 app.include_router(health.router)
+app.include_router(auth.router, prefix=settings.api_prefix)
+app.include_router(watchlists.router, prefix=settings.api_prefix)
+app.include_router(workspaces.router, prefix=settings.api_prefix)
 app.include_router(instruments.router, prefix=settings.api_prefix)
 app.include_router(market.router, prefix=settings.api_prefix)
 app.include_router(meta.router, prefix=settings.api_prefix)

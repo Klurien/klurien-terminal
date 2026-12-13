@@ -9,6 +9,37 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 
+class FixedWindowLimiter:
+    """Small in-process limiter for sensitive actions (login, registration).
+
+    Like the request middleware, this is per-process. Multi-instance
+    deployments must move the counter to Redis; the limitation is documented.
+    """
+
+    def __init__(self, limit: int, window_s: int) -> None:
+        self.limit = limit
+        self.window_s = window_s
+        self._hits: dict[str, tuple[float, int]] = {}
+        self._lock = threading.Lock()
+
+    def hit(self, key: str) -> int | None:
+        """Record an attempt. Returns retry-after seconds when limited."""
+        now = time.monotonic()
+        with self._lock:
+            started, count = self._hits.get(key, (now, 0))
+            if now - started >= self.window_s:
+                started, count = now, 0
+            count += 1
+            self._hits[key] = (started, count)
+            if count > self.limit:
+                return max(1, int(self.window_s - (now - started)))
+            return None
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._hits.pop(key, None)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Fixed-window per-client limiter for a single API process.
 
