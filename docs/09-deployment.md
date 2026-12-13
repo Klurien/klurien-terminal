@@ -91,6 +91,12 @@ DATABASE_URL="<unpooled url>" AUTO_MIGRATE=true .venv/bin/python -m app.seed
 `schema_migrations` records the applied versions. Never edit an applied
 migration; add the next numbered file.
 
+**Order matters:** apply new migrations to Neon *before* the new API code
+serves traffic. With `AUTO_MIGRATE=false`, a deployed endpoint that queries a
+table from an unapplied migration returns a 500 (observed once with
+`research_runs`). The verification step after every deploy is therefore:
+apply migrations, then smoke-test the new endpoint against production.
+
 Administrative bootstrap:
 
 ```bash
