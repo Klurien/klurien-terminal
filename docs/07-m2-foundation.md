@@ -141,5 +141,44 @@ pretend otherwise.
 - The auth throttle and request limiter are per-process (documented in code).
 - No email verification, password reset or account recovery yet.
 - `provider_fetches` has no retention/archival policy.
-- Multi-panel dockable workspace, alerts/automation, WebSockets, API keys and the admin center remain M2 work for the next increment.
+- Multi-panel dockable workspace, WebSockets, API keys and the admin center remain M2 work for a later increment.
 - Market data is still sourced from unofficial public endpoints with no redistribution rights.
+
+## 6. Increment 2: server-side alerts
+
+### What landed
+
+- Migration `005_alerts.sql`: `alerts` (owner, symbol, kind, threshold,
+  cooldown, active flag, last trigger) and append-only `alert_events`
+  (observed value, quote price, change %, provider, message, delivery flag).
+- `app/services/alerts.py`: rule evaluation against real quotes from
+  `MarketService`, per-symbol quote reuse, cooldown suppression, failure
+  isolation, and a background loop guarded by a PostgreSQL advisory lock so
+  multiple API workers cannot double-fire.
+- Rule kinds: price above/below; session change % above; session change %
+  below a negative threshold.
+- API: create/list/update/delete rules (owner-scoped, 404 across users),
+  recent trigger events.
+- Frontend Alerts panel: create rules for the active symbol, pause/resume,
+  delete, and trigger history with provider and observed values.
+- Delivery is explicitly **in-app only**: there is no email or webhook
+  transport, so events are stored with `delivered = false` and labelled.
+
+### Verification
+
+- Backend: **64 tests pass**, `ruff` clean. Alert tests cover trigger,
+  cooldown, price-below, %-change rules, inactive rules, provider failure
+  isolation, API CRUD and cross-user isolation.
+- Frontend: eslint, `tsc --noEmit` and `next build` pass.
+- Browser E2E: created an AAPL price-above rule; the server loop evaluated it
+  against a real CNBC quote (338.65) and the panel displayed the event with
+  `delivery in-app only`; no console errors.
+
+### Limitations
+
+- One evaluation process at a time (advisory lock); horizontal scaling needs
+  a real queue/worker (Celery/Redis) and that is deferred.
+- Quotes are delayed public data; alert triggers inherit that limitation.
+- No email/webhook/push delivery, no alert editing UI beyond pause/delete,
+  no per-rule notification preferences.
+- Evaluation interval is 30 s (configurable); no intraday tick-level rules.

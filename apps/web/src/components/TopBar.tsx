@@ -9,6 +9,7 @@ interface TopBarProps {
   onOpenSearch: () => void;
   onOpenAuth: () => void;
   onOpenWorkspaces: () => void;
+  onOpenAlerts: () => void;
   onLogout: () => void;
 }
 
@@ -18,6 +19,7 @@ export default function TopBar({
   onOpenSearch,
   onOpenAuth,
   onOpenWorkspaces,
+  onOpenAlerts,
   onLogout,
 }: TopBarProps) {
   const clock = useClock();
@@ -61,6 +63,9 @@ export default function TopBar({
       </button>
 
       <div className="topbar-right">
+        <button className="topbar-action" onClick={onOpenAlerts} title="Price and change alerts">
+          ALERTS
+        </button>
         <button className="topbar-action" onClick={onOpenWorkspaces} title="Saved workspace layouts">
           LAYOUTS
         </button>

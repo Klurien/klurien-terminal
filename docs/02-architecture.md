@@ -86,6 +86,15 @@ and reconciles to the server watchlist on sign-in (server wins; edits are
 debounced back). The Data Center reads the provider capability/freshness
 directory from `/api/v1/meta/providers`.
 
+## Alert evaluation (M2)
+
+A background task in the API lifespan evaluates active rules every ~30 s in a
+worker thread. Each cycle takes a PostgreSQL advisory lock (so multiple
+processes cannot double-fire), fetches one real quote per distinct symbol, and
+appends `alert_events` when a threshold is crossed outside its cooldown. The
+browser only creates rules and reads history; closing the tab does not stop
+evaluation. Delivery is in-app only until an email/webhook transport exists.
+
 ## Failure behaviour
 
 - A provider error is logged and the next provider is tried.

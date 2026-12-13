@@ -20,11 +20,12 @@ verified status.
 | Watchlist + preferences | Working | Server-side per user when signed in; `localStorage` fallback when signed out |
 | Accounts + sessions | Working | scrypt password hashes, hashed opaque tokens, httpOnly cookie sessions |
 | Saved workspaces | Working | Per-user layout JSON (symbol, interval, range, watchlist) |
+| Alerts | Working | Server-evaluated price and %-change rules, cooldown, trigger history; in-app delivery only |
 | Data Center | Working | Provider capabilities, health, freshness, latency, licensing and redistribution |
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 57 backend tests (parsers, provenance, market service, identity, data foundation, API smoke) |
+| Tests | Working | 64 backend tests (parsers, provenance, market service, identity, data foundation, alerts, API smoke) |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.

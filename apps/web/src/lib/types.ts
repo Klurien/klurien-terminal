@@ -244,6 +244,66 @@ export interface WorkspaceEnvelope {
   meta: { served_at: string };
 }
 
+/* --------------------------------------------------------------------- alerts */
+
+export type AlertKind =
+  | "price_above"
+  | "price_below"
+  | "pct_change_above"
+  | "pct_change_below";
+
+export interface AlertRecord {
+  id: string;
+  symbol: string;
+  kind: AlertKind;
+  threshold: number;
+  cooldown_s: number;
+  is_active: boolean;
+  last_triggered_at: string | null;
+  created_at: string;
+}
+
+export interface AlertEventRecord {
+  id: number;
+  alert_id: string;
+  symbol: string;
+  kind: AlertKind;
+  triggered_at: string;
+  observed_value: number | null;
+  quote_price: number | null;
+  change_pct: number | null;
+  provider: string | null;
+  message: string;
+  delivered: boolean;
+}
+
+export interface AlertsEnvelope {
+  data: { alerts: AlertRecord[] };
+  meta: {
+    count: number;
+    evaluation: string;
+    delivery: string;
+    scheduler_enabled: boolean;
+    interval_s: number;
+    served_at: string;
+  };
+}
+
+export interface AlertEnvelope {
+  data: { alert: AlertRecord };
+  meta: { served_at: string };
+}
+
+export interface AlertDeleteEnvelope {
+  data: { deleted: string };
+  meta: { served_at: string };
+}
+
+export interface AlertEventsEnvelope {
+  data: { events: AlertEventRecord[] };
+  meta: { count: number; delivery: string; note: string; served_at: string };
+}
+
 /* --------------------------------------------------------------- data center */
 
 export interface ProviderCapabilities {

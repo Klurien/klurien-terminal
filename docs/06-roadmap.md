@@ -32,7 +32,10 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - [x] Server-side default watchlists with local fallback.
 - [x] Saved workspace layouts.
 - [x] Data Center UI and sign-in/registration UI.
-- [ ] Alerts, scheduled automation and WebSocket streams.
+- [x] Server-evaluated alerts with append-only trigger history and in-app
+      delivery (advisory-locked background loop).
+- [ ] Email/webhook delivery, scheduled research automation and WebSocket
+      streams.
 - [ ] Multi-panel dockable workspace.
 - [ ] API keys, admin center, organization/RBAC enforcement.
 - [ ] Email verification, password reset, CSRF tokens.

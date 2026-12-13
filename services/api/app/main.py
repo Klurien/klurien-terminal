@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request
@@ -10,7 +11,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 
-from app.api.routes import auth, health, instruments, market, meta, watchlists, workspaces
+from app.api.routes import (
+    alerts,
+    auth,
+    health,
+    instruments,
+    market,
+    meta,
+    watchlists,
+    workspaces,
+)
 from app.config import settings
 from app.db import SessionLocal, engine, init_database
 from app.instruments_seed import seed_instruments
@@ -18,6 +28,7 @@ from app.logging import configure_logging, request_id_var
 from app.providers.base import ProviderError
 from app.providers.registry import registry
 from app.ratelimit import RateLimitMiddleware
+from app.services.alerts import alert_loop
 from app.services.provenance import iso_utc
 
 logger = logging.getLogger(__name__)
@@ -33,10 +44,17 @@ async def lifespan(_: FastAPI):
                 seed_instruments(session)
         except Exception:  # noqa: BLE001
             logger.exception("Instrument seeding failed; API remains available")
-    yield
-    registry.close_all()
-    engine.dispose()
-    logger.info("Shutdown complete")
+    alert_task = asyncio.create_task(alert_loop()) if settings.alerts_enabled else None
+    try:
+        yield
+    finally:
+        if alert_task is not None:
+            alert_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await alert_task
+        registry.close_all()
+        engine.dispose()
+        logger.info("Shutdown complete")
 
 
 app = FastAPI(
@@ -154,6 +172,7 @@ app.include_router(health.router)
 app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(watchlists.router, prefix=settings.api_prefix)
 app.include_router(workspaces.router, prefix=settings.api_prefix)
+app.include_router(alerts.router, prefix=settings.api_prefix)
 app.include_router(instruments.router, prefix=settings.api_prefix)
 app.include_router(market.router, prefix=settings.api_prefix)
 app.include_router(meta.router, prefix=settings.api_prefix)

@@ -247,3 +247,55 @@ class WorkspaceUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     layout: dict[str, Any] | None = None
     is_default: bool | None = None
+
+
+# ------------------------------------------------------------------------ alerts
+AlertKind = Literal["price_above", "price_below", "pct_change_above", "pct_change_below"]
+
+
+class AlertCreate(BaseModel):
+    symbol: str = Field(min_length=1, max_length=32)
+    kind: AlertKind
+    threshold: float = Field(gt=0)
+    cooldown_s: int = Field(default=300, ge=30, le=86400)
+
+
+class AlertUpdate(BaseModel):
+    threshold: float | None = Field(default=None, gt=0)
+    cooldown_s: int | None = Field(default=None, ge=30, le=86400)
+    is_active: bool | None = None
+
+
+class AlertOut(BaseModel):
+    id: str
+    symbol: str
+    kind: str
+    threshold: float
+    cooldown_s: int
+    is_active: bool
+    last_triggered_at: str | None
+    created_at: str
+
+
+class AlertEventOut(BaseModel):
+    id: int
+    alert_id: str
+    symbol: str
+    kind: str
+    triggered_at: str
+    observed_value: float | None
+    quote_price: float | None
+    change_pct: float | None
+    provider: str | None
+    message: str
+    delivered: bool
+
+
+class AlertsEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
+class AlertEventsEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]

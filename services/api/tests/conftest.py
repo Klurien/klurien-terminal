@@ -11,6 +11,9 @@ import os
 
 os.environ["DATABASE_URL"] = os.environ.get("KLURIEN_TEST_DATABASE_URL", "postgresql+psycopg:///klurien_test")
 os.environ["REDIS_URL"] = ""
+# Alert evaluation hits live providers; service tests call it explicitly with
+# stub quotes instead of running the background loop.
+os.environ["ALERTS_ENABLED"] = "false"
 
 from collections.abc import Iterator  # noqa: E402
 

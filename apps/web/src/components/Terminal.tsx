@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import AlertsPanel from "./AlertsPanel";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
@@ -61,6 +62,7 @@ export default function Terminal() {
   const [authOpen, setAuthOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [dataCenterOpen, setDataCenterOpen] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
 
   const session = useSession();
   const [serverWatchlist, setServerWatchlist] = useState<{ userId: string; id: string } | null>(
@@ -280,6 +282,7 @@ export default function Terminal() {
         onOpenSearch={() => openSearch("view")}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenWorkspaces={() => setWorkspaceOpen(true)}
+        onOpenAlerts={() => setAlertsOpen(true)}
         onLogout={async () => {
           try {
             await api.logout();
@@ -388,6 +391,17 @@ export default function Terminal() {
       />
 
       <DataCenter open={dataCenterOpen} onClose={() => setDataCenterOpen(false)} />
+
+      <AlertsPanel
+        open={alertsOpen}
+        signedIn={Boolean(session.user)}
+        defaultSymbol={active}
+        onClose={() => setAlertsOpen(false)}
+        onRequestSignIn={() => {
+          setAlertsOpen(false);
+          setAuthOpen(true);
+        }}
+      />
 
       {notice ? (
         <div className="terminal-toast" role="status">

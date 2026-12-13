@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     auth_attempt_limit: int = 10
     auth_attempt_window_s: int = 300
 
+    # Server-side alert evaluation (advisory-locked, single process in M2).
+    alerts_enabled: bool = True
+    alert_eval_interval_s: int = 30
+
     # Optional providers are reported as not_configured when these are absent.
     fred_api_key: str | None = None
     sec_user_agent: str = "Klurien Terminal research contact@example.com"

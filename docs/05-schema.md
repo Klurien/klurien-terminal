@@ -120,6 +120,23 @@ ad-hoc instruments can be watched.
 `id uuid PK`, `user_id FK`, `name`, `layout jsonb`, `is_default`, timestamps.
 Layouts are capped at 64 KB by the API.
 
+## Alerts (M2)
+
+### `alerts`
+
+`id uuid PK`, `user_id FK → users`, `symbol`, `kind` (CHECK: `price_above`,
+`price_below`, `pct_change_above`, `pct_change_below`), `threshold
+numeric(20,8) > 0`, `cooldown_s` (30–86400), `is_active`, `last_triggered_at`,
+timestamps. Indexes on `user_id` and active rows.
+
+### `alert_events`
+
+Append-only trigger history: `id bigint identity PK`, `alert_id FK`,
+`user_id FK`, `triggered_at`, `observed_value`, `quote_price`, `change_pct`,
+`provider`, `message`, `delivered`. Indexed by user/time and alert/time.
+Evaluation is server-side under a PostgreSQL advisory lock; delivery is
+in-app only in M2.
+
 ## Migrations
 
 | Version | Purpose |
@@ -128,6 +145,7 @@ Layouts are capped at 64 KB by the API.
 | `002_deactivate_derivatives` | Deactivates `ES=F`/`NQ=F` until a derivatives feed exists. |
 | `003_instrument_provider_default` | Changes the catalog provider default to `multi` (routing is decided per asset class). |
 | `004_m2_foundation` | Instrument master fields, `bar_sets.content_hash`, users/sessions/watchlists/saved workspaces. |
+| `005_alerts` | Server-evaluated alert rules and append-only trigger events. |
 
 ## Deliberately deferred
 

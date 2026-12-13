@@ -1,4 +1,9 @@
 import type {
+  AlertDeleteEnvelope,
+  AlertEnvelope,
+  AlertEventsEnvelope,
+  AlertsEnvelope,
+  AlertKind,
   ApiErrorBody,
   AuthEnvelope,
   HealthEnvelope,
@@ -168,6 +173,38 @@ export const api = {
     return request<WatchlistEnvelope>("PUT", `/api/v1/watchlists/${watchlistId}/items`, {
       body: { symbols },
     });
+  },
+
+  /* ---------------------------------------------------------------- alerts */
+
+  alerts(signal?: AbortSignal): Promise<AlertsEnvelope> {
+    return request<AlertsEnvelope>("GET", "/api/v1/alerts", { signal });
+  },
+
+  alertEvents(signal?: AbortSignal): Promise<AlertEventsEnvelope> {
+    return request<AlertEventsEnvelope>("GET", "/api/v1/alerts/events", { signal });
+  },
+
+  createAlert(
+    symbol: string,
+    kind: AlertKind,
+    threshold: number,
+    cooldownS: number,
+  ): Promise<AlertEnvelope> {
+    return request<AlertEnvelope>("POST", "/api/v1/alerts", {
+      body: { symbol, kind, threshold, cooldown_s: cooldownS },
+    });
+  },
+
+  updateAlert(
+    id: string,
+    patch: { threshold?: number; cooldown_s?: number; is_active?: boolean },
+  ): Promise<AlertEnvelope> {
+    return request<AlertEnvelope>("PUT", `/api/v1/alerts/${id}`, { body: patch });
+  },
+
+  deleteAlert(id: string): Promise<AlertDeleteEnvelope> {
+    return request<AlertDeleteEnvelope>("DELETE", `/api/v1/alerts/${id}`);
   },
 
   /* ------------------------------------------------------------ workspaces */
