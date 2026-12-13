@@ -41,7 +41,8 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - [x] Multi-panel workspace foundation: two linked/focused panels with a
       resizable split and layout persistence.
 - [ ] Tabs, dockable/draggable panels, more than two panels.
-- [ ] API keys, admin center, organization/RBAC enforcement.
+- [x] API keys with scopes and an admin center (role-gated).
+- [ ] Organizations and team-level RBAC enforcement, admin audit log.
 - [ ] Email verification, password reset, CSRF tokens.
 - [ ] CI, browser E2E suite in the repository, dependency scanning, backups.
 - [ ] Licensed production market-data feed (external commercial dependency).

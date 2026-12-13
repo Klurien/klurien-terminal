@@ -12,7 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import ORJSONResponse
 
 from app.api.routes import (
+    admin,
     alerts,
+    api_keys,
     auth,
     health,
     instruments,
@@ -75,7 +77,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
     expose_headers=["X-Request-ID", "X-RateLimit-Limit"],
 )
@@ -170,6 +172,8 @@ async def unhandled_error_handler(_: Request, exc: Exception) -> ORJSONResponse:
 
 app.include_router(health.router)
 app.include_router(auth.router, prefix=settings.api_prefix)
+app.include_router(api_keys.router, prefix=settings.api_prefix)
+app.include_router(admin.router, prefix=settings.api_prefix)
 app.include_router(watchlists.router, prefix=settings.api_prefix)
 app.include_router(workspaces.router, prefix=settings.api_prefix)
 app.include_router(alerts.router, prefix=settings.api_prefix)

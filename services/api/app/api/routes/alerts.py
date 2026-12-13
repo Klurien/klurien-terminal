@@ -18,7 +18,7 @@ from app.schemas import (
     AlertsEnvelope,
     AlertUpdate,
 )
-from app.services.auth import api_error, get_current_user, validate_symbol
+from app.services.auth import api_error, get_current_user, get_write_user, validate_symbol
 from app.services.provenance import iso_utc
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
@@ -80,7 +80,7 @@ def list_alerts(user: User = Depends(get_current_user), db: Session = Depends(ge
 @router.post("", response_model=AlertsEnvelope, status_code=201, summary="Create an alert rule")
 def create_alert(
     payload: AlertCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     count = db.execute(select(func.count()).select_from(Alert).where(Alert.user_id == user.id)).scalar_one()
@@ -147,7 +147,7 @@ def list_events(
 def update_alert(
     alert_id: str,
     payload: AlertUpdate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     alert = _owned(db, user, alert_id)
@@ -166,7 +166,7 @@ def update_alert(
 @router.delete("/{alert_id}", response_model=AlertsEnvelope, summary="Delete an alert rule")
 def delete_alert(
     alert_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     alert = _owned(db, user, alert_id)

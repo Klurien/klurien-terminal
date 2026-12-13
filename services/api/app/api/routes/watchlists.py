@@ -15,7 +15,13 @@ from app.schemas import (
     WatchlistItemsUpdate,
     WatchlistsEnvelope,
 )
-from app.services.auth import api_error, ensure_default_watchlist, get_current_user, validate_symbol
+from app.services.auth import (
+    api_error,
+    ensure_default_watchlist,
+    get_current_user,
+    get_write_user,
+    validate_symbol,
+)
 from app.services.provenance import iso_utc
 
 router = APIRouter(prefix="/watchlists", tags=["watchlists"])
@@ -78,7 +84,7 @@ def list_watchlists(user: User = Depends(get_current_user), db: Session = Depend
 @router.post("", response_model=WatchlistEnvelope, status_code=201, summary="Create a watchlist")
 def create_watchlist(
     payload: WatchlistCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     existing = _all(db, user)
@@ -102,7 +108,7 @@ def create_watchlist(
 def replace_items(
     watchlist_id: str,
     payload: WatchlistItemsUpdate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     watchlist = _owned(db, user, watchlist_id)
@@ -129,7 +135,7 @@ def replace_items(
 )
 def delete_watchlist(
     watchlist_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     watchlist = _owned(db, user, watchlist_id)

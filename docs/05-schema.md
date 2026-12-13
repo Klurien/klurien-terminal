@@ -137,6 +137,14 @@ Append-only trigger history: `id bigint identity PK`, `alert_id FK`,
 Evaluation is server-side under a PostgreSQL advisory lock; delivery is
 in-app only in M2.
 
+## API keys (M2)
+
+`api_keys`: `id uuid PK`, `user_id FK`, `name`, `prefix` (public lookup),
+`key_hash` (SHA-256, unique), `scopes text[]` (`read`/`write`), `created_at`,
+`last_used_at`, `expires_at`, `revoked_at`. Only the hash is stored; the raw
+`klk_<prefix>_<secret>` value is returned once at creation. Indexes on
+`user_id` and active prefixes.
+
 ## Migrations
 
 | Version | Purpose |
@@ -146,6 +154,7 @@ in-app only in M2.
 | `003_instrument_provider_default` | Changes the catalog provider default to `multi` (routing is decided per asset class). |
 | `004_m2_foundation` | Instrument master fields, `bar_sets.content_hash`, users/sessions/watchlists/saved workspaces. |
 | `005_alerts` | Server-evaluated alert rules and append-only trigger events. |
+| `006_api_keys` | Programmatic API keys with hashed secrets, scopes and revocation. |
 
 ## Deliberately deferred
 

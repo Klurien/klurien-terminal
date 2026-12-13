@@ -16,7 +16,7 @@ from app.schemas import (
     WorkspacesEnvelope,
     WorkspaceUpdate,
 )
-from app.services.auth import api_error, get_current_user
+from app.services.auth import api_error, get_current_user, get_write_user
 from app.services.provenance import iso_utc
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -79,7 +79,7 @@ def list_workspaces(user: User = Depends(get_current_user), db: Session = Depend
 @router.post("", response_model=WorkspaceEnvelope, status_code=201, summary="Save a workspace")
 def create_workspace(
     payload: WorkspaceCreate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     if len(_all(db, user)) >= MAX_WORKSPACES:
@@ -111,7 +111,7 @@ def get_workspace(
 def update_workspace(
     workspace_id: str,
     payload: WorkspaceUpdate,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     workspace = _owned(db, user, workspace_id)
@@ -131,7 +131,7 @@ def update_workspace(
 @router.delete("/{workspace_id}", response_model=WorkspacesEnvelope, summary="Delete a workspace")
 def delete_workspace(
     workspace_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
     workspace = _owned(db, user, workspace_id)

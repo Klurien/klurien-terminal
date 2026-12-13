@@ -9,6 +9,7 @@ import type { SearchHit } from "@/lib/types";
 interface CommandSearchProps {
   open: boolean;
   signedIn: boolean;
+  isAdmin: boolean;
   recentSymbols: string[];
   onClose: () => void;
   onSelect: (symbol: string) => void;
@@ -74,6 +75,20 @@ const SIGN_OUT_COMMAND: Command = {
   keywords: "logout session",
 };
 
+const API_KEYS_COMMAND: Command = {
+  id: "api-keys",
+  label: "Manage API keys",
+  hint: "create or revoke programmatic credentials",
+  keywords: "api key token bearer credential",
+};
+
+const ADMIN_COMMAND: Command = {
+  id: "admin",
+  label: "Open Admin Center",
+  hint: "users · providers · fetch log",
+  keywords: "admin operations users roles",
+};
+
 const QUICK_SYMBOLS = ["AAPL", "MSFT", "NVDA", "SPY", "BTC-USD", "^GSPC", "EURUSD=X", "GC=F"];
 
 type Option =
@@ -99,6 +114,7 @@ function sectionLabel(type: Option["type"]): string {
 export default function CommandSearch({
   open,
   signedIn,
+  isAdmin,
   recentSymbols,
   onClose,
   onSelect,
@@ -147,13 +163,15 @@ export default function CommandSearch({
     };
   }, [query, open]);
 
-  const commands = useMemo(
-    () =>
-      signedIn
-        ? [...BASE_COMMANDS.filter((command) => command.id !== "account"), SIGN_OUT_COMMAND]
-        : BASE_COMMANDS,
-    [signedIn],
-  );
+  const commands = useMemo(() => {
+    const list = signedIn
+      ? BASE_COMMANDS.filter((command) => command.id !== "account")
+      : [...BASE_COMMANDS];
+    if (signedIn) list.push(API_KEYS_COMMAND);
+    if (isAdmin) list.push(ADMIN_COMMAND);
+    if (signedIn) list.push(SIGN_OUT_COMMAND);
+    return list;
+  }, [isAdmin, signedIn]);
 
   const hasQuery = query.trim().length > 0;
   const shownWarnings = hasQuery ? warnings : [];

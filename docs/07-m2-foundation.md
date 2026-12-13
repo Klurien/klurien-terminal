@@ -226,3 +226,27 @@ overflow, state survival across reload, no console errors.
 
 Remaining: more than two panels, tabs, dock/drag reordering, panel-level
 context menus and research notes.
+
+## 9. Increment 5: API keys, scopes and admin center
+
+- Migration `006_api_keys.sql`: user-owned keys with public prefix, SHA-256
+  hash (raw secret never stored), scopes, expiry and revocation.
+- Key format `klk_<prefix>_<secret>`; authentication accepts
+  `Authorization: Bearer <key>` alongside session cookies. A parsing bug
+  (secrets containing underscores) was found by the scope test and fixed with
+  a bounded split.
+- Scope enforcement: read-only keys can read but receive 403 on watchlist,
+  workspace, alert and key mutations; write keys and sessions may mutate.
+- Admin center: `/api/v1/admin/{overview,users,fetches}` plus
+  `PATCH /admin/users/{id}`, gated by the `admin` role. Self-demotion and
+  self-deactivation are refused. `python -m app.admin_cli promote|demote`
+  bootstraps roles.
+- Frontend: API Keys panel (create with scopes/expiry, one-time secret with
+  copy, revoke) and Admin Center (operational counts, user role/active
+  controls, recent provider fetch log), reachable from the command palette.
+- Verified in the browser with a real admin account: key creation and
+  one-time display, admin stats from operational tables, user list, 100 fetch
+  rows, no console errors. Backend: 67 tests pass, `ruff` clean.
+
+Remaining: organizations/team RBAC, audit log for admin actions, API key
+rotation, per-key rate limits, email verification and password reset.

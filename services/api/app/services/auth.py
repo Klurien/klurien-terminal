@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import hmac
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import User, UserSession, Watchlist
+from app.models import ApiKey, User, UserSession, Watchlist
 from app.ratelimit import FixedWindowLimiter
-from app.security import hash_password, hash_session_token, new_session_token, verify_password
+from app.security import (
+    hash_api_key,
+    hash_password,
+    hash_session_token,
+    new_session_token,
+    verify_password,
+)
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SYMBOL_RE = re.compile(r"^[A-Z0-9^=._-]{1,32}$")
@@ -130,10 +138,56 @@ def request_token(request: Request) -> str | None:
     return None
 
 
-def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+@dataclass(frozen=True)
+class AuthContext:
+    user: User
+    method: str  # session | api_key
+    scopes: tuple[str, ...]
+
+
+def _user_from_api_key(db: Session, token: str) -> tuple[User, tuple[str, ...]] | None:
+    # token_urlsafe may itself contain underscores, so only split the prefix.
+    parts = token.split("_", 2)
+    if len(parts) != 3 or parts[0] != "klk":
+        return None
+    now = datetime.now(UTC)
+    candidates = (
+        db.execute(
+            select(ApiKey).where(
+                ApiKey.prefix == parts[1],
+                ApiKey.revoked_at.is_(None),
+                or_(ApiKey.expires_at.is_(None), ApiKey.expires_at > now),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    digest = hash_api_key(token)
+    for api_key in candidates:
+        if not hmac.compare_digest(digest, api_key.key_hash):
+            continue
+        user = db.get(User, api_key.user_id)
+        if user is None or not user.is_active:
+            return None
+        if api_key.last_used_at is None or api_key.last_used_at < now - timedelta(minutes=5):
+            api_key.last_used_at = now
+            db.commit()
+        return user, tuple(api_key.scopes)
+    return None
+
+
+def get_optional_context(request: Request, db: Session = Depends(get_db)) -> AuthContext | None:
     token = request_token(request)
     if not token:
         return None
+
+    if token.startswith("klk_"):
+        resolved = _user_from_api_key(db, token)
+        if resolved is None:
+            return None
+        user, scopes = resolved
+        return AuthContext(user=user, method="api_key", scopes=scopes)
+
     session = db.execute(
         select(UserSession).where(
             UserSession.token_hash == hash_session_token(token),
@@ -151,13 +205,35 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)) -> User |
     if session.last_seen_at < now - timedelta(minutes=5):
         session.last_seen_at = now
         db.commit()
-    return user
+    return AuthContext(user=user, method="session", scopes=("read", "write", "admin"))
+
+
+def get_optional_user(context: AuthContext | None = Depends(get_optional_context)) -> User | None:
+    return context.user if context is not None else None
 
 
 def get_current_user(user: User | None = Depends(get_optional_user)) -> User:
     if user is None:
         raise api_error(401, "unauthenticated", "Sign in to access this resource.")
     return user
+
+
+def get_auth_context(context: AuthContext | None = Depends(get_optional_context)) -> AuthContext:
+    if context is None:
+        raise api_error(401, "unauthenticated", "Sign in to access this resource.")
+    return context
+
+
+def get_write_user(context: AuthContext = Depends(get_auth_context)) -> User:
+    if context.method != "session" and "write" not in context.scopes:
+        raise api_error(403, "insufficient_scope", "This API key is read-only.")
+    return context.user
+
+
+def get_admin_user(context: AuthContext = Depends(get_auth_context)) -> User:
+    if context.user.role != "admin":
+        raise api_error(403, "forbidden", "Administrator role required.")
+    return context.user
 
 
 def ensure_default_watchlist(db: Session, user: User) -> Watchlist:

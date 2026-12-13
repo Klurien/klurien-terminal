@@ -19,6 +19,7 @@ verified status.
 | Provenance rail | Working | Provider, timestamps, currency, units, frequency, delay, quality, license per response |
 | Watchlist + preferences | Working | Server-side per user when signed in; `localStorage` fallback when signed out |
 | Accounts + sessions | Working | scrypt password hashes, hashed opaque tokens, httpOnly cookie sessions |
+| API keys + admin center | Working | Scoped `klk_` keys (hashed at rest), role-gated operational admin panel |
 | Saved workspaces | Working | Per-user layout JSON (symbol, interval, range, watchlist, panels, split) |
 | Multi-panel workspace | Working | Two focused/linked chart panels with a resizable split |
 | Alerts | Working | Server-evaluated price and %-change rules, cooldown, trigger history; in-app delivery only |

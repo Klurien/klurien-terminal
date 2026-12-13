@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import AdminPanel from "./AdminPanel";
 import AlertsPanel from "./AlertsPanel";
+import ApiKeysPanel from "./ApiKeysPanel";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
@@ -89,6 +91,8 @@ export default function Terminal() {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [dataCenterOpen, setDataCenterOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [apiKeysOpen, setApiKeysOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
 
   const [storedSecondary, setStoredSecondary] = usePersistentState<SecondaryPanel>(
     "klurien.secondaryPanel.v1",
@@ -256,6 +260,12 @@ export default function Terminal() {
         break;
       case "account":
         setAuthOpen(true);
+        break;
+      case "api-keys":
+        setApiKeysOpen(true);
+        break;
+      case "admin":
+        setAdminOpen(true);
         break;
       case "split":
         if (secondary.enabled) {
@@ -683,6 +693,7 @@ export default function Terminal() {
         key={searchOpen ? "search-open" : "search-closed"}
         open={searchOpen}
         signedIn={Boolean(session.user)}
+        isAdmin={session.user?.role === "admin"}
         recentSymbols={recentSymbols}
         onClose={() => setSearchOpen(false)}
         onSelect={(symbol) => {
@@ -715,6 +726,20 @@ export default function Terminal() {
       />
 
       <DataCenter open={dataCenterOpen} onClose={() => setDataCenterOpen(false)} />
+
+      <ApiKeysPanel
+        open={apiKeysOpen}
+        signedIn={Boolean(session.user)}
+        onClose={() => setApiKeysOpen(false)}
+        onRequestSignIn={() => {
+          setApiKeysOpen(false);
+          setAuthOpen(true);
+        }}
+      />
+
+      {session.user?.role === "admin" ? (
+        <AdminPanel open={adminOpen} onClose={() => setAdminOpen(false)} />
+      ) : null}
 
       <AlertsPanel
         open={alertsOpen}

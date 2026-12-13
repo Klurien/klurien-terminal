@@ -249,6 +249,38 @@ class WorkspaceUpdate(BaseModel):
     is_default: bool | None = None
 
 
+# ---------------------------------------------------------------------- api keys
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    scopes: list[Literal["read", "write"]] = Field(default_factory=lambda: ["read"], max_length=2)
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+class ApiKeyOut(BaseModel):
+    id: str
+    name: str
+    prefix: str
+    scopes: list[str]
+    created_at: str
+    last_used_at: str | None
+    expires_at: str | None
+
+
+class ApiKeysEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
+class AdminUserPatch(BaseModel):
+    role: Literal["member", "admin"] | None = None
+    is_active: bool | None = None
+
+
+class AdminEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
 # ------------------------------------------------------------------------ alerts
 AlertKind = Literal["price_above", "price_below", "pct_change_above", "pct_change_below"]
 

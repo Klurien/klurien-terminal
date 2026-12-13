@@ -1,10 +1,16 @@
 import type {
+  AdminFetchesEnvelope,
+  AdminOverviewEnvelope,
+  AdminUser,
+  AdminUsersEnvelope,
   AlertDeleteEnvelope,
   AlertEnvelope,
   AlertEventsEnvelope,
   AlertsEnvelope,
   AlertKind,
   ApiErrorBody,
+  ApiKeySecretEnvelope,
+  ApiKeysEnvelope,
   AuthEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
@@ -66,7 +72,7 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 async function request<T>(
-  method: "GET" | "POST" | "PUT" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   options: {
     params?: Record<string, string | number | undefined>;
@@ -173,6 +179,51 @@ export const api = {
     return request<WatchlistEnvelope>("PUT", `/api/v1/watchlists/${watchlistId}/items`, {
       body: { symbols },
     });
+  },
+
+  /* -------------------------------------------------------------- api keys */
+
+  apiKeys(signal?: AbortSignal): Promise<ApiKeysEnvelope> {
+    return request<ApiKeysEnvelope>("GET", "/api/v1/api-keys", { signal });
+  },
+
+  createApiKey(
+    name: string,
+    scopes: string[],
+    expiresInDays?: number | null,
+  ): Promise<ApiKeySecretEnvelope> {
+    return request<ApiKeySecretEnvelope>("POST", "/api/v1/api-keys", {
+      body: { name, scopes, expires_in_days: expiresInDays ?? null },
+    });
+  },
+
+  revokeApiKey(id: string): Promise<ApiKeysEnvelope> {
+    return request<ApiKeysEnvelope>("DELETE", `/api/v1/api-keys/${id}`);
+  },
+
+  /* ----------------------------------------------------------------- admin */
+
+  adminOverview(signal?: AbortSignal): Promise<AdminOverviewEnvelope> {
+    return request<AdminOverviewEnvelope>("GET", "/api/v1/admin/overview", { signal });
+  },
+
+  adminUsers(signal?: AbortSignal): Promise<AdminUsersEnvelope> {
+    return request<AdminUsersEnvelope>("GET", "/api/v1/admin/users", { signal });
+  },
+
+  adminUpdateUser(
+    id: string,
+    patch: { role?: string; is_active?: boolean },
+  ): Promise<{ data: { user: AdminUser }; meta: Record<string, unknown> }> {
+    return request<{ data: { user: AdminUser }; meta: Record<string, unknown> }>(
+      "PATCH",
+      `/api/v1/admin/users/${id}`,
+      { body: patch },
+    );
+  },
+
+  adminFetches(signal?: AbortSignal): Promise<AdminFetchesEnvelope> {
+    return request<AdminFetchesEnvelope>("GET", "/api/v1/admin/fetches", { signal });
   },
 
   /* ---------------------------------------------------------------- alerts */

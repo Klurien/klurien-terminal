@@ -244,6 +244,74 @@ export interface WorkspaceEnvelope {
   meta: { served_at: string };
 }
 
+/* ------------------------------------------------------------------- api keys */
+
+export interface ApiKeyRecord {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+}
+
+export interface ApiKeysEnvelope {
+  data: { api_keys: ApiKeyRecord[] };
+  meta: { count: number; note?: string; served_at: string };
+}
+
+export interface ApiKeySecretEnvelope {
+  data: { api_key: ApiKeyRecord; secret: string };
+  meta: { shown_once: boolean; usage: string; served_at: string };
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AdminOverviewEnvelope {
+  data: {
+    users: { total: number; active: number; admins: number };
+    sessions: { active: number };
+    user_state: { watchlists: number; workspaces: number; api_keys_active: number };
+    intelligence: { alerts: number; alerts_active: number; alert_events: number };
+    market_data: {
+      bar_sets: number;
+      price_bars: number;
+      provider_fetches_24h: { ok: number; error: number };
+    };
+    database_size_bytes: number;
+  };
+  meta: { generated_at: string; source: string; window: string };
+}
+
+export interface AdminUsersEnvelope {
+  data: { users: AdminUser[] };
+  meta: { total: number; limit: number; offset: number };
+}
+
+export interface AdminFetchRecord {
+  id: number;
+  provider: string;
+  dataset: string;
+  symbol: string | null;
+  status: string;
+  latency_ms: number | null;
+  error_code: string | null;
+  requested_at: string | null;
+}
+
+export interface AdminFetchesEnvelope {
+  data: { fetches: AdminFetchRecord[] };
+  meta: { count: number; limit: number; status: string | null };
+}
+
 /* --------------------------------------------------------------------- alerts */
 
 export type AlertKind =

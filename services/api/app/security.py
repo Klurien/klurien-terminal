@@ -65,3 +65,17 @@ def new_session_token() -> str:
 
 def hash_session_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+API_KEY_PREFIX = "klk"
+
+
+def new_api_key() -> tuple[str, str, str]:
+    """Return (raw key, public prefix, hash). The raw key is shown once."""
+    prefix = secrets.token_hex(4)
+    raw = f"{API_KEY_PREFIX}_{prefix}_{secrets.token_urlsafe(32)}"
+    return raw, prefix, hash_api_key(raw)
+
+
+def hash_api_key(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

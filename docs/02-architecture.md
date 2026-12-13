@@ -80,6 +80,9 @@
    returns 404 rather than leaking existence.
 5. `GET /auth/me` distinguishes signed-in from signed-out without an error, so
    the UI can fall back to local storage silently.
+6. Programmatic clients send `Authorization: Bearer klk_...`. Keys are stored
+   hashed with scopes; read-only keys cannot mutate user state (403), and the
+   admin center additionally requires the `admin` role.
 
 The frontend keeps watchlist and layout state in `localStorage` when signed out,
 and reconciles to the server watchlist on sign-in (server wins; edits are
