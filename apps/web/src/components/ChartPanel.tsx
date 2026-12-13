@@ -50,6 +50,10 @@ interface ChartPanelProps {
   onIntervalChange: (interval: string) => void;
   onRangeChange: (range: string) => void;
   onRefresh: () => void;
+  panelLabel?: string;
+  focused?: boolean;
+  onFocus?: () => void;
+  onClose?: () => void;
 }
 
 interface BarStats {
@@ -92,6 +96,10 @@ export default function ChartPanel({
   onIntervalChange,
   onRangeChange,
   onRefresh,
+  panelLabel,
+  focused = false,
+  onFocus,
+  onClose,
 }: ChartPanelProps) {
   const envelope = bars.envelope;
   const meta = envelope?.meta;
@@ -108,7 +116,24 @@ export default function ChartPanel({
   const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
 
   return (
-    <section className="chart-panel panel" aria-label={`${symbol} price chart`}>
+    <section
+      className={`chart-panel panel ${focused ? "is-focused" : ""}`}
+      aria-label={`${symbol} price chart`}
+      onMouseDown={onFocus}
+    >
+      {panelLabel ? (
+        <div className="chart-panel-strip">
+          <span className={`panel-dot ${focused ? "is-focused" : ""}`} aria-hidden="true" />
+          <span className="chart-panel-label">{panelLabel}</span>
+          <span className="chart-panel-symbol">{symbol}</span>
+          <span className="chart-panel-spacer" />
+          {onClose ? (
+            <button className="chart-panel-close" onClick={onClose} aria-label="Close panel">
+              CLOSE ×
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="chart-toolbar">
         <div className="toolbar-group" role="group" aria-label="Bar interval">
           <span className="toolbar-label">TF</span>

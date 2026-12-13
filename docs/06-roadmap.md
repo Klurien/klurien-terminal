@@ -38,7 +38,9 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
       recent instruments.
 - [ ] Email/webhook delivery, scheduled research automation and WebSocket
       streams.
-- [ ] Multi-panel dockable workspace.
+- [x] Multi-panel workspace foundation: two linked/focused panels with a
+      resizable split and layout persistence.
+- [ ] Tabs, dockable/draggable panels, more than two panels.
 - [ ] API keys, admin center, organization/RBAC enforcement.
 - [ ] Email verification, password reset, CSRF tokens.
 - [ ] CI, browser E2E suite in the repository, dependency scanning, backups.

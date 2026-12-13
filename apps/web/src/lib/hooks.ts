@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
 import type {
@@ -264,22 +264,29 @@ export function usePersistentState<T>(
   initial: T,
 ): [T, (value: T | ((previous: T) => T)) => void] {
   const [value, setValue] = useState<T>(initial);
-  const hydrated = useRef(false);
+  const hydratedFor = useRef<string | null>(null);
+  const dirty = useRef(false);
 
+  // Read once per key. React StrictMode re-runs effects; the ref makes the
+  // second run a no-op so a just-read value cannot be clobbered.
   useEffect(() => {
+    if (hydratedFor.current === key) return;
+    hydratedFor.current = key;
+    dirty.current = false;
     try {
       const stored = window.localStorage.getItem(key);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after hydration
       if (stored !== null) setValue(JSON.parse(stored) as T);
     } catch {
       // Corrupt or unavailable storage: keep the in-memory value.
-    } finally {
-      hydrated.current = true;
     }
   }, [key]);
 
+  // Only values written through the setter are persisted. Hydration never
+  // echoes back, which is what makes reloads safe.
   useEffect(() => {
-    if (!hydrated.current) return;
+    if (!dirty.current) return;
+    dirty.current = false;
     try {
       window.localStorage.setItem(key, JSON.stringify(value));
     } catch {
@@ -287,5 +294,10 @@ export function usePersistentState<T>(
     }
   }, [key, value]);
 
-  return [value, setValue];
+  const update = useCallback((next: T | ((previous: T) => T)) => {
+    dirty.current = true;
+    setValue(next);
+  }, []);
+
+  return [value, update];
 }

@@ -39,9 +39,31 @@ const INTRADAY_INTERVALS = new Set(["1h", "15m", "5m"]);
 const INTRADAY_RANGES = new Set(["1d", "5d"]);
 
 type SearchIntent = "view" | "add";
+type PanelFocus = "primary" | "secondary";
+
+interface SecondaryPanel {
+  enabled: boolean;
+  symbol: string;
+  interval: string;
+  range: string;
+}
+
+const DEFAULT_SECONDARY: SecondaryPanel = {
+  enabled: false,
+  symbol: "SPY",
+  interval: "1d",
+  range: "3mo",
+};
 
 function cleanSymbol(raw: string): string {
   return raw.trim().toUpperCase();
+}
+
+function normalizeRange(interval: string, range: string): string {
+  if (INTRADAY_INTERVALS.has(interval)) {
+    return INTRADAY_RANGES.has(range) ? range : "1d";
+  }
+  return INTRADAY_RANGES.has(range) ? "3mo" : range;
 }
 
 export default function Terminal() {
@@ -67,6 +89,16 @@ export default function Terminal() {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [dataCenterOpen, setDataCenterOpen] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
+
+  const [storedSecondary, setStoredSecondary] = usePersistentState<SecondaryPanel>(
+    "klurien.secondaryPanel.v1",
+    DEFAULT_SECONDARY,
+  );
+  const [splitPct, setSplitPct] = usePersistentState<number>("klurien.splitPct.v1", 50);
+  const [linkPanels, setLinkPanels] = usePersistentState<boolean>("klurien.linkPanels.v1", false);
+  const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
+  const [draggingSplit, setDraggingSplit] = useState(false);
+  const chartStackRef = useRef<HTMLDivElement | null>(null);
 
   const session = useSession();
   const [serverWatchlist, setServerWatchlist] = useState<{ userId: string; id: string } | null>(
@@ -95,6 +127,30 @@ export default function Terminal() {
     ? storedActive.trim().toUpperCase()
     : "AAPL";
 
+  const secondary = useMemo<SecondaryPanel>(() => {
+    const raw = (storedSecondary ?? {}) as Partial<SecondaryPanel>;
+    return {
+      enabled: Boolean(raw.enabled),
+      symbol:
+        typeof raw.symbol === "string" && raw.symbol.trim()
+          ? cleanSymbol(raw.symbol)
+          : DEFAULT_SECONDARY.symbol,
+      interval: typeof raw.interval === "string" ? raw.interval : DEFAULT_SECONDARY.interval,
+      range: typeof raw.range === "string" ? raw.range : DEFAULT_SECONDARY.range,
+    };
+  }, [storedSecondary]);
+
+  const updateSecondary = useCallback(
+    (patch: Partial<SecondaryPanel>) => {
+      setStoredSecondary((previous) => ({
+        ...DEFAULT_SECONDARY,
+        ...(previous && typeof previous === "object" ? previous : {}),
+        ...patch,
+      }));
+    },
+    [setStoredSecondary],
+  );
+
   const recentSymbols = useMemo(() => {
     if (!Array.isArray(storedRecent)) return [];
     const seen = new Set<string>();
@@ -113,7 +169,16 @@ export default function Terminal() {
     (raw: string) => {
       const symbol = cleanSymbol(raw);
       if (!symbol) return;
-      setStoredActive(symbol);
+      const targetIsSecondary = focusedPanel === "secondary" && secondary.enabled;
+      if (targetIsSecondary) {
+        updateSecondary({ symbol });
+      } else {
+        setStoredActive(symbol);
+      }
+      if (linkPanels && secondary.enabled) {
+        if (targetIsSecondary) setStoredActive(symbol);
+        else updateSecondary({ symbol });
+      }
       setStoredRecent((previous) => {
         const list = Array.isArray(previous)
           ? previous.filter((item): item is string => typeof item === "string")
@@ -121,34 +186,54 @@ export default function Terminal() {
         return [symbol, ...list.filter((item) => cleanSymbol(item) !== symbol)].slice(0, 8);
       });
     },
-    [setStoredActive, setStoredRecent],
+    [
+      focusedPanel,
+      linkPanels,
+      secondary.enabled,
+      setStoredActive,
+      setStoredRecent,
+      updateSecondary,
+    ],
   );
-
-  const quoteSymbols = useMemo(() => {
-    const ordered = watchlist.includes(active) ? watchlist : [active, ...watchlist];
-    return ordered.slice(0, MAX_WATCHLIST);
-  }, [watchlist, active]);
 
   // Persisted preferences can be stale or contradictory (e.g. 15m + 3mo).
   // Normalise at read time instead of writing state from an effect.
-  const effectiveRange = INTRADAY_INTERVALS.has(interval)
-    ? INTRADAY_RANGES.has(range)
-      ? range
-      : "1d"
-    : INTRADAY_RANGES.has(range)
-      ? "3mo"
-      : range;
+  const effectiveRange = normalizeRange(interval, range);
+  const secondaryRange = normalizeRange(secondary.interval, secondary.range);
+
+  const panelBFocused = focusedPanel === "secondary" && secondary.enabled;
+  const focusSymbol = panelBFocused ? secondary.symbol : active;
+
+  const quoteSymbols = useMemo(() => {
+    const ordered: string[] = [];
+    const add = (value: string) => {
+      const symbol = cleanSymbol(value);
+      if (symbol && !ordered.includes(symbol)) ordered.push(symbol);
+    };
+    add(focusSymbol);
+    if (secondary.enabled) add(secondary.symbol);
+    add(active);
+    watchlist.forEach(add);
+    return ordered.slice(0, MAX_WATCHLIST);
+  }, [active, focusSymbol, secondary.enabled, secondary.symbol, watchlist]);
 
   const quotes = useQuotes(quoteSymbols, refreshTick);
   const bars = useBars(active, interval, effectiveRange, refreshTick);
+  const secondaryBars = useBars(
+    secondary.enabled ? secondary.symbol : "",
+    secondary.interval,
+    secondaryRange,
+    refreshTick,
+  );
+  const focusBars = panelBFocused ? secondaryBars : bars;
   const health = useHealth(refreshTick);
 
-  const activeQuote = quotes.bySymbol[active.toUpperCase()];
+  const activeQuote = quotes.bySymbol[focusSymbol.toUpperCase()];
   const activeQuoteError = quotes.errors.find(
-    (error) => error.symbol.toUpperCase() === active.toUpperCase(),
+    (error) => error.symbol.toUpperCase() === focusSymbol.toUpperCase(),
   );
-  const meta = bars.envelope?.meta ?? null;
-  const inWatchlist = watchlist.includes(active);
+  const meta = focusBars.envelope?.meta ?? null;
+  const inWatchlist = watchlist.includes(focusSymbol);
   const watchLimitReached = !inWatchlist && watchlist.length >= MAX_WATCHLIST;
 
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
@@ -171,6 +256,17 @@ export default function Terminal() {
         break;
       case "account":
         setAuthOpen(true);
+        break;
+      case "split":
+        if (secondary.enabled) {
+          updateSecondary({ enabled: false });
+          setFocusedPanel("primary");
+        } else {
+          updateSecondary({ enabled: true });
+        }
+        break;
+      case "link":
+        setLinkPanels((value) => !value);
         break;
       case "refresh":
         refresh();
@@ -211,20 +307,28 @@ export default function Terminal() {
 
   const toggleWatch = useCallback(() => {
     if (inWatchlist) {
-      removeFromWatchlist(active);
+      removeFromWatchlist(focusSymbol);
     } else {
-      addToWatchlist(active);
+      addToWatchlist(focusSymbol);
     }
-  }, [active, addToWatchlist, inWatchlist, removeFromWatchlist]);
+  }, [addToWatchlist, focusSymbol, inWatchlist, removeFromWatchlist]);
 
   const changeInterval = useCallback(
     (next: string) => {
-      const nextIsIntraday = INTRADAY_INTERVALS.has(next);
-      if (nextIsIntraday && !INTRADAY_RANGES.has(range)) setRange("1d");
-      if (!nextIsIntraday && INTRADAY_RANGES.has(range)) setRange("3mo");
+      setRange(normalizeRange(next, range));
       setInterval(next);
     },
     [range, setInterval, setRange],
+  );
+
+  const changeSecondaryInterval = useCallback(
+    (next: string) => {
+      updateSecondary({
+        interval: next,
+        range: normalizeRange(next, secondary.range),
+      });
+    },
+    [secondary.range, updateSecondary],
   );
 
   // When a session appears, the server's default watchlist becomes the source
@@ -277,8 +381,26 @@ export default function Terminal() {
   }, [watchlist, serverWatchlistId, session.user]);
 
   const currentLayout = useMemo(
-    () => ({ symbol: active, interval, range: effectiveRange, watchlist }),
-    [active, interval, effectiveRange, watchlist],
+    () => ({
+      symbol: active,
+      interval,
+      range: effectiveRange,
+      watchlist,
+      secondary,
+      splitPct,
+      linkPanels,
+      focusedPanel,
+    }),
+    [
+      active,
+      interval,
+      effectiveRange,
+      watchlist,
+      secondary,
+      splitPct,
+      linkPanels,
+      focusedPanel,
+    ],
   );
 
   const applyLayout = useCallback(
@@ -296,9 +418,51 @@ export default function Terminal() {
           .slice(0, MAX_WATCHLIST);
         if (symbols.length > 0) setStoredWatchlist(symbols);
       }
+      if (layout.secondary && typeof layout.secondary === "object") {
+        const source = layout.secondary as Record<string, unknown>;
+        updateSecondary({
+          enabled: Boolean(source.enabled),
+          symbol: typeof source.symbol === "string" ? source.symbol : DEFAULT_SECONDARY.symbol,
+          interval: typeof source.interval === "string" ? source.interval : DEFAULT_SECONDARY.interval,
+          range: typeof source.range === "string" ? source.range : DEFAULT_SECONDARY.range,
+        });
+      }
+      if (typeof layout.splitPct === "number") {
+        setSplitPct(Math.min(75, Math.max(25, layout.splitPct)));
+      }
+      if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
+      if (layout.focusedPanel === "secondary") setFocusedPanel("secondary");
+      if (layout.focusedPanel === "primary") setFocusedPanel("primary");
     },
-    [setInterval, setRange, setStoredActive, setStoredWatchlist],
+    [
+      setInterval,
+      setLinkPanels,
+      setRange,
+      setSplitPct,
+      setStoredActive,
+      setStoredWatchlist,
+      updateSecondary,
+    ],
   );
+
+  useEffect(() => {
+    if (!draggingSplit) return;
+    const onMove = (event: PointerEvent) => {
+      const element = chartStackRef.current;
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0) return;
+      const pct = ((event.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(Math.min(75, Math.max(25, Math.round(pct))));
+    };
+    const stop = () => setDraggingSplit(false);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", stop);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", stop);
+    };
+  }, [draggingSplit, setSplitPct]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -308,6 +472,25 @@ export default function Terminal() {
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT" ||
         Boolean(target?.isContentEditable);
+
+      if (event.altKey && !typing) {
+        if (event.key === "1") {
+          event.preventDefault();
+          setFocusedPanel("primary");
+          return;
+        }
+        if (event.key === "2") {
+          event.preventDefault();
+          if (!secondary.enabled) updateSecondary({ enabled: true });
+          setFocusedPanel("secondary");
+          return;
+        }
+        if (event.key.toLowerCase() === "l") {
+          event.preventDefault();
+          setLinkPanels((value) => !value);
+          return;
+        }
+      }
 
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -327,7 +510,7 @@ export default function Terminal() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen]);
+  }, [searchOpen, secondary.enabled, setLinkPanels, updateSecondary]);
 
   useEffect(() => {
     if (!notice) return;
@@ -357,7 +540,7 @@ export default function Terminal() {
       <main className="terminal-grid">
         <Watchlist
           symbols={watchlist}
-          selected={active}
+          selected={focusSymbol}
           quotes={quotes}
           onSelect={selectSymbol}
           onRemove={removeFromWatchlist}
@@ -367,23 +550,99 @@ export default function Terminal() {
 
         <section className="workspace" aria-label="Market workspace">
           <InstrumentHeader
-            symbol={active}
-            bars={bars}
+            symbol={focusSymbol}
+            bars={focusBars}
             quotes={quotes}
             quoteError={activeQuoteError}
             inWatchlist={inWatchlist}
             watchLimitReached={watchLimitReached}
             onToggleWatch={toggleWatch}
           />
-          <ChartPanel
-            symbol={active}
-            interval={interval}
-            range={effectiveRange}
-            bars={bars}
-            onIntervalChange={changeInterval}
-            onRangeChange={setRange}
-            onRefresh={refresh}
-          />
+
+          <div className="workspace-controls">
+            <span className="workspace-controls-label">WORKSPACE</span>
+            <button
+              className={`workspace-control ${secondary.enabled ? "is-active" : ""}`}
+              onClick={() => {
+                if (secondary.enabled) {
+                  updateSecondary({ enabled: false });
+                  setFocusedPanel("primary");
+                } else {
+                  updateSecondary({ enabled: true });
+                }
+              }}
+            >
+              {secondary.enabled ? "CLOSE PANEL B" : "SPLIT VIEW"}
+            </button>
+            <button
+              className={`workspace-control ${linkPanels ? "is-active" : ""}`}
+              onClick={() => setLinkPanels((value) => !value)}
+              disabled={!secondary.enabled}
+              title="Keep both panels on the same instrument"
+            >
+              LINK SYMBOLS {linkPanels ? "ON" : "OFF"}
+            </button>
+            <span className="workspace-focus">
+              FOCUS: PANEL {panelBFocused ? "B" : "A"} · <kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd>{" "}
+              switch · <kbd>Alt</kbd>+<kbd>L</kbd> link
+            </span>
+          </div>
+
+          <div
+            ref={chartStackRef}
+            className={`chart-stack ${secondary.enabled ? "is-split" : ""} ${
+              draggingSplit ? "is-dragging" : ""
+            }`}
+            style={
+              secondary.enabled
+                ? { gridTemplateColumns: `${100 - splitPct}fr 6px ${splitPct}fr` }
+                : undefined
+            }
+          >
+            <ChartPanel
+              symbol={active}
+              interval={interval}
+              range={effectiveRange}
+              bars={bars}
+              onIntervalChange={changeInterval}
+              onRangeChange={setRange}
+              onRefresh={refresh}
+              panelLabel="PANEL A · PRIMARY"
+              focused={!panelBFocused}
+              onFocus={() => setFocusedPanel("primary")}
+            />
+            {secondary.enabled ? (
+              <>
+                <div
+                  className="panel-splitter"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-valuenow={splitPct}
+                  aria-label="Resize chart panels"
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    setDraggingSplit(true);
+                  }}
+                />
+                <ChartPanel
+                  symbol={secondary.symbol}
+                  interval={secondary.interval}
+                  range={secondaryRange}
+                  bars={secondaryBars}
+                  onIntervalChange={changeSecondaryInterval}
+                  onRangeChange={(next) => updateSecondary({ range: next })}
+                  onRefresh={refresh}
+                  panelLabel="PANEL B · COMPARISON"
+                  focused={panelBFocused}
+                  onFocus={() => setFocusedPanel("secondary")}
+                  onClose={() => {
+                    updateSecondary({ enabled: false });
+                    setFocusedPanel("primary");
+                  }}
+                />
+              </>
+            ) : null}
+          </div>
           <div className="workspace-notes">
             <div className="workspace-note">
               <span className="note-kicker">DISPLAY POLICY</span>
@@ -402,20 +661,21 @@ export default function Terminal() {
             <div className="workspace-note">
               <span className="note-kicker">KEYBOARD</span>
               <p>
-                <kbd>⌘K</kbd> / <kbd>Ctrl K</kbd> opens search. <kbd>/</kbd> focuses search outside inputs.
-                Click any watchlist row to load its series.
+                <kbd>⌘K</kbd> / <kbd>Ctrl K</kbd> opens the command palette.{" "}
+                <kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd> focuses a panel, <kbd>Alt</kbd>+<kbd>L</kbd>{" "}
+                links their symbols. Watchlist clicks load into the focused panel.
               </p>
             </div>
           </div>
         </section>
 
-        <ProvenancePanel symbol={active} bars={bars} quote={activeQuote} />
+        <ProvenancePanel symbol={focusSymbol} bars={focusBars} quote={activeQuote} />
       </main>
 
       <StatusBar
         health={health}
         meta={meta}
-        barsError={bars.error}
+        barsError={focusBars.error}
         onOpenDataCenter={() => setDataCenterOpen(true)}
       />
 
@@ -459,7 +719,7 @@ export default function Terminal() {
       <AlertsPanel
         open={alertsOpen}
         signedIn={Boolean(session.user)}
-        defaultSymbol={active}
+        defaultSymbol={focusSymbol}
         onClose={() => setAlertsOpen(false)}
         onRequestSignIn={() => {
           setAlertsOpen(false);

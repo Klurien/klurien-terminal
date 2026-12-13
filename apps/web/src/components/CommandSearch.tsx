@@ -48,6 +48,18 @@ const BASE_COMMANDS: Command[] = [
     keywords: "login register auth account",
   },
   {
+    id: "split",
+    label: "Toggle split chart",
+    hint: "second panel for comparison",
+    keywords: "panel split compare chart",
+  },
+  {
+    id: "link",
+    label: "Toggle panel symbol link",
+    hint: "keep both panels on the same instrument",
+    keywords: "link sync panel symbol",
+  },
+  {
     id: "refresh",
     label: "Refresh market data",
     hint: "quotes and the active chart",

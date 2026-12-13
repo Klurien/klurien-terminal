@@ -201,5 +201,28 @@ Verified in the browser: command filtering, opening the Data Center and Alerts
 from the palette, searching and selecting BTC-USD, and the RECENT section
 appearing afterwards; no console errors.
 
-Remaining for this workstream: cross-panel linking once the multi-panel
-workspace exists.
+## 8. Increment 4: multi-panel workspace foundation
+
+- Two chart panels (A primary, B comparison) with independent symbol,
+  interval and range; panel B can be opened/closed from the workspace bar,
+  the command palette or `Alt+2`.
+- Focus model: the watchlist, global search and instrument header act on the
+  focused panel (`Alt+1` / `Alt+2`). The provenance rail and status bar follow
+  the focused panel.
+- Optional symbol linking (`Alt+L`): selecting an instrument updates both
+  panels when enabled.
+- Resizable side-by-side split: pointer-drag divider, clamped to 25–75%,
+  persisted locally.
+- Layouts saved through the workspace API now include both panels, the split
+  ratio, link state and focus.
+- Fixed a real persistence bug found while testing: `usePersistentState`
+  could overwrite stored preferences with defaults on reload under React
+  StrictMode. It now reads once per key and persists only explicit setter
+  calls.
+
+Verified in the browser: split/focus/per-panel symbols, linked updates,
+splitter drag, Alt+1 focus, mobile single-column fallback with no horizontal
+overflow, state survival across reload, no console errors.
+
+Remaining: more than two panels, tabs, dock/drag reordering, panel-level
+context menus and research notes.
