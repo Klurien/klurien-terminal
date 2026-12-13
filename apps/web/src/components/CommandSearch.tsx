@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { assetLabel, assetTone } from "@/lib/format";
@@ -8,13 +8,90 @@ import type { SearchHit } from "@/lib/types";
 
 interface CommandSearchProps {
   open: boolean;
+  signedIn: boolean;
+  recentSymbols: string[];
   onClose: () => void;
   onSelect: (symbol: string) => void;
+  onCommand: (commandId: string) => void;
 }
+
+interface Command {
+  id: string;
+  label: string;
+  hint: string;
+  keywords: string;
+}
+
+const BASE_COMMANDS: Command[] = [
+  {
+    id: "data-center",
+    label: "Open Data Center",
+    hint: "providers · capabilities · freshness · licenses",
+    keywords: "data provider license health",
+  },
+  {
+    id: "alerts",
+    label: "Open Alerts",
+    hint: "price and change rules · trigger history",
+    keywords: "alert monitor notify",
+  },
+  {
+    id: "workspaces",
+    label: "Open Workspaces",
+    hint: "save or load a layout",
+    keywords: "layout workspace save",
+  },
+  {
+    id: "account",
+    label: "Account / Sign in",
+    hint: "identity · sessions · registration",
+    keywords: "login register auth account",
+  },
+  {
+    id: "refresh",
+    label: "Refresh market data",
+    hint: "quotes and the active chart",
+    keywords: "reload update retry",
+  },
+];
+
+const SIGN_OUT_COMMAND: Command = {
+  id: "signout",
+  label: "Sign out",
+  hint: "revoke the current session",
+  keywords: "logout session",
+};
 
 const QUICK_SYMBOLS = ["AAPL", "MSFT", "NVDA", "SPY", "BTC-USD", "^GSPC", "EURUSD=X", "GC=F"];
 
-export default function CommandSearch({ open, onClose, onSelect }: CommandSearchProps) {
+type Option =
+  | { key: string; type: "command"; command: Command }
+  | { key: string; type: "instrument"; hit: SearchHit }
+  | { key: string; type: "recent"; symbol: string };
+
+function matchesQuery(text: string, query: string): boolean {
+  const haystack = text.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((token) => haystack.includes(token));
+}
+
+function sectionLabel(type: Option["type"]): string {
+  if (type === "command") return "COMMANDS";
+  if (type === "recent") return "RECENT INSTRUMENTS";
+  return "INSTRUMENTS";
+}
+
+export default function CommandSearch({
+  open,
+  signedIn,
+  recentSymbols,
+  onClose,
+  onSelect,
+  onCommand,
+}: CommandSearchProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchHit[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -25,8 +102,9 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
 
   useEffect(() => {
     if (!open) return;
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
-    return () => window.clearTimeout(timer);
+    // The input is part of the same commit as the dialog; focus immediately so
+    // fast keyboard users do not lose the first characters.
+    inputRef.current?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -57,19 +135,51 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
     };
   }, [query, open]);
 
-  if (!open) return null;
+  const commands = useMemo(
+    () =>
+      signedIn
+        ? [...BASE_COMMANDS.filter((command) => command.id !== "account"), SIGN_OUT_COMMAND]
+        : BASE_COMMANDS,
+    [signedIn],
+  );
 
-  // State from a previous query can linger for a debounce tick; only the
-  // results belonging to the current, non-empty query are displayed.
   const hasQuery = query.trim().length > 0;
-  const shownResults = hasQuery ? results : [];
   const shownWarnings = hasQuery ? warnings : [];
   const shownError = hasQuery ? error : null;
   const shownLoading = hasQuery && loading;
 
+  const options = useMemo<Option[]>(() => {
+    const commandOptions: Option[] = commands
+      .filter((command) => !hasQuery || matchesQuery(`${command.label} ${command.hint} ${command.keywords}`, query))
+      .map((command) => ({ key: `cmd-${command.id}`, type: "command", command }));
+    const instrumentOptions: Option[] = (hasQuery ? results : []).map((hit) => ({
+      key: `sym-${hit.symbol}-${hit.provider}`,
+      type: "instrument",
+      hit,
+    }));
+    const recentOptions: Option[] = hasQuery
+      ? []
+      : recentSymbols.map((symbol) => ({ key: `recent-${symbol}`, type: "recent", symbol }));
+    return [...commandOptions, ...instrumentOptions, ...recentOptions];
+  }, [commands, hasQuery, query, recentSymbols, results]);
+
+  if (!open) return null;
+
+  const safeIndex = Math.min(activeIndex, Math.max(options.length - 1, 0));
+  const activeOption = options[safeIndex];
+
   const choose = (symbol: string) => {
     onSelect(symbol);
     onClose();
+  };
+
+  const run = (option: Option) => {
+    if (option.type === "command") {
+      onCommand(option.command.id);
+      onClose();
+      return;
+    }
+    choose(option.type === "instrument" ? option.hit.symbol : option.symbol);
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -80,7 +190,7 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((index) => Math.min(index + 1, Math.max(shownResults.length - 1, 0)));
+      setActiveIndex((index) => Math.min(index + 1, Math.max(options.length - 1, 0)));
       return;
     }
     if (event.key === "ArrowUp") {
@@ -90,10 +200,17 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      const hit = shownResults[activeIndex];
-      if (hit) choose(hit.symbol);
+      if (activeOption) run(activeOption);
     }
   };
+
+  const activeDescendant = activeOption
+    ? activeOption.type === "instrument"
+      ? `search-${activeOption.hit.symbol}`
+      : activeOption.type === "command"
+        ? `search-cmd-${activeOption.command.id}`
+        : `search-recent-${activeOption.symbol}`
+    : undefined;
 
   return (
     <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
@@ -101,11 +218,11 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
         className="command-panel"
         role="dialog"
         aria-modal="true"
-        aria-label="Instrument search"
+        aria-label="Global command and instrument search"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="command-head">
-          <span className="command-kicker">GLOBAL INSTRUMENT SEARCH</span>
+          <span className="command-kicker">GLOBAL COMMAND · INSTRUMENT SEARCH</span>
           <button className="command-close" onClick={onClose} aria-label="Close search">
             ESC
           </button>
@@ -120,20 +237,20 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Ticker, company, index, currency or future…"
+            placeholder="Ticker, company, command or panel…"
             autoComplete="off"
             spellCheck={false}
             aria-controls="command-results"
-            aria-activedescendant={shownResults[activeIndex] ? `search-${shownResults[activeIndex].symbol}` : undefined}
+            aria-activedescendant={activeDescendant}
           />
           {shownLoading ? <span className="command-loading">SCANNING</span> : null}
         </div>
 
         <div className="command-results" id="command-results" role="listbox">
-          {query.trim().length === 0 ? (
+          {query.trim().length === 0 && recentSymbols.length === 0 ? (
             <div className="command-empty">
               <p className="command-hint">
-                Search the curated catalog and the external instrument directory.
+                Search the curated catalog, run a command, or jump to a recent instrument.
               </p>
               <div className="quick-symbols">
                 {QUICK_SYMBOLS.map((symbol) => (
@@ -145,30 +262,71 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
             </div>
           ) : null}
 
-          {shownResults.map((hit, index) => (
-            <button
-              key={`${hit.symbol}-${hit.provider}`}
-              id={`search-${hit.symbol}`}
-              className={`command-result ${index === activeIndex ? "is-active" : ""}`}
-              role="option"
-              aria-selected={index === activeIndex}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => choose(hit.symbol)}
-            >
-              <span className={`asset-dot ${assetTone(hit.asset_class)}`} aria-hidden="true" />
-              <span className="result-symbol">{hit.symbol}</span>
-              <span className="result-name">{hit.name}</span>
-              <span className="result-class">{assetLabel(hit.asset_class)}</span>
-              <span className="result-exchange">{hit.exchange ?? "—"}</span>
-              <span className={`result-origin ${hit.in_catalog ? "is-local" : ""}`}>
-                {hit.in_catalog ? "CATALOG" : "EXTERNAL"}
-              </span>
-            </button>
-          ))}
+          {options.map((option, index) => {
+            const previous = options[index - 1];
+            const showSection = !previous || previous.type !== option.type;
+            const active = index === safeIndex;
+            return (
+              <Fragment key={option.key}>
+                {showSection ? <div className="command-section">{sectionLabel(option.type)}</div> : null}
+                {option.type === "command" ? (
+                  <button
+                    id={`search-cmd-${option.command.id}`}
+                    className={`command-result command-compact ${active ? "is-active" : ""}`}
+                    role="option"
+                    aria-selected={active}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onClick={() => run(option)}
+                  >
+                    <span className="command-glyph" aria-hidden="true">
+                      ⌘
+                    </span>
+                    <span className="result-symbol">{option.command.label}</span>
+                    <span className="result-name">{option.command.hint}</span>
+                    <span className="result-origin is-local">COMMAND</span>
+                  </button>
+                ) : option.type === "recent" ? (
+                  <button
+                    id={`search-recent-${option.symbol}`}
+                    className={`command-result command-compact ${active ? "is-active" : ""}`}
+                    role="option"
+                    aria-selected={active}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onClick={() => run(option)}
+                  >
+                    <span className="command-glyph" aria-hidden="true">
+                      ↺
+                    </span>
+                    <span className="result-symbol">{option.symbol}</span>
+                    <span className="result-name">Recently viewed</span>
+                    <span className="result-origin">RECENT</span>
+                  </button>
+                ) : (
+                  <button
+                    id={`search-${option.hit.symbol}`}
+                    className={`command-result ${active ? "is-active" : ""}`}
+                    role="option"
+                    aria-selected={active}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onClick={() => run(option)}
+                  >
+                    <span className={`asset-dot ${assetTone(option.hit.asset_class)}`} aria-hidden="true" />
+                    <span className="result-symbol">{option.hit.symbol}</span>
+                    <span className="result-name">{option.hit.name}</span>
+                    <span className="result-class">{assetLabel(option.hit.asset_class)}</span>
+                    <span className="result-exchange">{option.hit.exchange ?? "—"}</span>
+                    <span className={`result-origin ${option.hit.in_catalog ? "is-local" : ""}`}>
+                      {option.hit.in_catalog ? "CATALOG" : "EXTERNAL"}
+                    </span>
+                  </button>
+                )}
+              </Fragment>
+            );
+          })}
 
-          {hasQuery && !shownLoading && shownResults.length === 0 && !shownError ? (
+          {hasQuery && !shownLoading && options.length === 0 && !shownError ? (
             <div className="command-empty">
-              <p className="command-hint">No instruments matched “{query.trim()}”.</p>
+              <p className="command-hint">No instruments or commands matched “{query.trim()}”.</p>
             </div>
           ) : null}
           {shownError ? <div className="command-error">{shownError}</div> : null}
@@ -184,12 +342,12 @@ export default function CommandSearch({ open, onClose, onSelect }: CommandSearch
             <kbd>↑</kbd> <kbd>↓</kbd> navigate
           </span>
           <span>
-            <kbd>↵</kbd> open
+            <kbd>↵</kbd> run
           </span>
           <span>
             <kbd>esc</kbd> close
           </span>
-          <span className="command-foot-note">Catalog first · external via provider</span>
+          <span className="command-foot-note">Catalog · commands · recent</span>
         </div>
       </div>
     </div>

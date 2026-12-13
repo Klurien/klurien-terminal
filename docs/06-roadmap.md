@@ -34,6 +34,8 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - [x] Data Center UI and sign-in/registration UI.
 - [x] Server-evaluated alerts with append-only trigger history and in-app
       delivery (advisory-locked background loop).
+- [x] Global command palette covering instruments, application commands and
+      recent instruments.
 - [ ] Email/webhook delivery, scheduled research automation and WebSocket
       streams.
 - [ ] Multi-panel dockable workspace.

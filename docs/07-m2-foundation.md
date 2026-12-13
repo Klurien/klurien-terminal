@@ -182,3 +182,24 @@ pretend otherwise.
 - No email/webhook/push delivery, no alert editing UI beyond pause/delete,
   no per-rule notification preferences.
 - Evaluation interval is 30 s (configurable); no intraday tick-level rules.
+
+## 7. Increment 3: global command system
+
+- The command palette now searches three kinds of targets in one keyboard-
+  navigable list: catalog/external instruments, application commands (Data
+  Center, Alerts, Workspaces, Account, Refresh, Sign out) and recently viewed
+  instruments (persisted locally).
+- Commands are filtered by label, hint and keywords; sections are labelled;
+  `aria-activedescendant` follows the active option.
+- The search input is focused synchronously on open, so fast typists do not
+  lose the first characters.
+- Yahoo external search is capped at a 2 s timeout: the local catalog result
+  is never held hostage by an unhealthy external provider (the warning still
+  appears when it fails).
+
+Verified in the browser: command filtering, opening the Data Center and Alerts
+from the palette, searching and selecting BTC-USD, and the RECENT section
+appearing afterwards; no console errors.
+
+Remaining for this workstream: cross-panel linking once the multi-panel
+workspace exists.

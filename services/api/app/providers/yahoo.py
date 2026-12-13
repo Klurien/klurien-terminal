@@ -103,9 +103,12 @@ class YahooProvider(MarketDataProvider):
     def close(self) -> None:
         self._client.close()
 
-    def _get_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+    def _get_json(self, url: str, params: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         try:
-            response = self._client.get(url, params=params)
+            if timeout is None:
+                response = self._client.get(url, params=params)
+            else:
+                response = self._client.get(url, params=params, timeout=timeout)
         except httpx.TimeoutException as exc:
             raise ProviderError(
                 "upstream_timeout",
@@ -418,6 +421,9 @@ class YahooProvider(MarketDataProvider):
         payload = self._get_json(
             SEARCH_URL,
             {"q": query, "quotesCount": limit, "newsCount": 0, "listsCount": 0},
+            # The catalog is local; external search must never hold the whole
+            # response for the full HTTP timeout when the provider is unhealthy.
+            timeout=2.0,
         )
         hits: list[SearchHit] = []
         seen: set[str] = set()

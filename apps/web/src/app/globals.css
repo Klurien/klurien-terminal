@@ -1688,6 +1688,27 @@ kbd {
   color: var(--up);
 }
 
+.command-section {
+  padding: 8px 14px 5px;
+  border-bottom: 1px solid #12171e;
+  background: #080b0f;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 6px;
+  letter-spacing: 0.18em;
+}
+
+.command-compact {
+  grid-template-columns: 8px 200px minmax(0, 1fr) 70px;
+}
+
+.command-glyph {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+}
+
 .command-error,
 .command-warning {
   margin: 10px 14px;
@@ -2713,6 +2734,10 @@ kbd {
     grid-template-columns: 8px 84px minmax(0, 1fr) 58px;
   }
 
+  .command-compact {
+    grid-template-columns: 8px 140px minmax(0, 1fr) 58px;
+  }
+
   .result-class,
   .result-exchange {
     display: none;
@@ -2761,6 +2786,15 @@ kbd {
 
   .command-result {
     grid-template-columns: 8px 1fr 60px;
+  }
+
+  .command-compact {
+    grid-template-columns: 8px minmax(0, 1fr);
+  }
+
+  .command-compact .result-name,
+  .command-compact .result-origin {
+    display: none;
   }
 
   .result-name {

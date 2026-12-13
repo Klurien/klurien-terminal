@@ -55,6 +55,10 @@ export default function Terminal() {
   );
   const [interval, setInterval] = usePersistentState<string>("klurien.interval.v1", "1d");
   const [range, setRange] = usePersistentState<string>("klurien.range.v1", "3mo");
+  const [storedRecent, setStoredRecent] = usePersistentState<string[]>(
+    "klurien.recentSymbols.v1",
+    [],
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchIntent, setSearchIntent] = useState<SearchIntent>("view");
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,6 +95,35 @@ export default function Terminal() {
     ? storedActive.trim().toUpperCase()
     : "AAPL";
 
+  const recentSymbols = useMemo(() => {
+    if (!Array.isArray(storedRecent)) return [];
+    const seen = new Set<string>();
+    const output: string[] = [];
+    for (const item of storedRecent) {
+      if (typeof item !== "string") continue;
+      const symbol = cleanSymbol(item);
+      if (!symbol || seen.has(symbol)) continue;
+      seen.add(symbol);
+      output.push(symbol);
+    }
+    return output.slice(0, 8);
+  }, [storedRecent]);
+
+  const selectSymbol = useCallback(
+    (raw: string) => {
+      const symbol = cleanSymbol(raw);
+      if (!symbol) return;
+      setStoredActive(symbol);
+      setStoredRecent((previous) => {
+        const list = Array.isArray(previous)
+          ? previous.filter((item): item is string => typeof item === "string")
+          : [];
+        return [symbol, ...list.filter((item) => cleanSymbol(item) !== symbol)].slice(0, 8);
+      });
+    },
+    [setStoredActive, setStoredRecent],
+  );
+
   const quoteSymbols = useMemo(() => {
     const ordered = watchlist.includes(active) ? watchlist : [active, ...watchlist];
     return ordered.slice(0, MAX_WATCHLIST);
@@ -125,11 +158,39 @@ export default function Terminal() {
     setSearchOpen(true);
   }, []);
 
+  const runCommand = (id: string) => {
+    switch (id) {
+      case "data-center":
+        setDataCenterOpen(true);
+        break;
+      case "alerts":
+        setAlertsOpen(true);
+        break;
+      case "workspaces":
+        setWorkspaceOpen(true);
+        break;
+      case "account":
+        setAuthOpen(true);
+        break;
+      case "refresh":
+        refresh();
+        break;
+      case "signout":
+        api
+          .logout()
+          .catch(() => undefined)
+          .finally(() => session.refresh());
+        break;
+      default:
+        break;
+    }
+  };
+
   const addToWatchlist = useCallback(
     (raw: string) => {
       const symbol = cleanSymbol(raw);
       if (!symbol) return;
-      setStoredActive(symbol);
+      selectSymbol(symbol);
       if (watchlist.includes(symbol)) return;
       if (watchlist.length >= MAX_WATCHLIST) {
         setNotice(`Watchlist limit reached (${MAX_WATCHLIST}). Remove an instrument before adding ${symbol}.`);
@@ -137,7 +198,7 @@ export default function Terminal() {
       }
       setStoredWatchlist([...watchlist, symbol]);
     },
-    [watchlist, setStoredActive, setStoredWatchlist],
+    [watchlist, selectSymbol, setStoredWatchlist],
   );
 
   const removeFromWatchlist = useCallback(
@@ -298,7 +359,7 @@ export default function Terminal() {
           symbols={watchlist}
           selected={active}
           quotes={quotes}
-          onSelect={setStoredActive}
+          onSelect={selectSymbol}
           onRemove={removeFromWatchlist}
           onAdd={() => openSearch("add")}
           canAdd={watchlist.length < MAX_WATCHLIST}
@@ -361,14 +422,17 @@ export default function Terminal() {
       <CommandSearch
         key={searchOpen ? "search-open" : "search-closed"}
         open={searchOpen}
+        signedIn={Boolean(session.user)}
+        recentSymbols={recentSymbols}
         onClose={() => setSearchOpen(false)}
         onSelect={(symbol) => {
           if (searchIntent === "add") {
             addToWatchlist(symbol);
           } else {
-            setStoredActive(cleanSymbol(symbol));
+            selectSymbol(symbol);
           }
         }}
+        onCommand={runCommand}
       />
 
       <AuthPanel
