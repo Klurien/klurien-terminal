@@ -265,6 +265,20 @@ class CompanyStatementsEnvelope(BaseModel):
     meta: ProvenanceMeta
 
 
+# --------------------------------------------------------------------- research
+class QuantRunRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=3)
+    interval: Literal["1d"] = "1d"
+    range: Literal["1mo", "3mo", "6mo", "1y"] = "6mo"
+    title: str | None = Field(default=None, max_length=80)
+    question: str | None = Field(default=None, max_length=500)
+
+
+class ResearchEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
 # ---------------------------------------------------------------------- api keys
 class ApiKeyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60)

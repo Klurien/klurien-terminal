@@ -61,7 +61,10 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 
 ## M4 — Quantitative intelligence
 
-- Quant Lab with reproducible experiments.
+- [x] Reproducibility substrate: stored runs with inputs, dataset hashes,
+      assumptions, engine/model versions, result hash, report and verification.
+- [x] Quant engine v1: returns, volatility, Sharpe (rf=0), drawdown, correlation.
+- [ ] Quant Lab breadth: regressions, stationarity/cointegration, factor models.
 - Descriptive statistics, correlations, regressions, stationarity and
   cointegration tests.
 - Portfolio analytics, risk metrics, scenario and stress analysis.

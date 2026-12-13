@@ -61,6 +61,12 @@ const BASE_COMMANDS: Command[] = [
     keywords: "market chart price candles",
   },
   {
+    id: "research-view",
+    label: "Open research log",
+    hint: "reproducible quantitative runs",
+    keywords: "research reproducibility run quant experiment hash",
+  },
+  {
     id: "split",
     label: "Toggle split chart",
     hint: "second panel for comparison",

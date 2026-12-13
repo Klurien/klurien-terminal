@@ -147,6 +147,14 @@ in-app only in M2.
 - `company_fact_snapshots`: immutable JSONB SEC XBRL payloads with
   `sha256:` content hash, source URL and retrieval time.
 
+## Research reproducibility (M3)
+
+- `research_runs`: user-owned runs with kind, title, question, status, engine
+  and version, model metadata, assumptions/inputs/calculations/result JSONB,
+  dataset hashes, result hash, report, timestamps and verification status/hash.
+- `research_run_sources`: dataset references per run (provider, content hash,
+  retrieval time).
+
 ## API keys (M2)
 
 `api_keys`: `id uuid PK`, `user_id FK`, `name`, `prefix` (public lookup),
@@ -166,6 +174,7 @@ in-app only in M2.
 | `005_alerts` | Server-evaluated alert rules and append-only trigger events. |
 | `006_api_keys` | Programmatic API keys with hashed secrets, scopes and revocation. |
 | `007_company_intelligence` | SEC company profiles, filing index and XBRL fact snapshots. |
+| `008_research_runs` | Reproducible research runs and their dataset sources. |
 
 ## Deliberately deferred
 

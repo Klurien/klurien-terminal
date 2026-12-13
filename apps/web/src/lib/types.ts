@@ -307,6 +307,90 @@ export interface CompanyFilingsEnvelope {
   meta: ProvenanceMeta;
 }
 
+/* ------------------------------------------------------------------- research */
+
+export interface ResearchSource {
+  label: string;
+  source_type: string;
+  provider: string | null;
+  reference: string | null;
+  content_hash: string | null;
+  retrieved_at: string | null;
+}
+
+export interface QuantSymbolMetrics {
+  observations: number;
+  start: string | null;
+  end: string | null;
+  start_close: number | null;
+  end_close: number | null;
+  cumulative_return: number | null;
+  annualized_volatility: number | null;
+  sharpe_rf0: number | null;
+  max_drawdown: number | null;
+  mean_daily_return: number | null;
+}
+
+export interface QuantResult {
+  engine: string;
+  engine_version: string;
+  assumptions: Record<string, unknown>;
+  calculations: Array<{ name: string; formula: string; unit: string }>;
+  symbols: Record<string, QuantSymbolMetrics>;
+  correlations: Array<{ a: string; b: string; observations: number; correlation: number | null }>;
+}
+
+export interface ResearchRun {
+  id: string;
+  kind: string;
+  title: string;
+  question: string | null;
+  status: string;
+  engine: string;
+  engine_version: string;
+  model: { provider: string | null; name: string | null; prompt_version: string | null };
+  assumptions: Record<string, unknown>;
+  inputs: { symbols?: string[]; interval?: string; range?: string; [key: string]: unknown };
+  dataset_hashes: string[];
+  calculations: unknown[];
+  result: QuantResult | null;
+  result_hash: string;
+  report_markdown: string | null;
+  created_at: string;
+  verification: { status: string | null; verified_at: string | null; hash: string | null };
+  sources: ResearchSource[];
+}
+
+export interface ResearchEnvelope {
+  data: { run: ResearchRun };
+  meta: Record<string, unknown>;
+}
+
+export interface ResearchListEnvelope {
+  data: { runs: ResearchRun[] };
+  meta: { count: number; limit: number; offset: number; served_at: string };
+}
+
+export interface ResearchVerification {
+  status: string;
+  checked_at: string;
+  expected_result_hash?: string;
+  recomputed_result_hash?: string;
+  dataset_checks?: Array<{
+    symbol: string;
+    expected: string | null;
+    actual: string | null;
+    match: boolean;
+  }>;
+  dataset_hashes?: string[];
+  detail?: string;
+}
+
+export interface ResearchVerifyEnvelope {
+  data: { run: ResearchRun; verification: ResearchVerification };
+  meta: Record<string, unknown>;
+}
+
 /* ------------------------------------------------------------------- api keys */
 
 export interface ApiKeyRecord {

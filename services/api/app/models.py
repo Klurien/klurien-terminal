@@ -256,6 +256,60 @@ class CompanyFactSnapshot(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
 
 
+class ResearchRun(Base):
+    __tablename__ = "research_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    question: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    engine: Mapped[str] = mapped_column(Text, nullable=False)
+    engine_version: Mapped[str] = mapped_column(Text, nullable=False)
+    model_provider: Mapped[str | None] = mapped_column(Text)
+    model_name: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(Text)
+    assumptions: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    inputs: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    dataset_hashes: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    calculations: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    result_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    report_markdown: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verification_hash: Mapped[str | None] = mapped_column(Text)
+    verification_status: Mapped[str | None] = mapped_column(Text)
+
+    sources: Mapped[list[ResearchRunSource]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="ResearchRunSource.ordinal"
+    )
+
+
+class ResearchRunSource(Base):
+    __tablename__ = "research_run_sources"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("research_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_type: Mapped[str] = mapped_column(Text, nullable=False)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str | None] = mapped_column(Text)
+    reference: Mapped[str | None] = mapped_column(Text)
+    content_hash: Mapped[str | None] = mapped_column(Text)
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    run: Mapped[ResearchRun] = relationship(back_populates="sources")
+
+
 class ApiKey(Base):
     __tablename__ = "api_keys"
 

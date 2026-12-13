@@ -1,0 +1,371 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { ApiError, api } from "@/lib/api";
+import { formatUtc } from "@/lib/format";
+import type { ResearchRun, ResearchVerification } from "@/lib/types";
+
+interface ResearchViewProps {
+  symbol: string;
+  signedIn: boolean;
+  onRequestSignIn: () => void;
+}
+
+const RANGES = ["1mo", "3mo", "6mo", "1y"];
+
+function pct(value: number | null | undefined): string {
+  return value == null ? "—" : `${(value * 100).toFixed(2)}%`;
+}
+
+function num(value: number | null | undefined, digits = 3): string {
+  return value == null ? "—" : value.toFixed(digits);
+}
+
+function verificationTone(status: string | null | undefined): string {
+  if (status === "verified") return "value-up";
+  if (status === "dataset_drift" || status === "calculation_mismatch") return "value-warn";
+  if (status === "unavailable") return "value-down";
+  return "";
+}
+
+export default function ResearchView({ symbol, signedIn, onRequestSignIn }: ResearchViewProps) {
+  const [runs, setRuns] = useState<ResearchRun[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ResearchRun | null>(null);
+  const [verification, setVerification] = useState<ResearchVerification | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [symbolsText, setSymbolsText] = useState("");
+  const [range, setRange] = useState("6mo");
+  const [title, setTitle] = useState("");
+  const [question, setQuestion] = useState("");
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const controller = new AbortController();
+    api
+      .researchRuns(controller.signal)
+      .then((response) => {
+        setRuns(response.data.runs);
+        setError(null);
+      })
+      .catch((caught) => {
+        if (caught instanceof DOMException && caught.name === "AbortError") return;
+        setError(caught instanceof ApiError ? caught.message : "Could not load research runs.");
+      });
+    return () => controller.abort();
+  }, [signedIn]);
+
+  const createRun = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!signedIn || busy) return;
+    const raw = symbolsText.trim() || symbol;
+    const symbols = Array.from(
+      new Set(
+        raw
+          .split(/[,\s]+/)
+          .map((item) => item.trim().toUpperCase())
+          .filter(Boolean),
+      ),
+    ).slice(0, 3);
+    if (symbols.length === 0) {
+      setError("Enter at least one symbol.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setVerification(null);
+    try {
+      const response = await api.createQuantRun(symbols, "1d", range, title, question);
+      setSelected(response.data.run);
+      setRuns((previous) => [response.data.run, ...previous]);
+      setTitle("");
+      setQuestion("");
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "The analysis could not be completed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openRun = async (run: ResearchRun) => {
+    setBusy(true);
+    setError(null);
+    setVerification(null);
+    try {
+      const response = await api.researchRun(run.id);
+      setSelected(response.data.run);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not load the run.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async () => {
+    if (!selected || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await api.verifyResearchRun(selected.id);
+      setSelected(response.data.run);
+      setVerification(response.data.verification);
+      setRuns((previous) =>
+        previous.map((run) => (run.id === response.data.run.id ? response.data.run : run)),
+      );
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Verification failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const result = selected?.result ?? null;
+
+  return (
+    <section className="research-view" aria-label="Research reproducibility log">
+      <div className="research-toolbar">
+        <span className="company-toolbar-label">RESEARCH REPRODUCIBILITY ENGINE</span>
+        <span className="research-toolbar-note">
+          engine {selected?.engine ?? "klurien-quant"} · hashes on every run
+        </span>
+      </div>
+
+      {!signedIn ? (
+        <div className="company-state">
+          <span className="state-kicker">SIGN-IN REQUIRED</span>
+          <p className="state-title">Research runs are stored per user.</p>
+          <p className="state-note">
+            Sign in to run reproducible analyses, revisit past results and verify them against fresh
+            data.
+          </p>
+          <button className="state-action" onClick={onRequestSignIn}>
+            SIGN IN
+          </button>
+        </div>
+      ) : (
+        <>
+          <form className="research-form" onSubmit={createRun}>
+            <label className="alert-field research-field-symbols">
+              <span>SYMBOLS (MAX 3)</span>
+              <input
+                value={symbolsText}
+                onChange={(event) => setSymbolsText(event.target.value.toUpperCase())}
+                placeholder={symbol}
+                maxLength={100}
+              />
+            </label>
+            <label className="alert-field">
+              <span>RANGE</span>
+              <select value={range} onChange={(event) => setRange(event.target.value)}>
+                {RANGES.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="alert-field research-field-title">
+              <span>TITLE (OPTIONAL)</span>
+              <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} />
+            </label>
+            <label className="alert-field research-field-question">
+              <span>QUESTION (OPTIONAL)</span>
+              <input
+                value={question}
+                onChange={(event) => setQuestion(event.target.value)}
+                maxLength={500}
+                placeholder="What am I testing?"
+              />
+            </label>
+            <button className="auth-submit" type="submit" disabled={busy}>
+              {busy ? "RUNNING…" : "RUN ANALYSIS"}
+            </button>
+          </form>
+
+          {error ? (
+            <div className="command-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="research-columns">
+            <div className="research-list-column">
+              <div className="alert-column-head">
+                <span>SAVED RUNS</span>
+                <span>{runs.length}</span>
+              </div>
+              <div className="research-run-list">
+                {runs.length === 0 ? (
+                  <p className="command-hint alert-empty">
+                    No runs yet. Run an analysis to create the first reproducible record.
+                  </p>
+                ) : (
+                  runs.map((run) => (
+                    <button
+                      className={`research-run ${selected?.id === run.id ? "is-active" : ""}`}
+                      key={run.id}
+                      onClick={() => openRun(run)}
+                      disabled={busy}
+                    >
+                      <span className="research-run-title">{run.title}</span>
+                      <span className="research-run-sub">
+                        {formatUtc(run.created_at)} · {run.inputs.symbols?.join(" ")} ·{" "}
+                        {run.result_hash.slice(0, 15)}…
+                      </span>
+                      <span
+                        className={`research-run-status ${verificationTone(run.verification.status)}`}
+                      >
+                        {run.verification.status?.toUpperCase() ?? "UNVERIFIED"}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div className="research-detail-column">
+              {selected ? (
+                <>
+                  <div className="research-detail-head">
+                    <div>
+                      <h2>{selected.title}</h2>
+                      <p>
+                        {selected.question ?? "No question recorded."} ·{" "}
+                        {formatUtc(selected.created_at)}
+                      </p>
+                    </div>
+                    <button className="workspace-action" onClick={verify} disabled={busy}>
+                      {busy ? "CHECKING…" : "VERIFY"}
+                    </button>
+                  </div>
+
+                  {verification ? (
+                    <div className={`research-verification ${verificationTone(verification.status)}`}>
+                      <b>VERIFICATION: {verification.status.replaceAll("_", " ").toUpperCase()}</b>
+                      {verification.detail ? <span>{verification.detail}</span> : null}
+                      {verification.recomputed_result_hash ? (
+                        <span>
+                          recomputed {verification.recomputed_result_hash.slice(0, 26)}… vs expected{" "}
+                          {verification.expected_result_hash?.slice(0, 26)}…
+                        </span>
+                      ) : null}
+                      {verification.dataset_checks?.map((check) => (
+                        <span key={check.symbol}>
+                          {check.symbol}: {check.match ? "dataset match" : "DATASET DRIFT"}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="research-facts">
+                    <div>
+                      <span>ENGINE</span>
+                      <b>
+                        {selected.engine} v{selected.engine_version}
+                      </b>
+                    </div>
+                    <div>
+                      <span>MODEL</span>
+                      <b>{selected.model.name ?? "deterministic (no model)"}</b>
+                    </div>
+                    <div>
+                      <span>INTERVAL / RANGE</span>
+                      <b>
+                        {selected.inputs.interval} / {selected.inputs.range}
+                      </b>
+                    </div>
+                    <div>
+                      <span>RESULT HASH</span>
+                      <b title={selected.result_hash}>{selected.result_hash.slice(0, 24)}…</b>
+                    </div>
+                  </div>
+
+                  <div className="research-datasets">
+                    <span className="provider-section-label">DATASETS CONSUMED</span>
+                    {selected.sources.map((source) => (
+                      <div className="research-dataset" key={source.label}>
+                        <span>{source.label}</span>
+                        <span>{source.provider ?? "unknown"}</span>
+                        <span title={source.content_hash ?? undefined}>
+                          {source.content_hash?.slice(0, 30) ?? "no hash"}…
+                        </span>
+                        <span>{source.retrieved_at ?? "—"}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {result ? (
+                    <>
+                      <div className="research-table-wrap">
+                        <table className="company-table">
+                          <thead>
+                            <tr>
+                              <th scope="col">SYMBOL</th>
+                              <th scope="col">OBS</th>
+                              <th scope="col">CUM.</th>
+                              <th scope="col">ANN. VOL</th>
+                              <th scope="col">SHARPE</th>
+                              <th scope="col">MAX DD</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {Object.entries(result.symbols).map(([name, metrics]) => (
+                              <tr key={name}>
+                                <th scope="row">{name}</th>
+                                <td>{metrics.observations}</td>
+                                <td>{pct(metrics.cumulative_return)}</td>
+                                <td>{pct(metrics.annualized_volatility)}</td>
+                                <td>{num(metrics.sharpe_rf0)}</td>
+                                <td>{pct(metrics.max_drawdown)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {result.correlations.length > 0 ? (
+                        <div className="research-correlations">
+                          {result.correlations.map((pair) => (
+                            <span key={`${pair.a}-${pair.b}`}>
+                              ρ({pair.a},{pair.b}) = <b>{num(pair.correlation)}</b> · n={pair.observations}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <details className="research-report">
+                        <summary>REPORT &amp; ASSUMPTIONS</summary>
+                        <pre>{selected.report_markdown}</pre>
+                        <div className="research-assumptions">
+                          {Object.entries(result.assumptions).map(([key, value]) => (
+                            <span key={key}>
+                              {key}: <b>{String(value)}</b>
+                            </span>
+                          ))}
+                        </div>
+                      </details>
+                    </>
+                  ) : (
+                    <p className="command-hint alert-empty">
+                      This run has no stored result (list entries are summaries). Open it again to load
+                      the full record.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className="research-empty-detail">
+                  <p className="command-hint">
+                    Select a saved run to inspect its inputs, dataset hashes, assumptions, result and
+                    verification status.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

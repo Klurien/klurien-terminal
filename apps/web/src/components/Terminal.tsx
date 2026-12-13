@@ -12,6 +12,7 @@ import CompanyView from "./CompanyView";
 import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
 import ProvenancePanel from "./ProvenancePanel";
+import ResearchView from "./ResearchView";
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
 import Watchlist from "./Watchlist";
@@ -105,7 +106,8 @@ export default function Terminal() {
     "klurien.workspaceView.v1",
     "market",
   );
-  const workspaceView = storedView === "company" ? "company" : "market";
+  const workspaceView: "market" | "company" | "research" =
+    storedView === "company" ? "company" : storedView === "research" ? "research" : "market";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -278,6 +280,9 @@ export default function Terminal() {
         break;
       case "market-view":
         setStoredView("market");
+        break;
+      case "research-view":
+        setStoredView("research");
         break;
       case "split":
         if (secondary.enabled) {
@@ -456,6 +461,7 @@ export default function Terminal() {
       }
       if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
       if (layout.workspaceView === "company") setStoredView("company");
+      if (layout.workspaceView === "research") setStoredView("research");
       if (layout.workspaceView === "market") setStoredView("market");
       if (layout.focusedPanel === "secondary") setFocusedPanel("secondary");
       if (layout.focusedPanel === "primary") setFocusedPanel("primary");
@@ -603,15 +609,31 @@ export default function Terminal() {
             >
               COMPANY RESEARCH
             </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "research"}
+              className={`workspace-tab ${workspaceView === "research" ? "is-active" : ""}`}
+              onClick={() => setStoredView("research")}
+            >
+              RESEARCH LOG
+            </button>
             <span className="workspace-tabs-note">
               {workspaceView === "company"
                 ? "SEC EDGAR · AS-REPORTED XBRL"
-                : "DELAYED PUBLIC MARKET DATA"}
+                : workspaceView === "research"
+                  ? "REPRODUCIBLE RUNS · HASHES"
+                  : "DELAYED PUBLIC MARKET DATA"}
             </span>
           </div>
 
           {workspaceView === "company" ? (
             <CompanyView symbol={focusSymbol} />
+          ) : workspaceView === "research" ? (
+            <ResearchView
+              symbol={focusSymbol}
+              signedIn={Boolean(session.user)}
+              onRequestSignIn={() => setAuthOpen(true)}
+            />
           ) : (
             <>
           <div className="workspace-controls">

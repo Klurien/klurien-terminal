@@ -18,6 +18,9 @@ import type {
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
+  ResearchEnvelope,
+  ResearchListEnvelope,
+  ResearchVerifyEnvelope,
   QuotesEnvelope,
   QuoteEnvelope,
   SearchEnvelope,
@@ -215,6 +218,38 @@ export const api = {
     return request<WatchlistEnvelope>("PUT", `/api/v1/watchlists/${watchlistId}/items`, {
       body: { symbols },
     });
+  },
+
+  /* ---------------------------------------------------------------- research */
+
+  researchRuns(signal?: AbortSignal): Promise<ResearchListEnvelope> {
+    return request<ResearchListEnvelope>("GET", "/api/v1/research/runs", { signal });
+  },
+
+  createQuantRun(
+    symbols: string[],
+    interval: string,
+    range: string,
+    title?: string,
+    question?: string,
+  ): Promise<ResearchEnvelope> {
+    return request<ResearchEnvelope>("POST", "/api/v1/research/runs/quant", {
+      body: {
+        symbols,
+        interval,
+        range,
+        title: title || null,
+        question: question || null,
+      },
+    });
+  },
+
+  researchRun(id: string, signal?: AbortSignal): Promise<ResearchEnvelope> {
+    return request<ResearchEnvelope>("GET", `/api/v1/research/runs/${id}`, { signal });
+  },
+
+  verifyResearchRun(id: string): Promise<ResearchVerifyEnvelope> {
+    return request<ResearchVerifyEnvelope>("POST", `/api/v1/research/runs/${id}/verify`);
   },
 
   /* -------------------------------------------------------------- api keys */

@@ -21,6 +21,7 @@ from app.api.routes import (
     instruments,
     market,
     meta,
+    research,
     watchlists,
     workspaces,
 )
@@ -183,6 +184,7 @@ app.include_router(admin.router, prefix=settings.api_prefix)
 app.include_router(watchlists.router, prefix=settings.api_prefix)
 app.include_router(workspaces.router, prefix=settings.api_prefix)
 app.include_router(alerts.router, prefix=settings.api_prefix)
+app.include_router(research.router, prefix=settings.api_prefix)
 app.include_router(companies.router, prefix=settings.api_prefix)
 app.include_router(instruments.router, prefix=settings.api_prefix)
 app.include_router(market.router, prefix=settings.api_prefix)
