@@ -12,6 +12,9 @@ import type {
   ApiKeySecretEnvelope,
   ApiKeysEnvelope,
   AuthEnvelope,
+  CompanyEnvelope,
+  CompanyFilingsEnvelope,
+  CompanyStatementsEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
@@ -147,6 +150,32 @@ export const api = {
 
   providers(signal?: AbortSignal): Promise<ProvidersEnvelope> {
     return request<ProvidersEnvelope>("GET", "/api/v1/meta/providers", { signal });
+  },
+
+  company(symbol: string, signal?: AbortSignal): Promise<CompanyEnvelope> {
+    return request<CompanyEnvelope>("GET", `/api/v1/companies/${encodeURIComponent(symbol)}`, {
+      signal,
+    });
+  },
+
+  companyStatements(
+    symbol: string,
+    period: "annual" | "quarterly",
+    signal?: AbortSignal,
+  ): Promise<CompanyStatementsEnvelope> {
+    return request<CompanyStatementsEnvelope>(
+      "GET",
+      `/api/v1/companies/${encodeURIComponent(symbol)}/statements`,
+      { params: { period, limit: 6 }, signal },
+    );
+  },
+
+  companyFilings(symbol: string, signal?: AbortSignal): Promise<CompanyFilingsEnvelope> {
+    return request<CompanyFilingsEnvelope>(
+      "GET",
+      `/api/v1/companies/${encodeURIComponent(symbol)}/filings`,
+      { params: { limit: 20 }, signal },
+    );
   },
 
   /* ------------------------------------------------------------------ auth */

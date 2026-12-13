@@ -29,7 +29,7 @@
 │  MarketService     provider routing, fallback, caching, envelope    │
 │                    assembly, content hashing, fetch logging         │
 │                                                                     │
-│  Providers         cnbc ── nasdaq ── yahoo ── binance                │
+│  Providers         cnbc ── nasdaq ── yahoo ── binance ── sec_edgar   │
 │                    (MarketDataProvider interface)                   │
 │                                                                     │
 │  Provenance        delay policy, license metadata, ISO-8601 UTC,    │
@@ -88,6 +88,15 @@ The frontend keeps watchlist and layout state in `localStorage` when signed out,
 and reconciles to the server watchlist on sign-in (server wins; edits are
 debounced back). The Data Center reads the provider capability/freshness
 directory from `/api/v1/meta/providers`.
+
+## Company intelligence (M3)
+
+`CompanyService` resolves a symbol to a CIK through SEC EDGAR's ticker
+directory, caches the submissions profile for 24 hours, upserts the filing
+index and stores an immutable XBRL company-facts snapshot with a content hash.
+Statements are normalised on read from that snapshot (as reported, no
+estimates, missing values left blank). The workspace COMPANY tab consumes the
+same provenance envelope as market data.
 
 ## Alert evaluation (M2)
 

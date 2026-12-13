@@ -49,6 +49,18 @@ const BASE_COMMANDS: Command[] = [
     keywords: "login register auth account",
   },
   {
+    id: "company-view",
+    label: "Open company research",
+    hint: "SEC filings and as-reported statements",
+    keywords: "company sec edgar filings fundamentals statements",
+  },
+  {
+    id: "market-view",
+    label: "Open market chart",
+    hint: "quotes and candles",
+    keywords: "market chart price candles",
+  },
+  {
     id: "split",
     label: "Toggle split chart",
     hint: "second panel for comparison",

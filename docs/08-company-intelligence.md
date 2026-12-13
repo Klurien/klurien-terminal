@@ -1,0 +1,88 @@
+# 08 — Company intelligence (SEC EDGAR)
+
+First M3 slice: real company research from official U.S. SEC filings, with the
+same provenance rules as market data.
+
+## What it does
+
+For a symbol with an SEC filer record (e.g. `AAPL`, `MSFT`):
+
+- **Profile** from the SEC submissions API: legal name, CIK, tickers,
+  exchanges, SIC industry, state of incorporation, fiscal year end, filer
+  category, website and latest filing.
+- **Filings** from the submissions feed: accession number, form, filed/report
+  dates, description, primary document and a direct EDGAR archive URL.
+- **Statements** from the XBRL company-facts API: as-reported US-GAAP values
+  for revenue, gross profit, operating income, net income, diluted EPS,
+  assets, liabilities, equity, operating cash flow and capex, annually or
+  quarterly.
+
+For instruments without a company filing record (crypto, FX, commodities) the
+UI says so explicitly. Nothing is invented.
+
+## Sources and limits
+
+- SEC EDGAR public APIs (`data.sec.gov`, `www.sec.gov`), no API key.
+- Requires a descriptive `User-Agent` with contact information
+  (`SEC_USER_AGENT`); the adapter throttles to ~7 requests/second.
+- XBRL facts are **as reported**. Companies choose different concepts and
+  fiscal calendars, so a blank cell means "not reported", never zero.
+- Q4 is usually not a separate 10-Q; quarterly view shows reported 10-Q
+  periods only.
+- SEC `fy`/`fp` fields describe the filing context and may refer to the filing
+  year, not the data period; periods are identified by `period_end`.
+- The first request per company is slow (SEC latency); profiles and fact
+  snapshots are cached for 24 hours server-side.
+
+## Storage and provenance
+
+Migration `007_company_intelligence.sql`:
+
+- `company_profiles` — reference data resolved from the SEC ticker directory
+  and submissions feed.
+- `company_filings` — upserted filing index with archive URLs.
+- `company_fact_snapshots` — immutable JSONB snapshots of the XBRL payload,
+  each with a `sha256:` content hash and the source URL.
+
+Every API response carries provider, retrieval time, source URL, currency,
+units, frequency, delay (`public_record`), quality checks, license
+(`public_record`), CIK and, for statements, the snapshot hash. Identical SEC
+content reuses the stored snapshot instead of duplicating it; the metadata says
+when that happens.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/companies/{symbol}` | Profile + provenance |
+| `GET /api/v1/companies/{symbol}/filings?limit=&form=` | Recent filings |
+| `GET /api/v1/companies/{symbol}/statements?period=annual\|quarterly&limit=&force=` | Normalised XBRL statements |
+
+`force=true` bypasses the 24-hour cache for operator refresh.
+
+## UI
+
+The workspace has **MARKET** and **COMPANY RESEARCH** tabs. Company research
+shows the profile header, headline KPIs, an annual/quarterly statement matrix,
+recent filings with EDGAR links and a provenance footer. It follows the focused
+chart panel's symbol and is saved in workspace layouts.
+
+## Verified
+
+- Backend: 71 tests pass; `ruff` clean. Tests cover form filtering, restated
+  values, missing metrics, profile caching, filing storage/URLs, snapshot reuse
+  and the API contract (including a 404 for a non-SEC symbol).
+- Live: Apple Inc. FY2026 revenue $478.83B, net income $132.18B, diluted EPS
+  8.98, operating cash flow $145.10B from the official XBRL feed; Microsoft
+  FY2026 revenue $331.84B, net income $133.75B, EPS 17.95. 20 filings listed
+  per company.
+- Browser: company tab, annual/quarterly switch, filings, non-filer empty
+  state, and command-palette navigation; no console errors for the SEC flow.
+
+## Not yet
+
+- Company descriptions/profiles beyond SEC metadata.
+- Analyst estimates, earnings surprises, transcripts, ownership/insider data.
+- Non-US filers and companies without SEC records.
+- Cross-company comparison and financial modelling.
+- The research document library, macro data and news.

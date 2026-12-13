@@ -1164,6 +1164,279 @@ kbd {
   text-transform: uppercase;
 }
 
+/* ------------------------------------------------------- workspace modules */
+.workspace-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: #080c10;
+}
+
+.workspace-tab {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.workspace-tab:hover {
+  color: var(--text-soft);
+}
+
+.workspace-tab.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+}
+
+.workspace-tabs-note {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
+/* --------------------------------------------------------------- company view */
+.company-view {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+
+.company-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #0a0e12;
+}
+
+.company-toolbar-label {
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.15em;
+}
+
+.company-periods {
+  display: flex;
+  gap: 2px;
+}
+
+.company-toolbar-source {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+}
+
+.company-state {
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.company-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.company-name {
+  margin: 4px 0 6px;
+  color: #eceff4;
+  font-size: 22px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+
+.company-header-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.company-headline {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+  background: #090d11;
+}
+
+.company-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-left: 1px solid #141a21;
+}
+
+.company-kpi:first-child {
+  border-left: 0;
+}
+
+.company-kpi span {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 6px;
+  letter-spacing: 0.1em;
+}
+
+.company-kpi b {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.company-kpi em {
+  color: var(--text-dim);
+  font-size: 7px;
+  font-style: normal;
+}
+
+.company-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 1px;
+  background: var(--border);
+}
+
+.company-section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+
+.company-table-wrap {
+  max-height: 44vh;
+  overflow: auto;
+}
+
+.company-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+
+.company-table th,
+.company-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #12171e;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.company-table thead th {
+  position: sticky;
+  top: 0;
+  background: #080b0f;
+  color: var(--text-dim);
+  font-size: 6px;
+  letter-spacing: 0.08em;
+}
+
+.company-table th:first-child {
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.company-table tbody th {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.company-table td {
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.company-note {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--text-dim);
+  font-size: 7px;
+  line-height: 1.6;
+}
+
+.company-filings {
+  max-height: 44vh;
+  overflow-y: auto;
+}
+
+.company-filing {
+  display: grid;
+  grid-template-columns: 46px 78px minmax(0, 1fr) 12px;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px;
+  border-bottom: 1px solid #12171e;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+
+.company-filing:hover {
+  background: #0d1218;
+  color: var(--accent);
+}
+
+.company-filing-form {
+  color: var(--accent);
+}
+
+.company-filing-date {
+  color: var(--text-dim);
+}
+
+.company-filing-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.company-filing-open {
+  color: var(--text-dim);
+}
+
+.company-provenance {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border);
+  background: #080c10;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+}
+
+.company-provenance b {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
 /* ------------------------------------------------------ workspace panels */
 .workspace-controls {
   display: flex;
@@ -3079,6 +3352,10 @@ kbd {
   }
 
   .admin-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .company-columns {
     grid-template-columns: 1fr;
   }
 

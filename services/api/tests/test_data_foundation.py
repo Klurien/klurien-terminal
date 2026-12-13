@@ -13,6 +13,7 @@ from app.services.provenance import bars_content_hash
 from tests.test_provenance import FakeProvider
 
 REALTIME_VALUES = {
+    "none",
     "delayed",
     "indicative_delayed",
     "near_realtime_public",

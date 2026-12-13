@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -204,6 +205,55 @@ class SavedWorkspace(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="workspaces")
+
+
+class CompanyProfile(Base):
+    __tablename__ = "company_profiles"
+
+    symbol: Mapped[str] = mapped_column(Text, primary_key=True)
+    cik: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    tickers: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    exchanges: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    sic: Mapped[str | None] = mapped_column(Text)
+    sic_description: Mapped[str | None] = mapped_column(Text)
+    state_of_incorporation: Mapped[str | None] = mapped_column(Text)
+    fiscal_year_end: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text)
+    entity_type: Mapped[str | None] = mapped_column(Text)
+    website: Mapped[str | None] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class CompanyFiling(Base):
+    __tablename__ = "company_filings"
+
+    accession_number: Mapped[str] = mapped_column(Text, primary_key=True)
+    cik: Mapped[str] = mapped_column(Text, nullable=False)
+    symbol: Mapped[str | None] = mapped_column(Text)
+    form: Mapped[str] = mapped_column(Text, nullable=False)
+    filed_date: Mapped[date] = mapped_column(Date, nullable=False)
+    report_date: Mapped[date | None] = mapped_column(Date)
+    primary_document: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CompanyFactSnapshot(Base):
+    __tablename__ = "company_fact_snapshots"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    cik: Mapped[str] = mapped_column(Text, nullable=False)
+    symbol: Mapped[str | None] = mapped_column(Text)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
 
 
 class ApiKey(Base):

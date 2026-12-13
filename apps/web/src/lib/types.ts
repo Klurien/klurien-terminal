@@ -244,6 +244,69 @@ export interface WorkspaceEnvelope {
   meta: { served_at: string };
 }
 
+/* ------------------------------------------------------------------ companies */
+
+export interface CompanyProfile {
+  symbol: string;
+  cik: string;
+  name: string;
+  tickers: string[];
+  exchanges: string[];
+  sic: string | null;
+  sic_description: string | null;
+  state_of_incorporation: string | null;
+  fiscal_year_end: string | null;
+  category: string | null;
+  entity_type: string | null;
+  website: string | null;
+  latest_filing: { form: string; filed_date: string; description: string | null } | null;
+}
+
+export interface CompanyEnvelope {
+  data: { profile: CompanyProfile };
+  meta: ProvenanceMeta;
+}
+
+export interface CompanyMetricRow {
+  period_end: string;
+  value: number;
+  sec_fy?: number | null;
+  sec_fp?: string | null;
+  form?: string | null;
+  filed?: string | null;
+  frame?: string | null;
+}
+
+export interface CompanyStatementsEnvelope {
+  data: {
+    cik: string;
+    company: string;
+    period: "annual" | "quarterly";
+    entity_name: string | null;
+    metrics: Record<string, { concept: string; unit: string; rows: CompanyMetricRow[] }>;
+    periods: string[];
+    table: Array<Record<string, number | string | null>>;
+    coverage: Record<string, number>;
+    notes: string[];
+  };
+  meta: ProvenanceMeta;
+}
+
+export interface CompanyFilingRecord {
+  accession_number: string;
+  form: string;
+  filed_date: string;
+  report_date: string | null;
+  description: string | null;
+  primary_document: string | null;
+  url: string;
+}
+
+export interface CompanyFilingsEnvelope {
+  data: { cik: string; filings: CompanyFilingRecord[] };
+  meta: ProvenanceMeta;
+}
+
 /* ------------------------------------------------------------------- api keys */
 
 export interface ApiKeyRecord {

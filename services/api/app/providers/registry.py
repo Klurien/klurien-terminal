@@ -8,6 +8,7 @@ from app.providers.base import MarketDataProvider, ProviderError, ProviderHealth
 from app.providers.binance import BinanceProvider
 from app.providers.cnbc import CnbcProvider
 from app.providers.nasdaq import NasdaqProvider
+from app.providers.sec import SecEdgarProvider
 from app.providers.yahoo import YahooProvider
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ class ProviderRegistry:
             "nasdaq": NasdaqProvider(),
             "binance": BinanceProvider(),
             "yahoo": YahooProvider(),
+            "sec_edgar": SecEdgarProvider(),
         }
         self._health_cache: tuple[datetime, list[dict[str, object]]] | None = None
 

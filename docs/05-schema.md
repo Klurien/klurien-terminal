@@ -137,6 +137,16 @@ Append-only trigger history: `id bigint identity PK`, `alert_id FK`,
 Evaluation is server-side under a PostgreSQL advisory lock; delivery is
 in-app only in M2.
 
+## Company intelligence (M3)
+
+- `company_profiles`: symbol PK, CIK, name, tickers/exchanges arrays, SIC,
+  state of incorporation, fiscal year end, category, entity type, website,
+  source URL, retrieval time.
+- `company_filings`: accession number PK, CIK, symbol, form, filed/report
+  dates, primary document, description, archive URL, retrieval time.
+- `company_fact_snapshots`: immutable JSONB SEC XBRL payloads with
+  `sha256:` content hash, source URL and retrieval time.
+
 ## API keys (M2)
 
 `api_keys`: `id uuid PK`, `user_id FK`, `name`, `prefix` (public lookup),
@@ -155,6 +165,7 @@ in-app only in M2.
 | `004_m2_foundation` | Instrument master fields, `bar_sets.content_hash`, users/sessions/watchlists/saved workspaces. |
 | `005_alerts` | Server-evaluated alert rules and append-only trigger events. |
 | `006_api_keys` | Programmatic API keys with hashed secrets, scopes and revocation. |
+| `007_company_intelligence` | SEC company profiles, filing index and XBRL fact snapshots. |
 
 ## Deliberately deferred
 

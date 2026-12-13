@@ -49,7 +49,8 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 
 ## M3 — Financial intelligence
 
-- Company profiles, standardized statements, fundamentals, estimates.
+- [x] Company profiles, filings and as-reported statements from SEC EDGAR.
+- [ ] Standardized fundamentals, estimates and company descriptions.
 - Corporate events, dividends/splits, ownership and filings.
 - Economic indicators and central-bank data (FRED/ECB/World Bank adapters,
   keys required and reported as `not_configured` until then).

@@ -8,6 +8,7 @@ import ApiKeysPanel from "./ApiKeysPanel";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
+import CompanyView from "./CompanyView";
 import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
 import ProvenancePanel from "./ProvenancePanel";
@@ -100,6 +101,11 @@ export default function Terminal() {
   );
   const [splitPct, setSplitPct] = usePersistentState<number>("klurien.splitPct.v1", 50);
   const [linkPanels, setLinkPanels] = usePersistentState<boolean>("klurien.linkPanels.v1", false);
+  const [storedView, setStoredView] = usePersistentState<string>(
+    "klurien.workspaceView.v1",
+    "market",
+  );
+  const workspaceView = storedView === "company" ? "company" : "market";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -267,6 +273,12 @@ export default function Terminal() {
       case "admin":
         setAdminOpen(true);
         break;
+      case "company-view":
+        setStoredView("company");
+        break;
+      case "market-view":
+        setStoredView("market");
+        break;
       case "split":
         if (secondary.enabled) {
           updateSecondary({ enabled: false });
@@ -400,6 +412,7 @@ export default function Terminal() {
       splitPct,
       linkPanels,
       focusedPanel,
+      workspaceView,
     }),
     [
       active,
@@ -410,6 +423,7 @@ export default function Terminal() {
       splitPct,
       linkPanels,
       focusedPanel,
+      workspaceView,
     ],
   );
 
@@ -441,6 +455,8 @@ export default function Terminal() {
         setSplitPct(Math.min(75, Math.max(25, layout.splitPct)));
       }
       if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
+      if (layout.workspaceView === "company") setStoredView("company");
+      if (layout.workspaceView === "market") setStoredView("market");
       if (layout.focusedPanel === "secondary") setFocusedPanel("secondary");
       if (layout.focusedPanel === "primary") setFocusedPanel("primary");
     },
@@ -450,6 +466,7 @@ export default function Terminal() {
       setRange,
       setSplitPct,
       setStoredActive,
+      setStoredView,
       setStoredWatchlist,
       updateSecondary,
     ],
@@ -569,6 +586,34 @@ export default function Terminal() {
             onToggleWatch={toggleWatch}
           />
 
+          <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
+            <button
+              role="tab"
+              aria-selected={workspaceView === "market"}
+              className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
+              onClick={() => setStoredView("market")}
+            >
+              MARKET
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "company"}
+              className={`workspace-tab ${workspaceView === "company" ? "is-active" : ""}`}
+              onClick={() => setStoredView("company")}
+            >
+              COMPANY RESEARCH
+            </button>
+            <span className="workspace-tabs-note">
+              {workspaceView === "company"
+                ? "SEC EDGAR · AS-REPORTED XBRL"
+                : "DELAYED PUBLIC MARKET DATA"}
+            </span>
+          </div>
+
+          {workspaceView === "company" ? (
+            <CompanyView symbol={focusSymbol} />
+          ) : (
+            <>
           <div className="workspace-controls">
             <span className="workspace-controls-label">WORKSPACE</span>
             <button
@@ -677,6 +722,8 @@ export default function Terminal() {
               </p>
             </div>
           </div>
+            </>
+          )}
         </section>
 
         <ProvenancePanel symbol={focusSymbol} bars={focusBars} quote={activeQuote} />

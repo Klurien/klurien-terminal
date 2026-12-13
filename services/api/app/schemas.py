@@ -249,6 +249,22 @@ class WorkspaceUpdate(BaseModel):
     is_default: bool | None = None
 
 
+# -------------------------------------------------------------------- companies
+class CompanyEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: ProvenanceMeta
+
+
+class CompanyFilingsEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: ProvenanceMeta
+
+
+class CompanyStatementsEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: ProvenanceMeta
+
+
 # ---------------------------------------------------------------------- api keys
 class ApiKeyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=60)
