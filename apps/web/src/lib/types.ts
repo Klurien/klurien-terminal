@@ -340,6 +340,43 @@ export interface CompanyStatementsEnvelope {
   meta: ProvenanceMeta;
 }
 
+export interface CompanyComparisonRecord {
+  symbol: string;
+  name: string;
+  cik: string;
+  latest_period: string | null;
+  periods: Array<string | null>;
+  metrics: Record<string, number | null>;
+  ratios: Record<string, CompanyRatioCell>;
+  source: {
+    provider: string | null;
+    provider_name: string | null;
+    content_hash: string | null;
+    retrieved_at: string | null;
+    source_url: string | null;
+    quality: Quality | null;
+    license: LicenseInfo | null;
+  };
+}
+
+export interface CompanyCompareEnvelope {
+  data: {
+    period: "annual" | "quarterly";
+    limit: number;
+    requested: string[];
+    companies: CompanyComparisonRecord[];
+    errors: Array<{ symbol: string; code: string; message: string }>;
+    comparability: {
+      status: "same_period" | "different_periods" | "unknown";
+      period_ends: string[];
+      span_days: number | null;
+      latest_period: string | null;
+      warning: string | null;
+    };
+  };
+  meta: ProvenanceMeta;
+}
+
 export interface CompanyFilingRecord {
   accession_number: string;
   form: string;

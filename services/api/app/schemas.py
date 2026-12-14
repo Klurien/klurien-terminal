@@ -265,6 +265,11 @@ class CompanyStatementsEnvelope(BaseModel):
     meta: ProvenanceMeta
 
 
+class CompanyCompareEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: ProvenanceMeta
+
+
 # --------------------------------------------------------------------- research
 class QuantRunRequest(BaseModel):
     symbols: list[str] = Field(min_length=1, max_length=3)

@@ -60,7 +60,8 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - Fixed-income basics: yield curves, duration, bond math.
 - News and event intelligence with source attribution.
 - Research document library with full-text search and citations.
-- Company comparison and transparent financial modelling.
+- [x] Company comparison across 2-5 SEC filers with period-mismatch warnings.
+- Transparent financial modelling and full-market screening.
 
 ## M4 — Quantitative intelligence
 

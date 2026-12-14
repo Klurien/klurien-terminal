@@ -12,6 +12,7 @@ import type {
   ApiKeySecretEnvelope,
   ApiKeysEnvelope,
   AuthEnvelope,
+  CompanyCompareEnvelope,
   CompanyEnvelope,
   CompanyFilingsEnvelope,
   CompanyStatementsEnvelope,
@@ -178,6 +179,17 @@ export const api = {
       `/api/v1/companies/${encodeURIComponent(symbol)}/statements`,
       { params: { period, limit: 6 }, signal },
     );
+  },
+
+  companyCompare(
+    symbols: string[],
+    period: "annual" | "quarterly",
+    signal?: AbortSignal,
+  ): Promise<CompanyCompareEnvelope> {
+    return request<CompanyCompareEnvelope>("GET", "/api/v1/companies/compare", {
+      params: { symbols: symbols.join(","), period, limit: 4 },
+      signal,
+    });
   },
 
   companyFilings(symbol: string, signal?: AbortSignal): Promise<CompanyFilingsEnvelope> {

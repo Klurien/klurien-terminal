@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.schemas import (
+    CompanyCompareEnvelope,
     CompanyEnvelope,
     CompanyFilingsEnvelope,
     CompanyStatementsEnvelope,
@@ -14,6 +15,26 @@ from app.schemas import (
 from app.services.companies import CompanyService
 
 router = APIRouter(prefix="/companies", tags=["companies"])
+
+
+@router.get(
+    "/compare",
+    response_model=CompanyCompareEnvelope,
+    summary="Compare 2-5 SEC filers on as-reported statements and ratios",
+)
+def compare(
+    symbols: str = Query(
+        min_length=3,
+        max_length=80,
+        description="Comma-separated symbols, 2-5 unique",
+        examples=["AAPL,MSFT"],
+    ),
+    period: Literal["annual", "quarterly"] = Query(default="annual"),
+    limit: int = Query(default=4, ge=1, le=8),
+    db: Session = Depends(get_db),
+) -> dict:
+    parsed = [part.strip() for part in symbols.split(",") if part.strip()]
+    return CompanyService(db).compare(parsed, period=period, limit=limit)
 
 
 @router.get("/{symbol}", response_model=CompanyEnvelope, summary="SEC company profile")

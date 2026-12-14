@@ -68,23 +68,37 @@ denominators produce `undefined` or `not_meaningful` rather than a number.
 
 | Endpoint | Purpose |
 |---|---|
+| `GET /api/v1/companies/compare?symbols=AAPL,MSFT&period=annual\|quarterly&limit=` | 2-5 filers side by side |
 | `GET /api/v1/companies/{symbol}` | Profile + provenance |
 | `GET /api/v1/companies/{symbol}/filings?limit=&form=` | Recent filings |
 | `GET /api/v1/companies/{symbol}/statements?period=annual\|quarterly&limit=&force=` | Normalised XBRL statements + ratio engine |
 
 `force=true` bypasses the 24-hour cache for operator refresh.
 
+### Comparison
+
+`compare` loads each company independently through the same statement
+pipeline, so every column keeps its own period end, source snapshot hash and
+ratio evidence. Each company contributes its latest period; the response's
+`comparability` block reports every distinct period end and the day span
+between them. If they differ, the API and UI say plainly that columns are not
+the same reporting period. A failed symbol is returned in `errors` while the
+other companies remain available; coverage is limited to SEC filers with
+reported XBRL facts.
+
 ## UI
 
 The workspace has **MARKET** and **COMPANY RESEARCH** tabs. Company research
 shows the profile header, headline KPIs, an annual/quarterly statement matrix,
 a ratio matrix with visible formulas and hover evidence, recent filings with
-EDGAR links and a provenance footer. It follows the focused chart panel's
-symbol and is saved in workspace layouts.
+EDGAR links and a provenance footer. A compare bar accepts 2-5 symbols and
+renders a full-width comparison with per-company period ends, explicit
+comparability warnings, failed symbols and snapshot hashes. It follows the
+focused chart panel's symbol and is saved in workspace layouts.
 
 ## Verified
 
-- Backend: 112 tests pass; `ruff` clean. Tests cover form filtering, restated
+- Backend: 118 tests pass; `ruff` clean. Tests cover form filtering, restated
   values, missing metrics, stale-concept avoidance, duration matching, profile
   caching, filing storage/URLs, snapshot reuse, ratio math, same-period input
   pinning, missing-input handling, negative-equity handling and the API contract
@@ -94,12 +108,14 @@ symbol and is saved in workspace layouts.
   FY2026 revenue $331.84B, net income $133.75B, EPS 17.95. 20 filings listed
   per company.
 - Browser: company tab, annual/quarterly switch, filings, non-filer empty
-  state, and command-palette navigation; no console errors for the SEC flow.
+  state, command-palette navigation and a live AAPL/MSFT comparison that
+  flagged the 88-day fiscal-period mismatch; no console errors for the SEC
+  flow.
 
 ## Not yet
 
 - Company descriptions/profiles beyond SEC metadata.
 - Analyst estimates, earnings surprises, transcripts, ownership/insider data.
 - Non-US filers and companies without SEC records.
-- Cross-company comparison and financial modelling.
-- The research document library, macro data and news.
+- Full-market screener (comparison covers only requested SEC filers).
+- Valuation modelling, the research document library, macro data and news.

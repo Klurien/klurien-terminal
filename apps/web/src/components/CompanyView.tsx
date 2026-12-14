@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
 import type {
+  CompanyCompareEnvelope,
   CompanyEnvelope,
   CompanyFilingsEnvelope,
   CompanyRatioCell,
@@ -29,6 +30,31 @@ const METRIC_LABELS: Record<string, string> = {
 };
 
 const HEADLINE_METRICS = ["revenue", "net_income", "eps_diluted", "operating_cash_flow"];
+
+const COMPARISON_METRICS = [
+  "revenue",
+  "gross_profit",
+  "operating_income",
+  "net_income",
+  "eps_diluted",
+  "assets",
+  "liabilities",
+  "equity",
+  "operating_cash_flow",
+  "capex",
+];
+
+const COMPARISON_RATIOS = [
+  "gross_margin",
+  "operating_margin",
+  "net_margin",
+  "free_cash_flow_margin",
+  "return_on_assets",
+  "return_on_equity",
+  "liabilities_to_equity",
+  "current_ratio",
+  "revenue_growth",
+];
 
 function formatMoney(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return "—";
@@ -86,6 +112,10 @@ interface CompanySnapshot {
 
 export default function CompanyView({ symbol }: CompanyViewProps) {
   const [period, setPeriod] = useState<"annual" | "quarterly">("annual");
+  const [compareInput, setCompareInput] = useState("");
+  const [comparison, setComparison] = useState<CompanyCompareEnvelope | null>(null);
+  const [compareError, setCompareError] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
   const key = `${symbol}|${period}`;
   const [snapshot, setSnapshot] = useState<CompanySnapshot>({
     key: "",
@@ -142,6 +172,32 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
   const ratioEngine = statements?.data.ratio_engine ?? null;
   const ratioDefinitions = ratioEngine?.definitions ?? [];
   const ratioPeriods = ratioEngine?.periods ?? [];
+
+  const runComparison = () => {
+    const unique = Array.from(
+      new Set(
+        compareInput
+          .split(",")
+          .map((item) => item.trim().toUpperCase())
+          .filter(Boolean),
+      ),
+    );
+    if (unique.length < 2 || unique.length > 5) {
+      setCompareError("Enter 2-5 unique SEC filer symbols, separated by commas.");
+      return;
+    }
+    setComparing(true);
+    setCompareError(null);
+    api
+      .companyCompare(unique, period)
+      .then((result) => setComparison(result))
+      .catch((caught) => {
+        setCompareError(
+          caught instanceof ApiError ? caught.message : "Company comparison failed.",
+        );
+      })
+      .finally(() => setComparing(false));
+  };
 
   return (
     <section className="company-view" aria-label={`Company research for ${symbol}`}>
@@ -235,6 +291,46 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
             </div>
           </header>
 
+          <div className="company-compare-bar">
+            <span className="company-compare-label">COMPARE</span>
+            <input
+              value={compareInput}
+              onChange={(event) => setCompareInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") runComparison();
+              }}
+              placeholder="AAPL,MSFT"
+              aria-label="Symbols to compare, separated by commas"
+              spellCheck={false}
+            />
+            <button
+              className="toolbar-button is-active"
+              onClick={runComparison}
+              disabled={comparing}
+            >
+              {comparing ? "LOADING…" : "RUN"}
+            </button>
+            {comparison ? (
+              <button
+                className="toolbar-button"
+                onClick={() => {
+                  setComparison(null);
+                  setCompareError(null);
+                }}
+              >
+                CLEAR
+              </button>
+            ) : null}
+            <span className="company-compare-hint">
+              SEC filers only · 2-5 symbols · {period}
+            </span>
+            {compareError ? (
+              <span className="company-compare-error" role="alert">
+                {compareError}
+              </span>
+            ) : null}
+          </div>
+
           {latest ? (
             <div className="company-headline">
               {HEADLINE_METRICS.map((name) => (
@@ -319,6 +415,101 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
               </div>
             </div>
           </div>
+
+          {comparison ? (
+            <div className="company-section company-compare">
+              <div className="alert-column-head">
+                <span>
+                  COMPANY COMPARISON · {comparison.data.period.toUpperCase()} ·{" "}
+                  {comparison.data.comparability.status.replaceAll("_", " ").toUpperCase()}
+                </span>
+                <span>
+                  {comparison.data.companies.length}/{comparison.data.requested.length} LOADED
+                </span>
+              </div>
+              {comparison.data.comparability.warning ? (
+                <p className="company-compare-warning" role="status">
+                  {comparison.data.comparability.warning}
+                </p>
+              ) : null}
+              {comparison.data.errors.length > 0 ? (
+                <p className="company-compare-warning" role="alert">
+                  FAILED:{" "}
+                  {comparison.data.errors
+                    .map((item) => `${item.symbol} (${item.code})`)
+                    .join(" · ")}
+                </p>
+              ) : null}
+              {comparison.data.period !== period ? (
+                <p className="company-compare-warning" role="status">
+                  Period changed to {period}. Press RUN to recalculate the comparison.
+                </p>
+              ) : null}
+              <div className="company-table-wrap company-compare-wrap">
+                <table className="company-table company-compare-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">METRIC / RATIO</th>
+                      {comparison.data.companies.map((company) => (
+                        <th scope="col" key={company.symbol}>
+                          <span>{company.symbol}</span>
+                          <small>{company.latest_period ?? "NO PERIOD"}</small>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARISON_METRICS.map((name) => (
+                      <tr key={name}>
+                        <th scope="row">{METRIC_LABELS[name] ?? name.toUpperCase()}</th>
+                        {comparison.data.companies.map((company) => (
+                          <td key={`${company.symbol}-${name}`}>
+                            {formatMetric(name, company.metrics[name])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    {COMPARISON_RATIOS.map((name) => {
+                      const definition = ratioDefinitions.find((item) => item.id === name);
+                      return (
+                        <tr className="is-ratio" key={name}>
+                          <th scope="row">
+                            <span>{definition?.label ?? name.toUpperCase()}</span>
+                            <small>{definition?.formula ?? "ratio"}</small>
+                          </th>
+                          {comparison.data.companies.map((company) => {
+                            const cell = company.ratios[name];
+                            return (
+                              <td
+                                className={cell?.status === "ok" ? undefined : "is-missing"}
+                                key={`${company.symbol}-${name}`}
+                                title={ratioTitle(cell)}
+                              >
+                                {ratioDisplay(cell)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="company-compare-sources">
+                {comparison.data.companies.map((company) => (
+                  <span key={company.symbol}>
+                    {company.symbol} SNAPSHOT{" "}
+                    <b>{company.source.content_hash?.slice(0, 22) ?? "NO HASH"}…</b>
+                  </span>
+                ))}
+              </div>
+              <p className="company-note">
+                Values are as-reported by each company for its own period end. Missing facts stay
+                missing. Ratios are recalculated from the same pinned XBRL snapshot as the
+                single-company view.
+              </p>
+            </div>
+          ) : null}
 
           {ratioEngine && ratioPeriods.length > 0 ? (
             <div className="company-section company-ratios">

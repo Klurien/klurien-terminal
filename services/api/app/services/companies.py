@@ -34,6 +34,7 @@ sec: SecEdgarProvider = registry.get("sec_edgar")  # type: ignore[assignment]
 PROFILE_TTL = timedelta(hours=24)
 FACTS_TTL = timedelta(hours=24)
 MAX_FILINGS = 400
+MAX_COMPARE = 5
 
 # Preferred XBRL concepts per metric, in order. The first concept with data
 # wins; the chosen concept is always reported.
@@ -578,6 +579,143 @@ class CompanyService:
             ),
         }
 
+    def compare(
+        self,
+        raw_symbols: list[str],
+        period: str = "annual",
+        limit: int = 4,
+    ) -> dict[str, Any]:
+        if period not in PERIOD_FORMS:
+            raise ProviderError(
+                "invalid_period",
+                "period must be 'annual' or 'quarterly'.",
+                provider=sec.meta.id,
+                status_code=422,
+            )
+        symbols: list[str] = []
+        for raw in raw_symbols:
+            symbol = (raw or "").strip().upper()
+            if symbol and symbol not in symbols:
+                symbols.append(symbol)
+        if not 2 <= len(symbols) <= MAX_COMPARE:
+            raise ProviderError(
+                "invalid_comparison",
+                f"Compare between 2 and {MAX_COMPARE} symbols.",
+                provider=sec.meta.id,
+                status_code=422,
+                detail=f"Received {len(symbols)} unique symbol(s).",
+            )
+
+        companies: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+        retrieved: list[datetime] = []
+        warnings: list[str] = []
+        for symbol in symbols:
+            try:
+                response = self.statements(symbol, period=period, limit=limit)
+            except ProviderError as exc:
+                errors.append({"symbol": symbol, "code": exc.code, "message": exc.message})
+                continue
+            data = response["data"]
+            meta = response["meta"]
+            if meta.get("retrieved_at"):
+                try:
+                    retrieved.append(datetime.fromisoformat(str(meta["retrieved_at"]).replace("Z", "+00:00")))
+                except ValueError:
+                    pass
+            table = data.get("table") or []
+            latest = table[0] if table else {}
+            ratio_period = (data.get("ratio_engine") or {}).get("periods") or []
+            ratios = ratio_period[0]["ratios"] if ratio_period else {}
+            companies.append(
+                {
+                    "symbol": symbol,
+                    "name": data.get("company"),
+                    "cik": data.get("cik"),
+                    "latest_period": latest.get("period_end"),
+                    "periods": [row.get("period_end") for row in table],
+                    "metrics": {name: latest.get(name) for name in METRICS}
+                    if latest
+                    else {name: None for name in METRICS},
+                    "ratios": ratios,
+                    "source": {
+                        "provider": meta.get("provider"),
+                        "provider_name": meta.get("provider_name"),
+                        "content_hash": meta.get("content_hash"),
+                        "retrieved_at": meta.get("retrieved_at"),
+                        "source_url": meta.get("source_url"),
+                        "quality": meta.get("quality"),
+                        "license": meta.get("license"),
+                    },
+                }
+            )
+
+        if not companies:
+            first = errors[0] if errors else None
+            raise ProviderError(
+                (first or {}).get("code", "comparison_unavailable"),
+                (first or {}).get("message", "No company data could be loaded."),
+                provider=sec.meta.id,
+                status_code=404 if first and first.get("code") == "company_not_found" else 502,
+                detail="; ".join(f"{item['symbol']}: {item['message']}" for item in errors),
+            )
+        if errors:
+            warnings.append(
+                "Some symbols failed and are listed in errors; the comparison contains only loaded companies."
+            )
+        if len(companies) < 2:
+            warnings.append("Only one company loaded. This is not a valid multi-company comparison.")
+        comparability = comparison_status(
+            [str(item["latest_period"]) for item in companies if item.get("latest_period")]
+        )
+        if comparability["status"] != "same_period":
+            warnings.append(str(comparability["warning"]))
+        warnings.append(
+            "Coverage: only symbols with an SEC filer record and reported XBRL facts are included."
+        )
+
+        now = datetime.now(UTC)
+        return {
+            "data": {
+                "period": period,
+                "limit": limit,
+                "requested": symbols,
+                "companies": companies,
+                "errors": errors,
+                "comparability": comparability,
+            },
+            "meta": {
+                "provider": sec.meta.id,
+                "provider_name": sec.meta.name,
+                "dataset": "company.comparison",
+                "instrument": None,
+                "retrieved_at": iso_utc(max(retrieved) if retrieved else now),
+                "served_at": iso_utc(now),
+                "observation_start": None,
+                "observation_end": comparability.get("latest_period"),
+                "currency": "USD",
+                "units": "mixed",
+                "frequency": period,
+                "update_frequency": "when filed with the SEC",
+                "delay": "public_record",
+                "is_live": False,
+                "cache": "mixed",
+                "quality": {
+                    "status": "ok" if not errors and len(companies) >= 2 else "partial",
+                    "checks": [
+                        "official_sec_xbrl",
+                        "as_reported_us_gaap",
+                        "no_estimates",
+                        "missing_values_not_filled",
+                        "periods_reported_per_company",
+                    ],
+                },
+                "warnings": warnings,
+                "license": _license(),
+                "provider_homepage": sec.meta.homepage,
+            },
+        }
+
 
 # ------------------------------------------------------------------ normalise
 def _series(
@@ -696,6 +834,48 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
 
 
 # -------------------------------------------------------------------- ratios
+def comparison_status(period_ends: list[str]) -> dict[str, Any]:
+    """Describe whether compared companies actually cover the same period."""
+    unique = sorted({value for value in period_ends if value})
+    if not unique:
+        return {
+            "status": "unknown",
+            "period_ends": [],
+            "span_days": None,
+            "latest_period": None,
+            "warning": "No reporting period was available for the loaded companies.",
+        }
+    if len(unique) == 1:
+        return {
+            "status": "same_period",
+            "period_ends": unique,
+            "span_days": 0,
+            "latest_period": unique[0],
+            "warning": None,
+        }
+    try:
+        dates = [datetime.strptime(value, "%Y-%m-%d").date() for value in unique]
+    except ValueError:
+        return {
+            "status": "different_periods",
+            "period_ends": unique,
+            "span_days": None,
+            "latest_period": unique[-1],
+            "warning": "Compared companies report different, unparseable period ends.",
+        }
+    span = (max(dates) - min(dates)).days
+    return {
+        "status": "different_periods",
+        "period_ends": unique,
+        "span_days": span,
+        "latest_period": unique[-1],
+        "warning": (
+            f"Compared companies report different period ends ({', '.join(unique)}; "
+            f"{span} days apart). Columns are not the same reporting period."
+        ),
+    }
+
+
 def _fact_for(metrics: dict[str, Any], name: str, period_end: str) -> dict[str, Any] | None:
     """Return one as-reported fact and its XBRL trail for an exact period."""
     metric = metrics.get(name)

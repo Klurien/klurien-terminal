@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import delete
@@ -209,6 +210,44 @@ class RatioFakeSec(FakeSec):
     def company_facts(self, cik: str) -> dict:
         self.calls.append(f"facts:{cik}")
         return ratio_facts_payload()
+
+
+MSFT_CIK = "0000789019"
+
+
+class MultiSymbolFakeSec(RatioFakeSec):
+    CIKS = {SYMBOL: CIK, "MSFT": MSFT_CIK}
+
+    def cik_for(self, symbol: str) -> str | None:
+        return self.CIKS.get(symbol.upper())
+
+    def submissions(self, cik: str) -> dict:
+        payload = submissions_payload()
+        payload["cik"] = cik
+        payload["name"] = f"Fixture filer {cik}"
+        return payload
+
+
+def shift_periods(payload: dict, days: int) -> dict:
+    shifted = deepcopy(payload)
+    gaap = shifted["facts"]["us-gaap"]
+    for concept in gaap.values():
+        for rows in concept["units"].values():
+            for row in rows:
+                for key in ("start", "end", "filed"):
+                    value = row.get(key)
+                    if not value:
+                        continue
+                    moment = datetime.strptime(str(value), "%Y-%m-%d") + timedelta(days=days)
+                    row[key] = moment.strftime("%Y-%m-%d")
+    return shifted
+
+
+class DifferentFiscalYearFakeSec(MultiSymbolFakeSec):
+    def company_facts(self, cik: str) -> dict:
+        self.calls.append(f"facts:{cik}")
+        payload = ratio_facts_payload()
+        return shift_periods(payload, -90) if cik == MSFT_CIK else payload
 
 
 @pytest.fixture(autouse=True)
@@ -446,6 +485,74 @@ def test_statements_include_ratio_engine(client, monkeypatch: pytest.MonkeyPatch
     assert engine["periods"][0]["ratios"]["gross_margin"]["inputs"][0]["concept"] == "GrossProfit"
     assert "derived_ratios_same_period" in body["meta"]["quality"]["checks"]
     assert "ratio_inputs_preserved" in body["meta"]["quality"]["checks"]
+
+
+def test_comparison_status_is_explicit_about_mismatched_periods() -> None:
+    same = companies.comparison_status(["2026-09-26", "2026-09-26"])
+    assert same["status"] == "same_period"
+    assert same["warning"] is None
+
+    different = companies.comparison_status(["2026-09-26", "2026-06-30"])
+    assert different["status"] == "different_periods"
+    assert different["span_days"] == 88
+    assert "not the same reporting period" in different["warning"]
+
+    unknown = companies.comparison_status([])
+    assert unknown["status"] == "unknown"
+    assert unknown["warning"]
+
+
+def test_compare_two_companies(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(companies, "sec", MultiSymbolFakeSec())
+    response = client.get("/api/v1/companies/compare?symbols=AAPL,MSFT&limit=3")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    data = body["data"]
+    assert [item["symbol"] for item in data["companies"]] == ["AAPL", "MSFT"]
+    assert data["errors"] == []
+    assert data["comparability"]["status"] == "same_period"
+    for item in data["companies"]:
+        assert item["latest_period"] == "2026-09-26"
+        assert item["metrics"]["revenue"] == 1000.0
+        assert item["ratios"]["gross_margin"]["value"] == pytest.approx(0.45)
+        assert item["ratios"]["gross_margin"]["inputs"][0]["concept"] == "GrossProfit"
+        assert item["source"]["content_hash"].startswith("sha256:")
+        assert item["source"]["provider"] == "sec_edgar"
+    assert body["meta"]["dataset"] == "company.comparison"
+    assert body["meta"]["is_live"] is False
+    assert any("Coverage" in warning for warning in body["meta"]["warnings"])
+
+
+def test_compare_flags_different_fiscal_year_ends(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(companies, "sec", DifferentFiscalYearFakeSec())
+    response = client.get("/api/v1/companies/compare?symbols=AAPL,MSFT")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["data"]["comparability"]["status"] == "different_periods"
+    assert body["data"]["comparability"]["span_days"] == 90
+    assert any("different period ends" in warning for warning in body["meta"]["warnings"])
+
+
+def test_compare_is_partial_when_one_symbol_fails(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(companies, "sec", MultiSymbolFakeSec())
+    response = client.get("/api/v1/companies/compare?symbols=AAPL,NOTATICKER")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["data"]["companies"]) == 1
+    assert body["data"]["errors"][0]["symbol"] == "NOTATICKER"
+    assert body["data"]["errors"][0]["code"] == "company_not_found"
+    assert body["meta"]["quality"]["status"] == "partial"
+    assert any("Only one company loaded" in warning for warning in body["meta"]["warnings"])
+
+
+@pytest.mark.parametrize("symbols", ["AAPL", "AAPL,MSFT,NVDA,SPY,QQQ,GC=F"])
+def test_compare_requires_two_to_five_unique_symbols(
+    client, monkeypatch: pytest.MonkeyPatch, symbols: str
+) -> None:
+    monkeypatch.setattr(companies, "sec", MultiSymbolFakeSec())
+    response = client.get(f"/api/v1/companies/compare?symbols={symbols}")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_comparison"
 
 
 def test_company_api_and_unknown_symbol(client, monkeypatch: pytest.MonkeyPatch) -> None:
