@@ -109,14 +109,32 @@ evaluation. Delivery is in-app only until an email/webhook transport exists.
 
 ## Failure behaviour
 
-- A provider error is logged and the next provider is tried.
-- If all fail, the last structured `ProviderError` is returned with its code,
-  provider and HTTP status (e.g. 404 `no_data`, 429 `rate_limited`,
-  502 `upstream_error`).
+- A provider error is logged and the next provider is tried. Transient errors
+  (`timeout`, connection/provider/upstream errors) get a bounded retry with
+  exponential backoff; `rate_limited` and invalid requests do not.
+- A process-local circuit breaker opens after repeated failures for one
+  provider and skips it for a cooldown, then allows one half-open probe. It is
+  an operational guard only; durable data stays in PostgreSQL.
+- When every provider fails, the API returns the last stored OHLCV snapshot
+  with `cache: "stale"`, `stale: true`, degraded quality and the original
+  retrieval timestamp. If no snapshot exists, the last structured
+  `ProviderError` is returned with its code, provider and HTTP status (e.g.
+  404 `no_data`, 429 `rate_limited`, 502 `upstream_error`).
+- A response that used a fallback provider carries
+  `meta.provider_selection` and an explicit warning. Substitution is never
+  silent.
 - The frontend shows an explicit error state with a retry action; it never
   draws placeholder candles.
 - `/health` degrades when the database or cache is unhealthy or no provider is
   reachable; individual provider statuses are always listed.
+
+## Retention
+
+Intraday polling appends immutable bar sets. `python -m app.admin_cli
+prune-intraday --days 7` deletes unreferenced intraday sets older than the
+window in bounded batches. Sets referenced by `research_run_sources` are
+excluded, so pruning cannot break a stored research run. Daily and higher
+intervals are never pruned.
 
 ## Why this shape
 

@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 180
     quote_cache_ttl_s: int = 45
 
+    # Provider resilience. State is process-local and only guards upstreams.
+    provider_failure_threshold: int = 3
+    provider_circuit_cooldown_s: int = 60
+    provider_retry_attempts: int = 2
+    provider_retry_backoff_s: float = 0.25
+
     # Identity. Sessions are httpOnly cookies; only their SHA-256 hash is stored.
     session_cookie_name: str = "klurien_session"
     session_ttl_hours: int = 168

@@ -15,6 +15,11 @@ from app.models import BarSet, Instrument, PriceBar, ProviderFetch
 from app.providers.base import MarketDataProvider, OHLCVResult, ProviderError, Quote
 from app.providers.registry import registry
 from app.services.provenance import build_ohlcv_meta, iso_utc, license_meta
+from app.services.resilience import (
+    call_with_retry,
+    open_circuit_detail,
+    provider_circuit,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -161,12 +166,29 @@ class MarketService:
             return self._envelope_from_cached(cached)
 
         providers = self._providers_for(symbol, provider_name, interval, instrument)
+        preferred = providers[0].meta.id if providers else None
         last_error: ProviderError | None = None
+        skipped: list[str] = []
         for provider in providers:
+            decision = provider_circuit.allow(provider.meta.id)
+            if not decision.allowed and provider_name == "auto":
+                skipped.append(open_circuit_detail(provider.meta.id, decision))
+                logger.warning(
+                    "Skipping provider %s for %s: circuit open",
+                    provider.meta.id,
+                    symbol,
+                    extra={"provider": provider.meta.id},
+                )
+                continue
+
             started = time.perf_counter()
             try:
-                result = provider.ohlcv(symbol, interval, range_)
+                result = call_with_retry(
+                    provider.meta.id,
+                    lambda selected=provider: selected.ohlcv(symbol, interval, range_),
+                )
             except ProviderError as exc:
+                provider_circuit.record_failure(provider.meta.id, f"{exc.code}: {exc.message}")
                 latency = int((time.perf_counter() - started) * 1000)
                 self._record_fetch(
                     provider.meta.id,
@@ -187,13 +209,68 @@ class MarketService:
                 )
                 continue
 
+            provider_circuit.record_success(provider.meta.id)
             latency = int((time.perf_counter() - started) * 1000)
             envelope = self._store_ohlcv(result, provider, instrument)
             self._record_fetch(provider.meta.id, "market.ohlcv", symbol, "ok", latency)
+            self._annotate_provider_selection(envelope, preferred, provider.meta.id)
             return envelope
 
-        assert last_error is not None
-        raise last_error
+        stale = self._stale_barset(
+            symbol, interval, range_, None if provider_name == "auto" else provider_name
+        )
+        if stale is not None:
+            envelope = self._envelope_from_cached(stale)
+            envelope["meta"]["cache"] = "stale"
+            envelope["meta"]["stale"] = True
+            envelope["meta"]["quality"]["status"] = "degraded"
+            envelope["meta"].setdefault("warnings", []).append(
+                "Every provider failed; showing the last stored snapshot from "
+                f"{iso_utc(stale.retrieved_at)}. It is stale, not a live observation."
+            )
+            if last_error:
+                envelope["meta"]["warnings"].append(
+                    f"Last provider error: {last_error.code}: {last_error.message}"
+                )
+            return envelope
+
+        if last_error is not None:
+            raise last_error
+        raise ProviderError(
+            "provider_unavailable",
+            "No market-data provider is currently available.",
+            provider="klurien",
+            status_code=503,
+            detail="; ".join(skipped) or "No provider matched this instrument and interval.",
+        )
+
+    @staticmethod
+    def _annotate_provider_selection(envelope: dict[str, Any], preferred: str | None, used: str) -> None:
+        fallback = preferred is not None and preferred != used
+        envelope["meta"]["provider_selection"] = {
+            "preferred": preferred,
+            "used": used,
+            "fallback": fallback,
+        }
+        if fallback:
+            envelope["meta"].setdefault("warnings", []).append(
+                f"Fallback provider {used} used; {preferred} was unavailable. "
+                "The instrument identity and provider are shown with the data."
+            )
+
+    def _stale_barset(
+        self, symbol: str, interval: str, range_: str, provider: str | None = None
+    ) -> BarSet | None:
+        statement = select(BarSet).where(
+            BarSet.symbol == symbol,
+            BarSet.interval == interval,
+            BarSet.range == range_,
+        )
+        if provider:
+            statement = statement.where(BarSet.provider == provider)
+        return self.db.execute(
+            statement.options(selectinload(BarSet.bars)).order_by(BarSet.retrieved_at.desc()).limit(1)
+        ).scalar_one_or_none()
 
     def _cached_barset(
         self, symbol: str, interval: str, range_: str, provider: str | None = None
@@ -353,26 +430,42 @@ class MarketService:
             return envelope
 
         providers = self._quote_providers_for(symbol, provider_name, instrument)
+        preferred = providers[0].meta.id if providers else None
         last_error: ProviderError | None = None
+        skipped: list[str] = []
         for provider in providers:
+            decision = provider_circuit.allow(provider.meta.id)
+            if not decision.allowed and provider_name == "auto":
+                skipped.append(open_circuit_detail(provider.meta.id, decision))
+                continue
             started = time.perf_counter()
             try:
-                quote = provider.quote(symbol)
+                quote = call_with_retry(provider.meta.id, lambda selected=provider: selected.quote(symbol))
             except ProviderError as exc:
+                provider_circuit.record_failure(provider.meta.id, f"{exc.code}: {exc.message}")
                 latency = int((time.perf_counter() - started) * 1000)
                 self._record_fetch(
                     provider.meta.id, "market.quote", symbol, "error", latency, exc.code, exc.detail
                 )
                 last_error = exc
                 continue
+            provider_circuit.record_success(provider.meta.id)
             latency = int((time.perf_counter() - started) * 1000)
             envelope = self._quote_envelope(quote, provider, instrument)
+            self._annotate_provider_selection(envelope, preferred, provider.meta.id)
             cache.set(key, envelope, settings.quote_cache_ttl_s)
             self._record_fetch(provider.meta.id, "market.quote", symbol, "ok", latency)
             return envelope
 
-        assert last_error is not None
-        raise last_error
+        if last_error is not None:
+            raise last_error
+        raise ProviderError(
+            "provider_unavailable",
+            "No quote provider is currently available.",
+            provider="klurien",
+            status_code=503,
+            detail="; ".join(skipped) or "No provider matched this instrument.",
+        )
 
     def _quote_envelope(
         self,

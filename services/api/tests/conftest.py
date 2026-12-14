@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 from app.db import SessionLocal, engine, run_migrations  # noqa: E402
 from app.instruments_seed import seed_instruments  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services.resilience import provider_circuit  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -33,6 +34,13 @@ def prepared_database() -> Iterator[None]:
         seed_instruments(session)
     yield
     engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def reset_provider_circuit() -> Iterator[None]:
+    provider_circuit.reset()
+    yield
+    provider_circuit.reset()
 
 
 @pytest.fixture()
