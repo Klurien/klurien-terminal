@@ -277,6 +277,53 @@ export interface CompanyMetricRow {
   frame?: string | null;
 }
 
+export interface CompanyRatioDefinition {
+  id: string;
+  label: string;
+  formula: string;
+  unit: "ratio" | "multiple";
+  requires: string[];
+  requires_prior?: boolean;
+}
+
+export interface CompanyRatioInput {
+  metric: string;
+  value: number;
+  concept: string;
+  period_end: string;
+  form: string | null;
+  filed: string | null;
+  sec_fy: number | null;
+  sec_fp: string | null;
+  relationship: "current_period" | "prior_period";
+}
+
+export interface CompanyRatioCell {
+  value: number | null;
+  status: "ok" | "missing_inputs" | "undefined" | "not_meaningful";
+  formula: string;
+  unit: "ratio" | "multiple";
+  inputs: CompanyRatioInput[];
+  missing: string[];
+  note: string | null;
+}
+
+export interface CompanyRatioEngine {
+  version: string;
+  basis: string;
+  definitions: CompanyRatioDefinition[];
+  periods: Array<{ period_end: string; ratios: Record<string, CompanyRatioCell> }>;
+  coverage: {
+    ok: number;
+    missing_inputs: number;
+    undefined: number;
+    not_meaningful: number;
+    total: number;
+    available: number;
+  };
+  notes: string[];
+}
+
 export interface CompanyStatementsEnvelope {
   data: {
     cik: string;
@@ -288,6 +335,7 @@ export interface CompanyStatementsEnvelope {
     table: Array<Record<string, number | string | null>>;
     coverage: Record<string, number>;
     notes: string[];
+    ratio_engine: CompanyRatioEngine;
   };
   meta: ProvenanceMeta;
 }

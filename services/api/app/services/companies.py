@@ -55,9 +55,156 @@ METRICS: dict[str, tuple[tuple[str, ...], str]] = {
     "equity": (("StockholdersEquity",), "USD"),
     "operating_cash_flow": (("NetCashProvidedByUsedInOperatingActivities",), "USD"),
     "capex": (("PaymentsToAcquirePropertyPlantAndEquipment",), "USD"),
+    "current_assets": (("AssetsCurrent",), "USD"),
+    "current_liabilities": (("LiabilitiesCurrent",), "USD"),
+    "inventory": (("InventoryNet",), "USD"),
+    "cash_and_equivalents": (("CashAndCashEquivalentsAtCarryingValue",), "USD"),
+    "dividends_paid": (
+        ("PaymentsOfDividendsCommonStock", "PaymentsOfDividends"),
+        "USD",
+    ),
 }
 
 PERIOD_FORMS = {"annual": {"10-K"}, "quarterly": {"10-Q"}}
+
+# Balance-sheet facts are instant values at period_end and have no start date.
+# Every other metric is a duration fact and must match the requested horizon:
+# annual 10-K values cover ~12 months; quarterly values cover ~3 months. A 10-K
+# can also contain Q4 durations ending on the fiscal year end, and a 10-Q can
+# contain year-to-date cash-flow durations. Filtering on duration prevents
+# those values from being mislabelled as annual or quarterly.
+INSTANT_METRICS = {
+    "assets",
+    "liabilities",
+    "equity",
+    "current_assets",
+    "current_liabilities",
+    "inventory",
+    "cash_and_equivalents",
+}
+
+# Ratio engine 1.0.0 is deliberately small, explicit and auditable. Every
+# result carries its formula and the as-reported facts used to calculate it.
+# A ratio is only calculated when every input exists for the same period.
+RATIO_ENGINE_VERSION = "1.0.0"
+
+RATIO_DEFINITIONS: list[dict[str, Any]] = [
+    {
+        "id": "gross_margin",
+        "label": "Gross margin",
+        "formula": "gross_profit / revenue",
+        "unit": "ratio",
+        "requires": ["gross_profit", "revenue"],
+    },
+    {
+        "id": "operating_margin",
+        "label": "Operating margin",
+        "formula": "operating_income / revenue",
+        "unit": "ratio",
+        "requires": ["operating_income", "revenue"],
+    },
+    {
+        "id": "net_margin",
+        "label": "Net margin",
+        "formula": "net_income / revenue",
+        "unit": "ratio",
+        "requires": ["net_income", "revenue"],
+    },
+    {
+        "id": "operating_cash_flow_margin",
+        "label": "Operating cash flow margin",
+        "formula": "operating_cash_flow / revenue",
+        "unit": "ratio",
+        "requires": ["operating_cash_flow", "revenue"],
+    },
+    {
+        "id": "free_cash_flow_margin",
+        "label": "Free cash flow margin",
+        "formula": "(operating_cash_flow - capex) / revenue",
+        "unit": "ratio",
+        "requires": ["operating_cash_flow", "capex", "revenue"],
+    },
+    {
+        "id": "return_on_assets",
+        "label": "Return on assets",
+        "formula": "net_income / assets (ending)",
+        "unit": "ratio",
+        "requires": ["net_income", "assets"],
+    },
+    {
+        "id": "return_on_equity",
+        "label": "Return on equity",
+        "formula": "net_income / equity (ending)",
+        "unit": "ratio",
+        "requires": ["net_income", "equity"],
+    },
+    {
+        "id": "liabilities_to_equity",
+        "label": "Liabilities / equity",
+        "formula": "liabilities / equity (ending)",
+        "unit": "multiple",
+        "requires": ["liabilities", "equity"],
+    },
+    {
+        "id": "current_ratio",
+        "label": "Current ratio",
+        "formula": "current_assets / current_liabilities",
+        "unit": "multiple",
+        "requires": ["current_assets", "current_liabilities"],
+    },
+    {
+        "id": "quick_ratio",
+        "label": "Quick ratio",
+        "formula": "(current_assets - inventory) / current_liabilities",
+        "unit": "multiple",
+        "requires": ["current_assets", "inventory", "current_liabilities"],
+    },
+    {
+        "id": "asset_turnover",
+        "label": "Asset turnover",
+        "formula": "revenue / assets (ending)",
+        "unit": "multiple",
+        "requires": ["revenue", "assets"],
+    },
+    {
+        "id": "capex_intensity",
+        "label": "Capex intensity",
+        "formula": "capex / revenue",
+        "unit": "ratio",
+        "requires": ["capex", "revenue"],
+    },
+    {
+        "id": "dividend_payout",
+        "label": "Dividend payout",
+        "formula": "dividends_paid / net_income",
+        "unit": "ratio",
+        "requires": ["dividends_paid", "net_income"],
+    },
+    {
+        "id": "revenue_growth",
+        "label": "Revenue growth",
+        "formula": "(revenue - prior revenue) / prior revenue",
+        "unit": "ratio",
+        "requires": ["revenue"],
+        "requires_prior": True,
+    },
+    {
+        "id": "net_income_growth",
+        "label": "Net income growth",
+        "formula": "(net_income - prior net_income) / prior net_income",
+        "unit": "ratio",
+        "requires": ["net_income"],
+        "requires_prior": True,
+    },
+    {
+        "id": "eps_growth",
+        "label": "Diluted EPS growth",
+        "formula": "(eps_diluted - prior eps_diluted) / prior eps_diluted",
+        "unit": "ratio",
+        "requires": ["eps_diluted"],
+        "requires_prior": True,
+    },
+]
 
 
 def _license() -> dict[str, Any]:
@@ -397,11 +544,15 @@ class CompanyService:
             )
         if not normalized["table"]:
             warnings.append("No as-reported XBRL facts matched the tracked metrics.")
+        ratios = normalize_ratios(normalized)
+        if ratios["coverage"]["available"] == 0:
+            warnings.append("No financial ratio could be calculated from the reported facts.")
         return {
             "data": {
                 "cik": profile.cik,
                 "company": profile.name,
                 **normalized,
+                "ratio_engine": ratios,
             },
             "meta": company_meta(
                 dataset="company.statements",
@@ -420,6 +571,8 @@ class CompanyService:
                         "as_reported_us_gaap",
                         "no_estimates",
                         "missing_values_not_filled",
+                        "derived_ratios_same_period",
+                        "ratio_inputs_preserved",
                     ],
                 },
             ),
@@ -427,7 +580,13 @@ class CompanyService:
 
 
 # ------------------------------------------------------------------ normalise
-def _series(gaap: dict[str, Any], concept: str, unit: str, forms: set[str]) -> list[dict[str, Any]]:
+def _series(
+    gaap: dict[str, Any],
+    concept: str,
+    unit: str,
+    forms: set[str],
+    duration_days: tuple[int, int] | None,
+) -> list[dict[str, Any]]:
     node = gaap.get(concept) or {}
     rows = ((node.get("units") or {}).get(unit)) or []
     by_end: dict[str, dict[str, Any]] = {}
@@ -438,6 +597,22 @@ def _series(gaap: dict[str, Any], concept: str, unit: str, forms: set[str]) -> l
         value = row.get("val")
         if not end or value is None:
             continue
+        start = row.get("start")
+        if duration_days is None:
+            # Instant balance-sheet facts must not carry a duration.
+            if start:
+                continue
+        else:
+            if not start:
+                continue
+            try:
+                start_date = datetime.strptime(str(start), "%Y-%m-%d").date()
+                end_date = datetime.strptime(str(end), "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            days = (end_date - start_date).days + 1
+            if not (duration_days[0] <= days <= duration_days[1]):
+                continue
         previous = by_end.get(end)
         if previous is None or str(row.get("filed") or "") > str(previous.get("filed") or ""):
             by_end[end] = row
@@ -448,31 +623,43 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
     forms = PERIOD_FORMS.get(period, PERIOD_FORMS["annual"])
     gaap = ((payload.get("facts") or {}).get("us-gaap")) or {}
     metrics: dict[str, Any] = {}
+    duration_days = None if period == "annual" else (60, 120)
+    if period == "annual":
+        duration_days = (300, 430)
     for name, (concepts, unit) in METRICS.items():
+        metric_duration = None if name in INSTANT_METRICS else duration_days
+        chosen: tuple[str, list[dict[str, Any]]] | None = None
         for concept in concepts:
-            rows = _series(gaap, concept, unit, forms)
+            rows = _series(gaap, concept, unit, forms, metric_duration)
             if not rows:
                 continue
-            metrics[name] = {
-                "concept": concept,
-                "unit": unit,
-                "rows": [
-                    {
-                        "period_end": row["end"],
-                        "value": float(row["val"]),
-                        # SEC fy/fp describe the filing context and can refer
-                        # to the filing year, not the period; period_end is
-                        # authoritative.
-                        "sec_fy": row.get("fy"),
-                        "sec_fp": row.get("fp"),
-                        "form": row.get("form"),
-                        "filed": row.get("filed"),
-                        "frame": row.get("frame"),
-                    }
-                    for row in rows[: max(limit, 1)]
-                ],
-            }
-            break
+            # Companies migrate between XBRL concepts. Prefer the concept with
+            # the most recent period instead of the first one that ever had
+            # data, which could silently pin a metric to a stale tag.
+            if chosen is None or str(rows[0]["end"]) > str(chosen[1][0]["end"]):
+                chosen = (concept, rows)
+        if chosen is None:
+            continue
+        concept, rows = chosen
+        metrics[name] = {
+            "concept": concept,
+            "unit": unit,
+            "rows": [
+                {
+                    "period_end": row["end"],
+                    "value": float(row["val"]),
+                    # SEC fy/fp describe the filing context and can refer
+                    # to the filing year, not the period; period_end is
+                    # authoritative.
+                    "sec_fy": row.get("fy"),
+                    "sec_fp": row.get("fp"),
+                    "form": row.get("form"),
+                    "filed": row.get("filed"),
+                    "frame": row.get("frame"),
+                }
+                for row in rows[: max(limit, 1)]
+            ],
+        }
 
     period_ends = sorted(
         {row["period_end"] for metric in metrics.values() for row in metric["rows"]},
@@ -504,5 +691,199 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
             "A blank cell means the company did not report that metric for the period.",
             "Periods are identified by period_end. SEC fy/fp fields describe the filing "
             "context and may refer to the filing year rather than the data period.",
+        ],
+    }
+
+
+# -------------------------------------------------------------------- ratios
+def _fact_for(metrics: dict[str, Any], name: str, period_end: str) -> dict[str, Any] | None:
+    """Return one as-reported fact and its XBRL trail for an exact period."""
+    metric = metrics.get(name)
+    if not metric:
+        return None
+    row = next((item for item in metric["rows"] if item["period_end"] == period_end), None)
+    if row is None:
+        return None
+    return {
+        "metric": name,
+        "value": row["value"],
+        "concept": metric["concept"],
+        "period_end": row["period_end"],
+        "form": row.get("form"),
+        "filed": row.get("filed"),
+        "sec_fy": row.get("sec_fy"),
+        "sec_fp": row.get("sec_fp"),
+    }
+
+
+def _divide(numerator: float, denominator: float) -> tuple[float | None, str, str | None]:
+    if denominator == 0:
+        return None, "undefined", "Denominator is zero; the ratio is undefined."
+    if denominator < 0:
+        return (
+            None,
+            "not_meaningful",
+            "Denominator is negative; the ratio is not meaningful.",
+        )
+    return numerator / denominator, "ok", None
+
+
+def _compute_ratio(
+    definition: dict[str, Any],
+    metrics: dict[str, Any],
+    period_end: str,
+    prior_period_end: str | None,
+) -> dict[str, Any]:
+    inputs: list[dict[str, Any]] = []
+    missing: list[str] = []
+    facts: dict[str, dict[str, Any]] = {}
+    for name in definition["requires"]:
+        fact = _fact_for(metrics, name, period_end)
+        if fact is None:
+            missing.append(name)
+            continue
+        fact["relationship"] = "current_period"
+        facts[name] = fact
+        inputs.append(fact)
+
+    prior: dict[str, dict[str, Any]] = {}
+    if definition.get("requires_prior"):
+        if prior_period_end is None:
+            missing.extend(f"{name}:prior_period" for name in definition["requires"])
+        else:
+            for name in definition["requires"]:
+                fact = _fact_for(metrics, name, prior_period_end)
+                if fact is None:
+                    missing.append(f"{name}:prior_period")
+                    continue
+                fact["relationship"] = "prior_period"
+                prior[name] = fact
+                inputs.append(fact)
+
+    if missing:
+        return {
+            "value": None,
+            "status": "missing_inputs",
+            "formula": definition["formula"],
+            "unit": definition["unit"],
+            "inputs": inputs,
+            "missing": missing,
+            "note": "At least one required as-reported fact is missing for this period.",
+        }
+
+    def value(name: str, source: dict[str, dict[str, Any]] = facts) -> float:
+        return float(source[name]["value"])
+
+    ratio_id = definition["id"]
+    value_out: float | None = None
+    status = "ok"
+    note: str | None = None
+
+    if ratio_id == "gross_margin":
+        value_out, status, note = _divide(value("gross_profit"), value("revenue"))
+    elif ratio_id == "operating_margin":
+        value_out, status, note = _divide(value("operating_income"), value("revenue"))
+    elif ratio_id == "net_margin":
+        value_out, status, note = _divide(value("net_income"), value("revenue"))
+    elif ratio_id == "operating_cash_flow_margin":
+        value_out, status, note = _divide(value("operating_cash_flow"), value("revenue"))
+    elif ratio_id == "free_cash_flow_margin":
+        free_cash_flow = value("operating_cash_flow") - value("capex")
+        value_out, status, note = _divide(free_cash_flow, value("revenue"))
+    elif ratio_id == "return_on_assets":
+        value_out, status, note = _divide(value("net_income"), value("assets"))
+    elif ratio_id == "return_on_equity":
+        value_out, status, note = _divide(value("net_income"), value("equity"))
+    elif ratio_id == "liabilities_to_equity":
+        value_out, status, note = _divide(value("liabilities"), value("equity"))
+    elif ratio_id == "current_ratio":
+        value_out, status, note = _divide(value("current_assets"), value("current_liabilities"))
+    elif ratio_id == "quick_ratio":
+        quick_assets = value("current_assets") - value("inventory")
+        value_out, status, note = _divide(quick_assets, value("current_liabilities"))
+    elif ratio_id == "asset_turnover":
+        value_out, status, note = _divide(value("revenue"), value("assets"))
+    elif ratio_id == "capex_intensity":
+        value_out, status, note = _divide(value("capex"), value("revenue"))
+    elif ratio_id == "dividend_payout":
+        if value("net_income") <= 0:
+            status = "not_meaningful"
+            note = "Net income is zero or negative; payout is not meaningful."
+        else:
+            value_out, status, note = _divide(value("dividends_paid"), value("net_income"))
+    elif ratio_id in {"revenue_growth", "net_income_growth", "eps_growth"}:
+        metric_name = {
+            "revenue_growth": "revenue",
+            "net_income_growth": "net_income",
+            "eps_growth": "eps_diluted",
+        }[ratio_id]
+        base = value(metric_name, prior)
+        if base <= 0:
+            status = "not_meaningful"
+            note = "Prior-period base is zero or negative; growth is not meaningful."
+        else:
+            value_out, status, note = _divide(
+                value(metric_name) - base,
+                base,
+            )
+    else:  # pragma: no cover - definitions and branches are kept in sync
+        raise AssertionError(f"Unhandled ratio definition: {ratio_id}")
+
+    return {
+        "value": value_out,
+        "status": status,
+        "formula": definition["formula"],
+        "unit": definition["unit"],
+        "inputs": inputs,
+        "missing": missing,
+        "note": note,
+    }
+
+
+def normalize_ratios(normalized: dict[str, Any]) -> dict[str, Any]:
+    """Derive auditable ratios from the same normalised statement table.
+
+    The function never reaches for another source and never fills an input.
+    Each cell carries its formula and the exact XBRL facts used, including the
+    prior-period fact for growth ratios.
+    """
+    metrics = normalized.get("metrics") or {}
+    table = normalized.get("table") or []
+    counts = {"ok": 0, "missing_inputs": 0, "undefined": 0, "not_meaningful": 0}
+    periods: list[dict[str, Any]] = []
+    for index, row in enumerate(table):
+        period_end = str(row["period_end"])
+        prior_period_end = str(table[index + 1]["period_end"]) if index + 1 < len(table) else None
+        cells: dict[str, Any] = {}
+        for definition in RATIO_DEFINITIONS:
+            cell = _compute_ratio(definition, metrics, period_end, prior_period_end)
+            cells[definition["id"]] = cell
+            counts[cell["status"]] = counts.get(cell["status"], 0) + 1
+        periods.append({"period_end": period_end, "ratios": cells})
+
+    total = len(periods) * len(RATIO_DEFINITIONS)
+    return {
+        "version": RATIO_ENGINE_VERSION,
+        "basis": "as_reported_xbrl_same_period",
+        "definitions": RATIO_DEFINITIONS,
+        "periods": periods,
+        "coverage": {
+            **counts,
+            "total": total,
+            "available": counts["ok"],
+        },
+        "notes": [
+            "Ratios are derived, not reported: each value preserves its formula and the "
+            "as-reported XBRL facts used for numerator and denominator.",
+            "A ratio is calculated only when every input exists for the same period. "
+            "Missing facts are listed, never zero-filled.",
+            "Return on assets and equity, asset turnover and liabilities/equity use "
+            "ending balance-sheet values from the same period; averages are not inferred.",
+            "Growth compares the displayed period with the next displayed period. For "
+            "quarterly data this is sequential period growth, not year-over-year growth.",
+            "Free cash flow margin subtracts cash paid for property, plant and equipment "
+            "from operating cash flow. Dividend payout is dividends paid / net income.",
+            "Zero or negative denominators return undefined or not_meaningful rather "
+            "than a misleading number.",
         ],
     }

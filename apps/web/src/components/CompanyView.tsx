@@ -7,6 +7,7 @@ import { formatUtc } from "@/lib/format";
 import type {
   CompanyEnvelope,
   CompanyFilingsEnvelope,
+  CompanyRatioCell,
   CompanyStatementsEnvelope,
 } from "@/lib/types";
 
@@ -44,6 +45,35 @@ function formatMetric(name: string, value: number | string | null | undefined): 
   if (Number.isNaN(numeric)) return "—";
   if (name === "eps_diluted") return numeric.toFixed(2);
   return formatMoney(numeric);
+}
+
+function formatRatio(unit: "ratio" | "multiple", value: number | null): string {
+  if (value == null) return "—";
+  if (unit === "ratio") return `${(value * 100).toFixed(1)}%`;
+  return `${value.toFixed(2)}x`;
+}
+
+function ratioDisplay(cell: CompanyRatioCell | undefined): string {
+  if (!cell) return "—";
+  if (cell.status === "undefined") return "n/a";
+  if (cell.status === "not_meaningful") return "n.m.";
+  if (cell.status !== "ok") return "—";
+  return formatRatio(cell.unit, cell.value);
+}
+
+function ratioTitle(cell: CompanyRatioCell | undefined): string {
+  if (!cell) return "Not calculated.";
+  if (cell.status !== "ok") {
+    const missing = cell.missing.length ? ` Missing: ${cell.missing.join(", ")}.` : "";
+    return `${cell.formula}. ${cell.note ?? cell.status}.${missing}`;
+  }
+  const inputs = cell.inputs
+    .map(
+      (input) =>
+        `${input.metric} ${formatMetric(input.metric, input.value)} (${input.period_end}, ${input.relationship === "prior_period" ? "prior" : "current"})`,
+    )
+    .join(" · ");
+  return `${cell.formula}. Inputs: ${inputs}`;
 }
 
 interface CompanySnapshot {
@@ -109,6 +139,9 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
   const table = statements?.data.table ?? [];
   const metricNames = statements ? Object.keys(statements.data.metrics) : [];
   const latest = table[0];
+  const ratioEngine = statements?.data.ratio_engine ?? null;
+  const ratioDefinitions = ratioEngine?.definitions ?? [];
+  const ratioPeriods = ratioEngine?.periods ?? [];
 
   return (
     <section className="company-view" aria-label={`Company research for ${symbol}`}>
@@ -286,6 +319,57 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
               </div>
             </div>
           </div>
+
+          {ratioEngine && ratioPeriods.length > 0 ? (
+            <div className="company-section company-ratios">
+              <div className="alert-column-head">
+                <span>FINANCIAL RATIOS · DERIVED FROM SAME-PERIOD XBRL</span>
+                <span>
+                  ENGINE {ratioEngine.version} · {ratioEngine.coverage.available}/
+                  {ratioEngine.coverage.total} AVAILABLE
+                </span>
+              </div>
+              <div className="company-table-wrap company-ratio-wrap">
+                <table className="company-table company-ratio-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">RATIO / FORMULA</th>
+                      {ratioPeriods.map((period) => (
+                        <th scope="col" key={period.period_end}>
+                          {period.period_end.slice(0, 7)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ratioDefinitions.map((definition) => (
+                      <tr key={definition.id}>
+                        <th scope="row">
+                          <span>{definition.label}</span>
+                          <small>{definition.formula}</small>
+                        </th>
+                        {ratioPeriods.map((period) => {
+                          const cell = period.ratios[definition.id];
+                          return (
+                            <td
+                              className={cell?.status === "ok" ? undefined : "is-missing"}
+                              key={`${definition.id}-${period.period_end}`}
+                              title={ratioTitle(cell)}
+                            >
+                              {ratioDisplay(cell)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="company-note">
+                {ratioEngine.notes[0]} {ratioEngine.notes[1]} Hover a cell for its inputs.
+              </p>
+            </div>
+          ) : null}
 
           <div className="company-provenance">
             <span>

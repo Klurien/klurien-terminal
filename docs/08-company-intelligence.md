@@ -14,8 +14,14 @@ For a symbol with an SEC filer record (e.g. `AAPL`, `MSFT`):
   dates, description, primary document and a direct EDGAR archive URL.
 - **Statements** from the XBRL company-facts API: as-reported US-GAAP values
   for revenue, gross profit, operating income, net income, diluted EPS,
-  assets, liabilities, equity, operating cash flow and capex, annually or
+  assets, liabilities, equity, operating cash flow, capex, current assets,
+  current liabilities, inventory, cash and dividends paid, annually or
   quarterly.
+- **Financial ratios** derived from those same-period facts: margins, free
+  cash flow margin, return on assets/equity, liabilities/equity, current and
+  quick ratios, asset turnover, capex intensity, dividend payout and
+  period-over-period growth. Every ratio carries its formula, inputs, XBRL
+  concept names and status; nothing is zero-filled.
 
 For instruments without a company filing record (crypto, FX, commodities) the
 UI says so explicitly. Nothing is invented.
@@ -50,13 +56,21 @@ units, frequency, delay (`public_record`), quality checks, license
 content reuses the stored snapshot instead of duplicating it; the metadata says
 when that happens.
 
+Ratios are derived on read from the pinned fact snapshot; no ratio values are
+stored. The response includes engine version `1.0.0`, every definition, a
+coverage count, and a cell for each period/ratio pair with `value`, `status`,
+`formula`, `inputs`, `missing` and a note. A cell is calculated only when every
+input exists for the same period. Growth uses the next displayed period (for
+quarterly data that is sequential growth, not year-over-year). Zero or negative
+denominators produce `undefined` or `not_meaningful` rather than a number.
+
 ## API
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/v1/companies/{symbol}` | Profile + provenance |
 | `GET /api/v1/companies/{symbol}/filings?limit=&form=` | Recent filings |
-| `GET /api/v1/companies/{symbol}/statements?period=annual\|quarterly&limit=&force=` | Normalised XBRL statements |
+| `GET /api/v1/companies/{symbol}/statements?period=annual\|quarterly&limit=&force=` | Normalised XBRL statements + ratio engine |
 
 `force=true` bypasses the 24-hour cache for operator refresh.
 
@@ -64,14 +78,17 @@ when that happens.
 
 The workspace has **MARKET** and **COMPANY RESEARCH** tabs. Company research
 shows the profile header, headline KPIs, an annual/quarterly statement matrix,
-recent filings with EDGAR links and a provenance footer. It follows the focused
-chart panel's symbol and is saved in workspace layouts.
+a ratio matrix with visible formulas and hover evidence, recent filings with
+EDGAR links and a provenance footer. It follows the focused chart panel's
+symbol and is saved in workspace layouts.
 
 ## Verified
 
-- Backend: 71 tests pass; `ruff` clean. Tests cover form filtering, restated
-  values, missing metrics, profile caching, filing storage/URLs, snapshot reuse
-  and the API contract (including a 404 for a non-SEC symbol).
+- Backend: 95 tests pass; `ruff` clean. Tests cover form filtering, restated
+  values, missing metrics, stale-concept avoidance, duration matching, profile
+  caching, filing storage/URLs, snapshot reuse, ratio math, same-period input
+  pinning, missing-input handling, negative-equity handling and the API contract
+  (including a 404 for a non-SEC symbol).
 - Live: Apple Inc. FY2026 revenue $478.83B, net income $132.18B, diluted EPS
   8.98, operating cash flow $145.10B from the official XBRL feed; Microsoft
   FY2026 revenue $331.84B, net income $133.75B, EPS 17.95. 20 filings listed
