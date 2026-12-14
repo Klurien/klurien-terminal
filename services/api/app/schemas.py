@@ -270,6 +270,13 @@ class CompanyCompareEnvelope(BaseModel):
     meta: ProvenanceMeta
 
 
+class CompanyResearchRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=5)
+    period: Literal["annual", "quarterly"] = "annual"
+    limit: int = Field(default=4, ge=1, le=8)
+    title: str | None = Field(default=None, max_length=80)
+
+
 # --------------------------------------------------------------------- research
 class QuantRunRequest(BaseModel):
     symbols: list[str] = Field(min_length=1, max_length=3)

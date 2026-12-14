@@ -69,6 +69,7 @@ denominators produce `undefined` or `not_meaningful` rather than a number.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/v1/companies/compare?symbols=AAPL,MSFT&period=annual\|quarterly&limit=` | 2-5 filers side by side |
+| `POST /api/v1/companies/research` | Save an immutable company/comparison report (auth) |
 | `GET /api/v1/companies/{symbol}` | Profile + provenance |
 | `GET /api/v1/companies/{symbol}/filings?limit=&form=` | Recent filings |
 | `GET /api/v1/companies/{symbol}/statements?period=annual\|quarterly&limit=&force=` | Normalised XBRL statements + ratio engine |
@@ -86,6 +87,18 @@ the same reporting period. A failed symbol is returned in `errors` while the
 other companies remain available; coverage is limited to SEC filers with
 reported XBRL facts.
 
+### Saved company reports
+
+`POST /companies/research` accepts 1-5 symbols, a period and a limit. It
+reuses the statement/comparison pipeline and stores the full evidence in an
+immutable `research_runs` row of kind `company_snapshot`: engine
+`company-intelligence` 1.0.0, assumptions, inputs, SEC snapshot hashes,
+calculation definitions, comparability status, result hash and a generated
+markdown report. Sources are `company.xbrl_snapshot` rows with the SEC source
+URL and content hash. New filings cannot rewrite a saved report; it is read
+through the existing owner-scoped research endpoints and can be exported as
+JSON from the UI.
+
 ## UI
 
 The workspace has **MARKET** and **COMPANY RESEARCH** tabs. Company research
@@ -93,8 +106,12 @@ shows the profile header, headline KPIs, an annual/quarterly statement matrix,
 a ratio matrix with visible formulas and hover evidence, recent filings with
 EDGAR links and a provenance footer. A compare bar accepts 2-5 symbols and
 renders a full-width comparison with per-company period ends, explicit
-comparability warnings, failed symbols and snapshot hashes. It follows the
-focused chart panel's symbol and is saved in workspace layouts.
+comparability warnings, failed symbols and snapshot hashes. A historical
+trends section charts statement metrics and ratios over fiscal periods with
+clickable points that reveal the XBRL concept, formula, inputs, filing and
+snapshot hash; missing points are marked and never interpolated. SAVE REPORT
+creates the immutable research run and EXPORT JSON downloads it. The view
+follows the focused chart panel's symbol and is saved in workspace layouts.
 
 ## Verified
 
@@ -108,8 +125,9 @@ focused chart panel's symbol and is saved in workspace layouts.
   FY2026 revenue $331.84B, net income $133.75B, EPS 17.95. 20 filings listed
   per company.
 - Browser: company tab, annual/quarterly switch, filings, non-filer empty
-  state, command-palette navigation and a live AAPL/MSFT comparison that
-  flagged the 88-day fiscal-period mismatch; no console errors for the SEC
+  state, command-palette navigation, a live AAPL/MSFT comparison that flagged
+  the 88-day fiscal-period mismatch, historical trend point inspection and a
+  saved report with a working JSON export; no console errors for the SEC
   flow.
 
 ## Not yet

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import BarSet, ResearchRun, ResearchRunSource, User
 from app.providers.base import Bar, ProviderError
 from app.services.auth import api_error, validate_symbol
+from app.services.companies import CompanyService, comparison_status
 from app.services.market import MarketService
 from app.services.provenance import bars_content_hash, iso_utc
 from app.services.quant import (
@@ -31,6 +32,51 @@ from app.services.quant import (
 MAX_SYMBOLS = 3
 ALLOWED_INTERVALS = {"1d"}
 ALLOWED_RANGES = {"1mo", "3mo", "6mo", "1y"}
+
+COMPANY_ENGINE = "company-intelligence"
+COMPANY_ENGINE_VERSION = "1.0.0"
+MAX_COMPANY_SYMBOLS = 5
+
+
+def company_report_markdown(
+    title: str,
+    period: str,
+    companies: list[dict[str, Any]],
+    comparability: dict[str, Any],
+    sources: list[dict[str, Any]],
+) -> str:
+    lines = [
+        f"# {title}",
+        "",
+        f"- Engine: `{COMPANY_ENGINE}` `{COMPANY_ENGINE_VERSION}`",
+        f"- Reporting view: {period}",
+        "- Basis: as-reported SEC XBRL; missing values are not filled",
+        "",
+    ]
+    if comparability.get("warning"):
+        lines += [f"> **Comparability:** {comparability['warning']}", ""]
+    for company in companies:
+        lines += [
+            f"## {company.get('symbol')} · {company.get('name') or 'Unknown filer'}",
+            "",
+            f"- CIK: {company.get('cik') or '—'}",
+            f"- Latest period: {company.get('latest_period') or '—'}",
+            f"- Snapshot: `{(company.get('source') or {}).get('content_hash') or '—'}`",
+            f"- Source: {(company.get('source') or {}).get('source_url') or 'SEC EDGAR'}",
+            "",
+        ]
+    lines += ["## Sources", ""]
+    for source in sources:
+        lines.append(
+            f"- {source['label']}: `{source.get('content_hash') or 'no hash'}` "
+            f"({source.get('source_type')}, retrieved {source.get('retrieved_at') or '—'})"
+        )
+    lines += [
+        "",
+        "Ratios are derived from the same pinned snapshot. Formulas, inputs and "
+        "calculation statuses are stored in the run result and are not summarised away here.",
+    ]
+    return "\n".join(lines)
 
 
 def bars_from_envelope(envelope: dict[str, Any]) -> list[Bar]:
@@ -261,6 +307,161 @@ class ResearchService:
                 content_hash=source["content_hash"],
                 retrieved_at=_parse_retrieved(source["retrieved_at"]),
                 bar_set_id=source["bar_set_id"],
+            )
+            for index, source in enumerate(sources)
+        ]
+        self.db.add(run)
+        self.db.commit()
+        self.db.refresh(run)
+        return run
+
+    def run_company_snapshot(
+        self,
+        user: User,
+        symbols: list[str],
+        period: str = "annual",
+        limit: int = 4,
+        title: str | None = None,
+    ) -> ResearchRun:
+        if period not in {"annual", "quarterly"}:
+            raise api_error(422, "invalid_period", "period must be annual or quarterly.")
+        cleaned: list[str] = []
+        for raw in symbols:
+            symbol = validate_symbol(raw)
+            if symbol not in cleaned:
+                cleaned.append(symbol)
+        if not cleaned:
+            raise api_error(422, "invalid_symbols", "At least one symbol is required.")
+        if len(cleaned) > MAX_COMPANY_SYMBOLS:
+            raise api_error(
+                422,
+                "too_many_symbols",
+                f"At most {MAX_COMPANY_SYMBOLS} company symbols per report.",
+            )
+
+        service = CompanyService(self.db)
+        sources: list[dict[str, Any]] = []
+        if len(cleaned) == 1:
+            payload = service.statements(cleaned[0], period=period, limit=limit)
+            data = payload["data"]
+            meta = payload["meta"]
+            latest = (data.get("periods") or [None])[0]
+            companies = [
+                {
+                    "symbol": cleaned[0],
+                    "name": data.get("company"),
+                    "cik": data.get("cik"),
+                    "latest_period": latest,
+                    "table": data.get("table"),
+                    "metric_series": data.get("metrics"),
+                    "ratio_engine": data.get("ratio_engine"),
+                    "source": {
+                        "provider": meta.get("provider"),
+                        "content_hash": meta.get("content_hash"),
+                        "retrieved_at": meta.get("retrieved_at"),
+                        "source_url": meta.get("source_url"),
+                    },
+                }
+            ]
+            comparability = comparison_status([str(latest)] if latest else [])
+            ratio_engine = data.get("ratio_engine") or {}
+            warnings = list(meta.get("warnings") or [])
+            sources.append(
+                {
+                    "source_type": "company.xbrl_snapshot",
+                    "label": cleaned[0],
+                    "provider": meta.get("provider"),
+                    "reference": meta.get("source_url"),
+                    "content_hash": meta.get("content_hash"),
+                    "retrieved_at": meta.get("retrieved_at"),
+                    "bar_set_id": None,
+                }
+            )
+        else:
+            payload = service.compare(cleaned, period=period, limit=limit)
+            data = payload["data"]
+            meta = payload["meta"]
+            companies = data["companies"]
+            comparability = data["comparability"]
+            ratio_engine = data.get("ratio_engine") or {}
+            warnings = list(meta.get("warnings") or [])
+            for company in companies:
+                source = company.get("source") or {}
+                sources.append(
+                    {
+                        "source_type": "company.xbrl_snapshot",
+                        "label": company["symbol"],
+                        "provider": source.get("provider"),
+                        "reference": source.get("source_url"),
+                        "content_hash": source.get("content_hash"),
+                        "retrieved_at": source.get("retrieved_at"),
+                        "bar_set_id": None,
+                    }
+                )
+
+        hashes: list[str] = []
+        for source in sources:
+            digest = source.get("content_hash")
+            if digest and digest not in hashes:
+                hashes.append(digest)
+
+        result = {
+            "mode": "single_company" if len(cleaned) == 1 else "comparison",
+            "period": period,
+            "limit": limit,
+            "companies": companies,
+            "comparability": comparability,
+            "ratio_engine": ratio_engine,
+            "warnings": warnings,
+        }
+        digest = result_hash(result)
+        run_title = (title or "").strip() or (f"Company report · {', '.join(cleaned)} · {period}")
+        assumptions = {
+            "period_basis": "fiscal_period_end_as_reported",
+            "currency": "USD as reported by the company",
+            "missing_values": "not_filled",
+            "ratio_basis": "as_reported_xbrl_same_period",
+        }
+        inputs = {"symbols": cleaned, "period": period, "limit": limit}
+        calculations = [
+            {
+                "engine": "ratio",
+                "version": ratio_engine.get("version"),
+                "definitions": ratio_engine.get("definitions") or [],
+            },
+            {
+                "engine": COMPANY_ENGINE,
+                "version": COMPANY_ENGINE_VERSION,
+                "comparability": comparability,
+            },
+        ]
+        report = company_report_markdown(run_title, period, companies, comparability, sources)
+        run = ResearchRun(
+            user_id=user.id,
+            kind="company_snapshot",
+            title=run_title,
+            question=None,
+            status="completed",
+            engine=COMPANY_ENGINE,
+            engine_version=COMPANY_ENGINE_VERSION,
+            assumptions=assumptions,
+            inputs=inputs,
+            dataset_hashes=hashes,
+            calculations=calculations,
+            result=result,
+            result_hash=digest,
+            report_markdown=report,
+        )
+        run.sources = [
+            ResearchRunSource(
+                ordinal=index,
+                source_type=source["source_type"],
+                label=source["label"],
+                provider=source["provider"],
+                reference=source["reference"],
+                content_hash=source["content_hash"],
+                retrieved_at=_parse_retrieved(source["retrieved_at"]),
+                bar_set_id=None,
             )
             for index, source in enumerate(sources)
         ]

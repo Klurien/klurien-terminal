@@ -1,18 +1,25 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.models import User
 from app.schemas import (
     CompanyCompareEnvelope,
     CompanyEnvelope,
     CompanyFilingsEnvelope,
+    CompanyResearchRequest,
     CompanyStatementsEnvelope,
+    ResearchEnvelope,
 )
+from app.services.auth import get_write_user
 from app.services.companies import CompanyService
+from app.services.provenance import iso_utc
+from app.services.research import ResearchService
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 
@@ -35,6 +42,43 @@ def compare(
 ) -> dict:
     parsed = [part.strip() for part in symbols.split(",") if part.strip()]
     return CompanyService(db).compare(parsed, period=period, limit=limit)
+
+
+@router.post(
+    "/research",
+    response_model=ResearchEnvelope,
+    status_code=201,
+    summary="Save an immutable company research report",
+)
+def save_company_research(
+    payload: CompanyResearchRequest,
+    user: User = Depends(get_write_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    run = ResearchService(db).run_company_snapshot(
+        user,
+        symbols=payload.symbols,
+        period=payload.period,
+        limit=payload.limit,
+        title=payload.title,
+    )
+    return {
+        "data": {"run": ResearchService.serialize(run)},
+        "meta": {
+            "engine": run.engine,
+            "engine_version": run.engine_version,
+            "result_hash": run.result_hash,
+            "dataset_hashes": list(run.dataset_hashes),
+            "reproducible": True,
+            "snapshot_pinned": False,
+            "note": (
+                "Company reports pin SEC XBRL snapshot hashes, not market bar sets. "
+                "They are immutable research runs and are replayed from their stored result."
+            ),
+            "generated_at": iso_utc(run.created_at),
+            "served_at": iso_utc(datetime.now(UTC)),
+        },
+    }
 
 
 @router.get("/{symbol}", response_model=CompanyEnvelope, summary="SEC company profile")

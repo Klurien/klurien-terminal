@@ -61,7 +61,8 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - News and event intelligence with source attribution.
 - Research document library with full-text search and citations.
 - [x] Company comparison across 2-5 SEC filers with period-mismatch warnings.
-- Transparent financial modelling and full-market screening.
+- [x] Historical company trends and immutable, exportable company reports.
+- Transparent financial modelling and an honestly scoped screener.
 
 ## M4 — Quantitative intelligence
 

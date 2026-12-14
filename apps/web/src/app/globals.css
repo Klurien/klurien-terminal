@@ -1464,6 +1464,16 @@ kbd {
   font-size: 7px;
 }
 
+.company-save-note {
+  color: var(--up);
+  font-size: 7px;
+}
+
+.company-save-error {
+  color: var(--down);
+  font-size: 7px;
+}
+
 .company-compare {
   border-top: 1px solid var(--border);
 }
@@ -1686,6 +1696,158 @@ kbd {
 
 .company-ratio-table td.is-missing {
   color: var(--text-dim);
+}
+
+.company-trends {
+  border-top: 1px solid var(--border);
+}
+
+.trend-selectors {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #12171e;
+}
+
+.trend-selector-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.trend-selector-label {
+  width: 68px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 6px;
+  letter-spacing: 0.1em;
+}
+
+.trend-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 12px;
+  border-bottom: 1px solid #12171e;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+}
+
+.trend-chart {
+  display: block;
+  width: 100%;
+  max-height: 170px;
+  background: #080c10;
+  border-bottom: 1px solid #12171e;
+}
+
+.trend-axis {
+  stroke: #1c232c;
+  stroke-width: 1;
+}
+
+.trend-scale {
+  fill: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+}
+
+.trend-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.trend-point {
+  fill: #0b1015;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.trend-point:hover,
+.trend-point.is-selected {
+  fill: var(--accent);
+}
+
+.trend-missing {
+  stroke: var(--down);
+  stroke-width: 1;
+}
+
+.trend-empty {
+  padding: 24px 12px;
+  border-bottom: 1px solid #12171e;
+  color: var(--text-dim);
+  font-size: 8px;
+  text-align: center;
+}
+
+.trend-points {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid #12171e;
+}
+
+.trend-chip {
+  display: flex;
+  min-width: 76px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border: 0;
+  border-right: 1px solid #12171e;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  text-align: left;
+}
+
+.trend-chip b {
+  color: var(--text-soft);
+  font-size: 8px;
+  font-weight: 500;
+}
+
+.trend-chip em {
+  color: var(--warn);
+  font-size: 6px;
+  font-style: normal;
+  text-transform: uppercase;
+}
+
+.trend-chip.is-missing b {
+  color: var(--text-dim);
+}
+
+.trend-chip:hover,
+.trend-chip.is-selected {
+  background: #0e141a;
+}
+
+.trend-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #12171e;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
+}
+
+.trend-detail b {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.trend-detail-period {
+  color: var(--accent);
 }
 
 .company-filings {

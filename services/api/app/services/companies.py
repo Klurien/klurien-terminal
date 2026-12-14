@@ -637,7 +637,10 @@ class CompanyService:
                     "metrics": {name: latest.get(name) for name in METRICS}
                     if latest
                     else {name: None for name in METRICS},
+                    "table": table,
+                    "metric_series": data.get("metrics") or {},
                     "ratios": ratios,
+                    "ratio_periods": ratio_period,
                     "source": {
                         "provider": meta.get("provider"),
                         "provider_name": meta.get("provider_name"),
@@ -683,6 +686,10 @@ class CompanyService:
                 "companies": companies,
                 "errors": errors,
                 "comparability": comparability,
+                "ratio_engine": {
+                    "version": RATIO_ENGINE_VERSION,
+                    "definitions": RATIO_DEFINITIONS,
+                },
             },
             "meta": {
                 "provider": sec.meta.id,

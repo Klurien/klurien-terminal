@@ -192,6 +192,18 @@ export const api = {
     });
   },
 
+  saveCompanyResearch(
+    symbols: string[],
+    period: "annual" | "quarterly",
+    limit = 4,
+    signal?: AbortSignal,
+  ): Promise<ResearchEnvelope> {
+    return request<ResearchEnvelope>("POST", "/api/v1/companies/research", {
+      body: { symbols, period, limit },
+      signal,
+    });
+  },
+
   companyFilings(symbol: string, signal?: AbortSignal): Promise<CompanyFilingsEnvelope> {
     return request<CompanyFilingsEnvelope>(
       "GET",

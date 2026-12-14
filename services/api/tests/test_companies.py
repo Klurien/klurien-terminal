@@ -11,6 +11,7 @@ from app.db import SessionLocal
 from app.models import CompanyFactSnapshot, CompanyFiling, CompanyProfile
 from app.services import companies
 from app.services.companies import normalize_ratios, normalize_statements
+from tests.test_identity import register, unique_email
 
 CIK = "0000320193"
 SYMBOL = "AAPL"
@@ -553,6 +554,45 @@ def test_compare_requires_two_to_five_unique_symbols(
     response = client.get(f"/api/v1/companies/compare?symbols={symbols}")
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_comparison"
+
+
+def test_company_research_report_is_immutable_and_owner_scoped(
+    client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(companies, "sec", MultiSymbolFakeSec())
+    owner = unique_email("company-report")
+    register(client, owner)
+    response = client.post(
+        "/api/v1/companies/research",
+        json={"symbols": ["AAPL", "MSFT"], "period": "annual", "limit": 3},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    run = body["data"]["run"]
+    assert run["kind"] == "company_snapshot"
+    assert run["engine"] == "company-intelligence"
+    assert run["engine_version"] == "1.0.0"
+    assert run["result_hash"].startswith("sha256:")
+    assert len(run["sources"]) == 2
+    assert {source["source_type"] for source in run["sources"]} == {"company.xbrl_snapshot"}
+    assert all(source["bar_set_id"] is None for source in run["sources"])
+    assert run["result"]["comparability"]["status"] == "same_period"
+    assert run["assumptions"]["missing_values"] == "not_filled"
+    assert body["meta"]["snapshot_pinned"] is False
+    assert body["meta"]["reproducible"] is True
+
+    fetched = client.get(f"/api/v1/research/runs/{run['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["run"]["result_hash"] == run["result_hash"]
+
+    client.post("/api/v1/auth/logout")
+    register(client, unique_email("company-intruder"))
+    assert client.get(f"/api/v1/research/runs/{run['id']}").status_code == 404
+
+
+def test_company_research_report_requires_auth(client) -> None:
+    response = client.post("/api/v1/companies/research", json={"symbols": ["AAPL"], "period": "annual"})
+    assert response.status_code == 401
 
 
 def test_company_api_and_unknown_symbol(client, monkeypatch: pytest.MonkeyPatch) -> None:

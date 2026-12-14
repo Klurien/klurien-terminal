@@ -14,6 +14,8 @@ import type {
 
 interface CompanyViewProps {
   symbol: string;
+  signedIn: boolean;
+  onRequestSignIn: () => void;
 }
 
 const METRIC_LABELS: Record<string, string> = {
@@ -110,12 +112,134 @@ interface CompanySnapshot {
   error: string | null;
 }
 
-export default function CompanyView({ symbol }: CompanyViewProps) {
+interface TrendPoint {
+  period_end: string;
+  value: number | null;
+  status: string;
+  concept: string | null;
+  formula: string | null;
+  inputs: CompanyRatioCell["inputs"];
+  note: string | null;
+  form: string | null;
+  filed: string | null;
+}
+
+function TrendChart({
+  points,
+  formatValue,
+  selected,
+  onSelect,
+}: {
+  points: TrendPoint[];
+  formatValue: (value: number | null) => string;
+  selected: string | null;
+  onSelect: (periodEnd: string) => void;
+}) {
+  const values = points
+    .map((point) => point.value)
+    .filter((value): value is number => value != null);
+  if (values.length === 0) {
+    return (
+      <div className="trend-empty">
+        No reported values for this metric in the displayed periods. Nothing is interpolated.
+      </div>
+    );
+  }
+  const width = 640;
+  const height = 130;
+  const padX = 22;
+  const padY = 18;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || Math.abs(max) || 1;
+  const x = (index: number) =>
+    points.length <= 1 ? width / 2 : padX + (index * (width - 2 * padX)) / (points.length - 1);
+  const y = (value: number) => height - padY - ((value - min) / span) * (height - 2 * padY);
+
+  const segments: Array<Array<[number, number]>> = [];
+  let current: Array<[number, number]> = [];
+  points.forEach((point, index) => {
+    if (point.value == null) {
+      if (current.length) segments.push(current);
+      current = [];
+      return;
+    }
+    current.push([x(index), y(point.value)]);
+  });
+  if (current.length) segments.push(current);
+
+  return (
+    <svg
+      className="trend-chart"
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="Historical metric chart; select a point to inspect its source"
+    >
+      <line x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} className="trend-axis" />
+      <text x={padX} y={padY - 4} className="trend-scale">
+        {formatValue(max)}
+      </text>
+      <text x={padX} y={height - 4} className="trend-scale">
+        {formatValue(min)}
+      </text>
+      {segments.map((segment, index) => (
+        <polyline
+          key={index}
+          points={segment.map(([px, py]) => `${px},${py}`).join(" ")}
+          className="trend-line"
+        />
+      ))}
+      {points.map((point, index) =>
+        point.value == null ? (
+          <g key={point.period_end}>
+            <line
+              x1={x(index)}
+              y1={height - padY - 4}
+              x2={x(index)}
+              y2={height - padY + 4}
+              className="trend-missing"
+            />
+            <title>{`${point.period_end}: missing`}</title>
+          </g>
+        ) : (
+          <circle
+            key={point.period_end}
+            cx={x(index)}
+            cy={y(point.value)}
+            r={selected === point.period_end ? 5 : 3.5}
+            className={`trend-point ${selected === point.period_end ? "is-selected" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`${point.period_end}: ${formatValue(point.value)}`}
+            onClick={() => onSelect(point.period_end)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onSelect(point.period_end);
+              }
+            }}
+          >
+            <title>{`${point.period_end}: ${formatValue(point.value)}`}</title>
+          </circle>
+        ),
+      )}
+    </svg>
+  );
+}
+
+export default function CompanyView({ symbol, signedIn, onRequestSignIn }: CompanyViewProps) {
   const [period, setPeriod] = useState<"annual" | "quarterly">("annual");
   const [compareInput, setCompareInput] = useState("");
   const [comparison, setComparison] = useState<CompanyCompareEnvelope | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [trendMetric, setTrendMetric] = useState("revenue");
+  const [trendSelection, setTrendSelection] = useState<string | null>(null);
+  const [savedReport, setSavedReport] = useState<{ id: string; resultHash: string } | null>(
+    null,
+  );
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const key = `${symbol}|${period}`;
   const [snapshot, setSnapshot] = useState<CompanySnapshot>({
     key: "",
@@ -172,6 +296,97 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
   const ratioEngine = statements?.data.ratio_engine ?? null;
   const ratioDefinitions = ratioEngine?.definitions ?? [];
   const ratioPeriods = ratioEngine?.periods ?? [];
+
+  const trendIsRatio = ratioDefinitions.some((definition) => definition.id === trendMetric);
+  const trendDefinition = ratioDefinitions.find((definition) => definition.id === trendMetric);
+  const trendMetricInfo = statements?.data.metrics[trendMetric];
+  const trendPoints: TrendPoint[] = trendIsRatio
+    ? ratioPeriods.map((periodRow) => {
+        const cell = periodRow.ratios[trendMetric];
+        return {
+          period_end: periodRow.period_end,
+          value: cell?.value ?? null,
+          status: cell?.status ?? "missing",
+          concept: null,
+          formula: cell?.formula ?? null,
+          inputs: cell?.inputs ?? [],
+          note: cell?.note ?? null,
+          form: null,
+          filed: null,
+        };
+      })
+    : table.map((row) => {
+        const periodEnd = String(row.period_end);
+        const raw = row[trendMetric];
+        const value = typeof raw === "number" ? raw : null;
+        const metricRow = trendMetricInfo?.rows.find((item) => item.period_end === periodEnd);
+        return {
+          period_end: periodEnd,
+          value,
+          status: value == null ? "missing" : "ok",
+          concept: trendMetricInfo?.concept ?? null,
+          formula: null,
+          inputs: [],
+          note:
+            value == null
+              ? "The company did not report this XBRL fact for the period."
+              : null,
+          form: metricRow?.form ?? null,
+          filed: metricRow?.filed ?? null,
+        };
+      });
+  const selectedTrend =
+    trendPoints.find((point) => point.period_end === trendSelection) ?? null;
+  const formatTrendValue = (value: number | null) =>
+    trendIsRatio
+      ? formatRatio(trendDefinition?.unit ?? "ratio", value)
+      : formatMetric(trendMetric, value);
+
+  const saveReport = () => {
+    if (!signedIn) {
+      onRequestSignIn();
+      return;
+    }
+    const symbols = comparison ? comparison.data.requested : [symbol];
+    const reportPeriod = comparison?.data.period ?? period;
+    setSaving(true);
+    setSaveError(null);
+    api
+      .saveCompanyResearch(symbols, reportPeriod, 4)
+      .then((envelope) =>
+        setSavedReport({
+          id: envelope.data.run.id,
+          resultHash: envelope.data.run.result_hash,
+        }),
+      )
+      .catch((caught) => {
+        setSaveError(caught instanceof ApiError ? caught.message : "Could not save the report.");
+      })
+      .finally(() => setSaving(false));
+  };
+
+  const exportReport = () => {
+    if (!savedReport) return;
+    setSaveError(null);
+    api
+      .researchRun(savedReport.id)
+      .then((envelope) => {
+        const blob = new Blob([JSON.stringify(envelope, null, 2)], {
+          type: "application/json",
+        });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `klurien-company-report-${savedReport.id}.json`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      })
+      .catch((caught) => {
+        setSaveError(
+          caught instanceof ApiError ? caught.message : "Could not export the report.",
+        );
+      });
+  };
 
   const runComparison = () => {
     const unique = Array.from(
@@ -320,6 +535,24 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
               >
                 CLEAR
               </button>
+            ) : null}
+            <button className="toolbar-button" onClick={saveReport} disabled={saving}>
+              {saving ? "SAVING…" : signedIn ? "SAVE REPORT" : "SIGN IN TO SAVE"}
+            </button>
+            {savedReport ? (
+              <>
+                <button className="toolbar-button" onClick={exportReport}>
+                  EXPORT JSON
+                </button>
+                <span className="company-save-note">
+                  SAVED RUN {savedReport.id.slice(0, 8)} · {savedReport.resultHash.slice(0, 16)}…
+                </span>
+              </>
+            ) : null}
+            {saveError ? (
+              <span className="company-save-error" role="alert">
+                {saveError}
+              </span>
             ) : null}
             <span className="company-compare-hint">
               SEC filers only · 2-5 symbols · {period}
@@ -561,6 +794,119 @@ export default function CompanyView({ symbol }: CompanyViewProps) {
               </p>
             </div>
           ) : null}
+
+          <div className="company-section company-trends">
+            <div className="alert-column-head">
+              <span>HISTORICAL TRENDS · AS REPORTED</span>
+              <span>
+                {table.length} PERIODS · FY END {profile.data.profile.fiscal_year_end ?? "—"}
+              </span>
+            </div>
+            <div className="trend-selectors">
+              <div className="trend-selector-group">
+                <span className="trend-selector-label">STATEMENTS</span>
+                {Object.entries(METRIC_LABELS).map(([id, label]) => (
+                  <button
+                    key={id}
+                    className={`toolbar-button ${trendMetric === id ? "is-active" : ""}`}
+                    onClick={() => setTrendMetric(id)}
+                    aria-pressed={trendMetric === id}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="trend-selector-group">
+                <span className="trend-selector-label">RATIOS</span>
+                {ratioDefinitions.map((definition) => (
+                  <button
+                    key={definition.id}
+                    className={`toolbar-button ${trendMetric === definition.id ? "is-active" : ""}`}
+                    onClick={() => setTrendMetric(definition.id)}
+                    aria-pressed={trendMetric === definition.id}
+                  >
+                    {definition.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="trend-meta">
+              <span>FISCAL PERIOD ENDS · NOT CALENDAR PERIODS</span>
+              <span>{trendMetricInfo?.concept ?? trendDefinition?.formula ?? "NO SERIES"}</span>
+            </div>
+            <TrendChart
+              points={trendPoints}
+              formatValue={formatTrendValue}
+              selected={trendSelection}
+              onSelect={setTrendSelection}
+            />
+            {trendPoints.length < 2 ? (
+              <p className="company-note">
+                Insufficient history for a trend: fewer than two reporting periods are displayed.
+              </p>
+            ) : null}
+            <div className="trend-points">
+              {trendPoints.map((point) => (
+                <button
+                  key={point.period_end}
+                  className={`trend-chip ${point.value == null ? "is-missing" : ""} ${
+                    trendSelection === point.period_end ? "is-selected" : ""
+                  }`}
+                  onClick={() => setTrendSelection(point.period_end)}
+                  title={`${point.period_end}: ${formatTrendValue(point.value)}`}
+                >
+                  {point.period_end.slice(0, 7)}
+                  <b>{formatTrendValue(point.value)}</b>
+                  {point.value == null ? <em>{point.status.replaceAll("_", " ")}</em> : null}
+                </button>
+              ))}
+            </div>
+            {selectedTrend ? (
+              <div className="trend-detail">
+                <span className="trend-detail-period">{selectedTrend.period_end}</span>
+                <b>{formatTrendValue(selectedTrend.value)}</b>
+                {selectedTrend.concept ? (
+                  <span>
+                    XBRL <b>{selectedTrend.concept}</b>
+                  </span>
+                ) : null}
+                {selectedTrend.formula ? (
+                  <span>
+                    FORMULA <b>{selectedTrend.formula}</b>
+                  </span>
+                ) : null}
+                {selectedTrend.form ? (
+                  <span>
+                    {selectedTrend.form} · FILED <b>{selectedTrend.filed ?? "—"}</b>
+                  </span>
+                ) : null}
+                {selectedTrend.note ? <span>{selectedTrend.note}</span> : null}
+                {selectedTrend.inputs.length > 0 ? (
+                  <span>
+                    INPUTS{" "}
+                    <b>
+                      {selectedTrend.inputs
+                        .map(
+                          (input) =>
+                            `${input.metric}=${formatMetric(input.metric, input.value)} @ ${input.period_end}`,
+                        )
+                        .join(" · ")}
+                    </b>
+                  </span>
+                ) : null}
+                <span>
+                  SNAPSHOT <b>{contentHash?.slice(0, 22) ?? "—"}…</b>
+                </span>
+                <button className="toolbar-button" onClick={() => setTrendSelection(null)}>
+                  CLEAR
+                </button>
+              </div>
+            ) : (
+              <p className="company-note">
+                Select a chart point or period to inspect its source and calculation.
+              </p>
+            )}
+          </div>
 
           <div className="company-provenance">
             <span>

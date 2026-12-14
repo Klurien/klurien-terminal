@@ -639,7 +639,11 @@ export default function Terminal() {
           </div>
 
           {workspaceView === "company" ? (
-            <CompanyView symbol={focusSymbol} />
+            <CompanyView
+              symbol={focusSymbol}
+              signedIn={Boolean(session.user)}
+              onRequestSignIn={() => setAuthOpen(true)}
+            />
           ) : workspaceView === "research" ? (
             <ResearchView
               symbol={focusSymbol}
