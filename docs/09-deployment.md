@@ -60,6 +60,7 @@ Set on the Vercel project (Neon injects the database ones):
 | `CORS_ORIGINS` | production origin(s) | Only needed for cross-origin API clients |
 | `SEC_USER_AGENT` | descriptive UA with contact | SEC fair-access policy |
 | `ALLOW_OPEN_REGISTRATION` | `true` (current) | Set `false` for invite-only deployments |
+| `CRON_SECRET` | random 16+ char secret | Guards `GET/POST /api/v1/internal/alerts/evaluate`; unset disables it |
 
 No provider secret is exposed to the browser: all provider calls happen in the
 FastAPI service.
@@ -104,11 +105,31 @@ cd services/api
 python -m app.admin_cli promote analyst@example.com
 ```
 
+## Scheduling alert evaluation
+
+The in-process loop stays off in production. Instead, a scheduler can call:
+
+```bash
+curl -fsS -X POST https://klurien-terminal.vercel.app/api/v1/internal/alerts/evaluate \
+  -H "Authorization: Bearer $CRON_SECRET"
+```
+
+With `CRON_SECRET` set on the Vercel project, a Vercel Cron entry works too
+(Vercel sends `Authorization: Bearer $CRON_SECRET` and uses GET):
+
+```json
+{ "crons": [{ "path": "/api/v1/internal/alerts/evaluate", "schedule": "*/5 * * * *" }] }
+```
+
+Without `CRON_SECRET` the route returns `503 cron_not_configured`; with a wrong
+secret it returns `401`. Events are still in-app only: delivery (email/webhook)
+is a separate gap.
+
 ## Operational limitations (honest)
 
-- **Alerts** are stored but not evaluated in production while
-  `ALERTS_ENABLED=false`; a cron-driven evaluation endpoint or a queue worker is
-  the next step.
+- **Alerts** are evaluated only if a scheduler calls the internal endpoint.
+  `ALERTS_ENABLED=false` keeps the in-process loop off in production, and the
+  current deployment does not yet configure a cron trigger.
 - **Rate limiting** and the in-process TTL cache are per function instance;
   Redis is not configured in production.
 - **Market data** still comes from unofficial public endpoints without

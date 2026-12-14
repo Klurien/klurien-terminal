@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # Server-side alert evaluation (advisory-locked, single process in M2).
     alerts_enabled: bool = True
     alert_eval_interval_s: int = 30
+    # Bearer secret for scheduler-only routes (POST /internal/alerts/evaluate).
+    # Unset means the route refuses to run.
+    cron_secret: str | None = None
 
     # Optional providers are reported as not_configured when these are absent.
     fred_api_key: str | None = None

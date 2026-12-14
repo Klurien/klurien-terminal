@@ -8,6 +8,8 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.api.routes import internal
+from app.config import settings
 from app.db import SessionLocal
 from app.models import Alert, AlertEvent, User
 from app.services.alerts import evaluate_alerts
@@ -195,6 +197,48 @@ def test_alert_api_crud_and_isolation(client) -> None:
     deleted = client.delete(f"/api/v1/alerts/{alert['id']}")
     assert deleted.status_code == 200
     assert deleted.json()["data"]["deleted"] == alert["id"]
+
+
+def test_internal_alert_cron_requires_configuration(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "cron_secret", None)
+    response = client.post("/api/v1/internal/alerts/evaluate")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "cron_not_configured"
+
+
+def test_internal_alert_cron_rejects_wrong_secret(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "cron_secret", "test-cron-secret")
+    missing = client.post("/api/v1/internal/alerts/evaluate")
+    assert missing.status_code == 401
+    assert missing.json()["error"]["code"] == "invalid_cron_secret"
+    wrong = client.post(
+        "/api/v1/internal/alerts/evaluate",
+        headers={"Authorization": "Bearer not-the-secret"},
+    )
+    assert wrong.status_code == 401
+
+
+def test_internal_alert_cron_runs_one_cycle(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "cron_secret", "test-cron-secret")
+    monkeypatch.setattr(internal, "run_evaluation_cycle", lambda: 3)
+    response = client.get(
+        "/api/v1/internal/alerts/evaluate",
+        headers={"Authorization": "Bearer test-cron-secret"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["data"]["events_created"] == 3
+    assert body["meta"]["scheduler"] == "external"
+    assert body["meta"]["delivery"] == "in_app_only"
+
+    # Operators can also invoke the same guarded operation with POST.
+    assert (
+        client.post(
+            "/api/v1/internal/alerts/evaluate",
+            headers={"Authorization": "Bearer test-cron-secret"},
+        ).status_code
+        == 200
+    )
 
 
 def test_unauthenticated_alert_access(client) -> None:

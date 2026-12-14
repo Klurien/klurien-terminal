@@ -171,6 +171,11 @@ def _cutoff(range_: str, now: datetime) -> date:
     return (now - timedelta(days=days)).date()
 
 
+def _intraday_cutoff(range_: str, now: datetime) -> datetime:
+    """Lower bound for an intraday window, in UTC."""
+    return now - timedelta(days=1 if range_ == "1d" else 5)
+
+
 def _aggregate(bars: list[Bar], interval: str) -> list[Bar]:
     buckets: dict[Any, list[Bar]] = {}
     for bar in bars:
@@ -424,9 +429,10 @@ class CnbcProvider(MarketDataProvider):
                     "this series is truncated at the provider's daily limit."
                 )
         else:
-            cutoff_dt = now - timedelta(days=10 if range_ == "1d" else 10)
-            if range_ == "5d":
-                cutoff_dt = now - timedelta(days=12)
+            # The provider's 1D/5D chart payload can span more than the
+            # requested window (especially for 24-hour instruments). Trim to
+            # the requested horizon instead of relabelling old bars as 1D.
+            cutoff_dt = _intraday_cutoff(range_, now)
             for row in bars_raw:
                 trade_time = str(row.get("tradeTime", ""))
                 if len(trade_time) < 14:

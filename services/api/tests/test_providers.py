@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -50,6 +50,12 @@ def test_cnbc_cutoff_handles_ytd_and_ranges() -> None:
 
 def _bar(day: int, close: float, volume: float | None = 10.0) -> Bar:
     return Bar(datetime(2026, 1, day, tzinfo=UTC), close - 1, close + 1, close - 2, close, volume=volume)
+
+
+def test_cnbc_intraday_cutoff_matches_requested_window() -> None:
+    now = datetime(2026, 12, 14, 12, tzinfo=UTC)
+    assert cnbc._intraday_cutoff("1d", now) == now - timedelta(days=1)
+    assert cnbc._intraday_cutoff("5d", now) == now - timedelta(days=5)
 
 
 def test_cnbc_weekly_aggregation_uses_iso_weeks() -> None:
