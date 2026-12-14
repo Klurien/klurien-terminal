@@ -212,7 +212,7 @@ export default function ChartPanel({
             }
           >
             <span className="live-dot" aria-hidden="true" />
-            {live ? "LIVE" : "PAUSED"}
+            {live ? "AUTO" : "PAUSED"}
           </button>
           <button
             className={`refresh-button ${bars.loading || bars.refreshing ? "is-loading" : ""}`}
