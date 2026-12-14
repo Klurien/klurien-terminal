@@ -249,8 +249,6 @@ export default function Terminal() {
   const activeQuoteError = quotes.errors.find(
     (error) => error.symbol.toUpperCase() === focusSymbol.toUpperCase(),
   );
-  const assetClassOf = (symbol: string): string | null =>
-    quotes.bySymbol[symbol.toUpperCase()]?.meta.instrument?.asset_class ?? null;
   const meta = focusBars.envelope?.meta ?? null;
   const inWatchlist = watchlist.includes(focusSymbol);
   const watchLimitReached = !inWatchlist && watchlist.length >= MAX_WATCHLIST;
@@ -700,7 +698,7 @@ export default function Terminal() {
               onRefresh={refresh}
               live={live}
               onToggleLive={() => setLive((value) => !value)}
-              allowSubMinute={assetClassOf(active) === "crypto"}
+              allowSubMinute={bars.envelope?.meta.provider === "binance"}
               panelLabel="PANEL A · PRIMARY"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
@@ -728,7 +726,7 @@ export default function Terminal() {
                   onRefresh={refresh}
                   live={live}
                   onToggleLive={() => setLive((value) => !value)}
-                  allowSubMinute={assetClassOf(secondary.symbol) === "crypto"}
+                  allowSubMinute={secondaryBars.envelope?.meta.provider === "binance"}
                   panelLabel="PANEL B · COMPARISON"
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}
