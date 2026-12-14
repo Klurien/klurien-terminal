@@ -11,6 +11,7 @@ import CommandSearch from "./CommandSearch";
 import CompanyView from "./CompanyView";
 import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
+import MarketTape from "./MarketTape";
 import ProvenancePanel from "./ProvenancePanel";
 import ResearchView from "./ResearchView";
 import StatusBar from "./StatusBar";
@@ -39,7 +40,8 @@ const DEFAULT_WATCHLIST = [
   "GC=F",
 ];
 
-const INTRADAY_INTERVALS = new Set(["1h", "15m", "5m"]);
+const SUB_MINUTE_INTERVALS = new Set(["10s", "15s", "45s"]);
+const INTRADAY_INTERVALS = new Set(["1h", "15m", "5m", "1m", "45s", "15s", "10s"]);
 const INTRADAY_RANGES = new Set(["1d", "5d"]);
 
 type SearchIntent = "view" | "add";
@@ -64,6 +66,7 @@ function cleanSymbol(raw: string): string {
 }
 
 function normalizeRange(interval: string, range: string): string {
+  if (SUB_MINUTE_INTERVALS.has(interval)) return "1d";
   if (INTRADAY_INTERVALS.has(interval)) {
     return INTRADAY_RANGES.has(range) ? range : "1d";
   }
@@ -89,6 +92,7 @@ export default function Terminal() {
   const [searchIntent, setSearchIntent] = useState<SearchIntent>("view");
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [live, setLive] = usePersistentState<boolean>("klurien.live.v1", true);
   const [authOpen, setAuthOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [dataCenterOpen, setDataCenterOpen] = useState(false);
@@ -230,12 +234,13 @@ export default function Terminal() {
   }, [active, focusSymbol, secondary.enabled, secondary.symbol, watchlist]);
 
   const quotes = useQuotes(quoteSymbols, refreshTick);
-  const bars = useBars(active, interval, effectiveRange, refreshTick);
+  const bars = useBars(active, interval, effectiveRange, refreshTick, live);
   const secondaryBars = useBars(
     secondary.enabled ? secondary.symbol : "",
     secondary.interval,
     secondaryRange,
     refreshTick,
+    live,
   );
   const focusBars = panelBFocused ? secondaryBars : bars;
   const health = useHealth(refreshTick);
@@ -244,6 +249,8 @@ export default function Terminal() {
   const activeQuoteError = quotes.errors.find(
     (error) => error.symbol.toUpperCase() === focusSymbol.toUpperCase(),
   );
+  const assetClassOf = (symbol: string): string | null =>
+    quotes.bySymbol[symbol.toUpperCase()]?.meta.instrument?.asset_class ?? null;
   const meta = focusBars.envelope?.meta ?? null;
   const inWatchlist = watchlist.includes(focusSymbol);
   const watchLimitReached = !inWatchlist && watchlist.length >= MAX_WATCHLIST;
@@ -570,6 +577,13 @@ export default function Terminal() {
         }}
       />
 
+      <MarketTape
+        symbols={watchlist}
+        quotes={quotes.bySymbol}
+        selected={focusSymbol}
+        onSelect={selectSymbol}
+      />
+
       <main className="terminal-grid">
         <Watchlist
           symbols={watchlist}
@@ -684,6 +698,9 @@ export default function Terminal() {
               onIntervalChange={changeInterval}
               onRangeChange={setRange}
               onRefresh={refresh}
+              live={live}
+              onToggleLive={() => setLive((value) => !value)}
+              allowSubMinute={assetClassOf(active) === "crypto"}
               panelLabel="PANEL A · PRIMARY"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
@@ -709,6 +726,9 @@ export default function Terminal() {
                   onIntervalChange={changeSecondaryInterval}
                   onRangeChange={(next) => updateSecondary({ range: next })}
                   onRefresh={refresh}
+                  live={live}
+                  onToggleLive={() => setLive((value) => !value)}
+                  allowSubMinute={assetClassOf(secondary.symbol) === "crypto"}
                   panelLabel="PANEL B · COMPARISON"
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}

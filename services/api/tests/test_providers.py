@@ -63,6 +63,37 @@ def test_cnbc_weekly_aggregation_uses_iso_weeks() -> None:
     assert weekly[0].volume == 20
 
 
+def test_minute_and_sub_minute_intervals_are_advertised() -> None:
+    assert "1m" in cnbc.CnbcProvider.meta.capabilities.intervals
+    assert "1m" in yahoo.YahooProvider.meta.capabilities.intervals
+    for interval in ("1m", "45s", "15s", "10s"):
+        assert interval in binance.BinanceProvider.meta.capabilities.intervals
+
+
+def test_binance_aggregates_seconds_into_aligned_buckets() -> None:
+    start = datetime(2026, 1, 5, 14, 30, 0, tzinfo=UTC)
+    bars = [Bar(start.replace(second=second), 1, 2, 0.5, 1.5, volume=1) for second in range(10)]
+    aggregated = binance._aggregate_seconds(bars, 10)
+    assert len(aggregated) == 1
+    assert aggregated[0].ts == start
+    assert aggregated[0].open == 1
+    assert aggregated[0].high == 2
+    assert aggregated[0].low == 0.5
+    assert aggregated[0].close == 1.5
+    assert aggregated[0].volume == 10
+
+
+def test_cnbc_rejects_unsupported_interval_without_network() -> None:
+    provider = cnbc.CnbcProvider()
+    try:
+        with pytest.raises(ProviderError) as excinfo:
+            provider.ohlcv("AAPL", "10s", "1d")
+        assert excinfo.value.code == "invalid_interval"
+        assert excinfo.value.status_code == 422
+    finally:
+        provider.close()
+
+
 def test_cnbc_intraday_aggregation_buckets_by_interval() -> None:
     start = datetime(2026, 1, 5, 14, 30, tzinfo=UTC)
     bars = [
@@ -115,6 +146,8 @@ def test_binance_limit_is_capped_at_1000() -> None:
     try:
         assert provider._limit_for("1d", "1mo") == 32
         assert provider._limit_for("5m", "1y") == 1000
+        assert provider._limit_for("1m", "1d") == 1000
+        assert provider._limit_for("10s", "1d") == 1000
         with pytest.raises(ProviderError):
             provider._limit_for("1d", "nonsense")
     finally:

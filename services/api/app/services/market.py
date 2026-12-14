@@ -25,6 +25,10 @@ BAR_CACHE_TTL_S = {
     "1h": 300,
     "15m": 180,
     "5m": 120,
+    "1m": 60,
+    "45s": 30,
+    "15s": 15,
+    "10s": 10,
 }
 
 
@@ -81,7 +85,7 @@ class MarketService:
             return [registry.get(requested)]
         if self._is_crypto(symbol):
             return [registry.get(name) for name in ("binance", "cnbc", "yahoo")]
-        if interval in {"1h", "15m", "5m"}:
+        if interval in {"1h", "15m", "5m", "1m", "45s", "15s", "10s"}:
             return [registry.get("cnbc"), registry.get("yahoo")]
 
         asset_class = instrument.asset_class if instrument else None
@@ -238,6 +242,27 @@ class MarketService:
             served_at=now,
             instrument=instrument_meta,
         )
+        latest = self.db.execute(
+            select(BarSet)
+            .where(
+                BarSet.symbol == result.symbol,
+                BarSet.interval == result.interval,
+                BarSet.range == result.range,
+                BarSet.provider == result.provider,
+            )
+            .options(selectinload(BarSet.bars))
+            .order_by(BarSet.retrieved_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if latest is not None and latest.content_hash == meta.get("content_hash"):
+            # The provider returned identical content. Reuse the immutable
+            # snapshot instead of appending a duplicate on every poll.
+            envelope = self._envelope_from_cached(latest)
+            envelope["meta"]["cache"] = "unchanged"
+            envelope["meta"].setdefault("warnings", []).append(
+                "Provider content is unchanged; the stored bar set was reused."
+            )
+            return envelope
         barset = BarSet(
             symbol=result.symbol,
             interval=result.interval,

@@ -3,8 +3,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.models import BarSet
 from app.providers.base import (
     Bar,
     LicenseInfo,
@@ -79,7 +81,14 @@ def make_quote() -> Quote:
     )
 
 
+def clear_stored_bars(db_session: Session, symbol: str) -> None:
+    """Keep these tests deterministic: the test database accumulates bar sets."""
+    db_session.execute(delete(BarSet).where(BarSet.symbol == symbol))
+    db_session.commit()
+
+
 def test_ohlcv_is_persisted_and_served_from_db(db_session: Session) -> None:
+    clear_stored_bars(db_session, "TEST")
     service = MarketService(db_session)
     provider = FakeProvider()
     stored = service._store_ohlcv(make_result(), provider, None)
@@ -94,6 +103,18 @@ def test_ohlcv_is_persisted_and_served_from_db(db_session: Session) -> None:
     assert served["meta"]["cache"] == "db_hit"
     assert served["meta"]["provider"] == "fake"
     assert [bar["time"] for bar in served["data"]["bars"]] == ["2026-12-01", "2026-12-02"]
+
+
+def test_identical_provider_content_reuses_the_stored_bar_set(db_session: Session) -> None:
+    clear_stored_bars(db_session, "DEDUPE")
+    service = MarketService(db_session)
+    first = service._store_ohlcv(make_result("DEDUPE"), FakeProvider(), None)
+    second = service._store_ohlcv(make_result("DEDUPE"), FakeProvider(), None)
+
+    assert second["meta"]["cache"] == "unchanged"
+    assert second["meta"]["bar_set_id"] == first["meta"]["bar_set_id"]
+    assert second["meta"]["content_hash"] == first["meta"]["content_hash"]
+    assert any("unchanged" in warning for warning in second["meta"]["warnings"])
 
 
 def test_quote_envelope_uses_provider_delay_policy(db_session: Session) -> None:

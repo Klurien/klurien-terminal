@@ -40,8 +40,47 @@ CRYPTO_MAP = {
 }
 QUOTE_ASSETS = ("USDT", "USDC", "FDUSD", "BTC", "ETH", "BNB")
 
-INTERVAL_MAP = {"1d": "1d", "1wk": "1w", "1mo": "1M", "1h": "1h", "15m": "15m", "5m": "5m"}
+INTERVAL_MAP = {
+    "1d": "1d",
+    "1wk": "1w",
+    "1mo": "1M",
+    "1h": "1h",
+    "15m": "15m",
+    "5m": "5m",
+    "1m": "1m",
+    "10s": "1s",
+    "15s": "1s",
+    "45s": "1s",
+}
+SUB_MINUTE_SECONDS = {"10s": 10, "15s": 15, "45s": 45}
 DAILY_INTERVALS = {"1d", "1wk", "1mo"}
+
+
+def _aggregate_seconds(bars: list[Bar], seconds: int) -> list[Bar]:
+    """Aggregate finer bars into fixed epoch-aligned buckets."""
+    buckets: dict[int, list[Bar]] = {}
+    for bar in bars:
+        epoch = int(bar.ts.timestamp())
+        buckets.setdefault(epoch - (epoch % seconds), []).append(bar)
+
+    aggregated: list[Bar] = []
+    for epoch in sorted(buckets):
+        group = sorted(buckets[epoch], key=lambda item: item.ts)
+        volumes = [item.volume for item in group]
+        aggregated.append(
+            Bar(
+                ts=datetime.fromtimestamp(epoch, tz=UTC),
+                open=group[0].open,
+                high=max(item.high for item in group),
+                low=min(item.low for item in group),
+                close=group[-1].close,
+                volume=sum(v for v in volumes if v is not None)
+                if any(v is not None for v in volumes)
+                else None,
+            )
+        )
+    return aggregated
+
 
 RANGE_DAYS = {
     "1d": 2,
@@ -73,7 +112,18 @@ class BinanceProvider(MarketDataProvider):
         delay_policy="near_realtime_public",
         capabilities=ProviderCapabilities(
             asset_classes=("crypto",),
-            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m"),
+            intervals=(
+                "1d",
+                "1wk",
+                "1mo",
+                "1h",
+                "15m",
+                "5m",
+                "1m",
+                "45s",
+                "15s",
+                "10s",
+            ),
             realtime="near_realtime_public",
             authentication="none",
             redistribution="check_terms",
@@ -187,6 +237,9 @@ class BinanceProvider(MarketDataProvider):
                 provider=self.meta.id,
                 status_code=422,
             )
+        if interval in SUB_MINUTE_SECONDS:
+            # One request returns at most 1000 one-second bars (~16 minutes).
+            return 1000
         if interval == "1d":
             return min(days, 1000)
         if interval == "1wk":
@@ -199,6 +252,8 @@ class BinanceProvider(MarketDataProvider):
             return min(max(days * 96, 1), 1000)
         if interval == "5m":
             return min(max(days * 288, 1), 1000)
+        if interval == "1m":
+            return min(max(days * 1440, 1), 1000)
         raise ProviderError(
             "invalid_interval",
             f"Unsupported interval '{interval}'.",
@@ -215,6 +270,7 @@ class BinanceProvider(MarketDataProvider):
                 status_code=422,
             )
         pair, quote_asset = self._resolve_pair(symbol)
+        sub_seconds = SUB_MINUTE_SECONDS.get(interval)
         limit = self._limit_for(interval, range_)
         raw = self._get(
             "/api/v3/klines",
@@ -271,8 +327,18 @@ class BinanceProvider(MarketDataProvider):
             )
 
         bars.sort(key=lambda b: b.ts)
+        if sub_seconds:
+            before = len(bars)
+            bars = _aggregate_seconds(bars, sub_seconds)
+            warnings.append(
+                f"Aggregated 1-second bars into {len(bars)} {interval} bars (from {before} rows)."
+            )
+            warnings.append(
+                "Sub-minute view covers only the most recent ~16 minutes: Binance caps a "
+                "request at 1000 one-second bars."
+            )
         truncated = limit >= 1000 and len(bars) >= 1000
-        if truncated:
+        if truncated and not sub_seconds:
             warnings.append(
                 "Binance caps this endpoint at 1000 bars; the earliest part of the range is missing."
             )

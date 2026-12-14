@@ -11,7 +11,8 @@ M2 plan. It is updated as work lands; only verified items are marked done.
 - FastAPI service with health, instruments, market and meta routes.
 - Provider adapters (CNBC, Nasdaq, Yahoo, Binance) with fallback, validation,
   explicit errors and provider health checks.
-- OHLCV daily/weekly/monthly and 1h/15m intraday; quote and batch quote.
+- OHLCV daily/weekly/monthly and 1h/15m/5m/1m intraday (45s/15s/10s on
+  crypto from 1-second bars); quote and batch quote.
 - Append-only `bar_sets`/`price_bars`, `provider_fetches` log, forward-only
   migrations under an advisory lock.
 - Provenance envelope on every market response.

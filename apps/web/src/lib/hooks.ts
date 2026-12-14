@@ -86,13 +86,35 @@ export function useQuotes(symbols: string[], refreshTick = 0): QuotesState {
 export interface BarsState {
   envelope: OhlcvEnvelope | null;
   loading: boolean;
+  refreshing: boolean;
   error: string | null;
 }
 
 interface BarsSnapshot {
-  key: string;
+  requestKey: string;
+  displayKey: string;
   envelope: OhlcvEnvelope | null;
   error: string | null;
+}
+
+// Poll cadence per interval. The API caches each interval server-side, so a
+// faster poll usually returns the stored bar set rather than hitting a
+// provider again.
+const BAR_REFRESH_MS: Record<string, number> = {
+  "10s": 10_000,
+  "15s": 15_000,
+  "45s": 30_000,
+  "1m": 30_000,
+  "5m": 60_000,
+  "15m": 90_000,
+  "1h": 120_000,
+  "1d": 300_000,
+  "1wk": 600_000,
+  "1mo": 600_000,
+};
+
+export function barRefreshMs(interval: string): number {
+  return BAR_REFRESH_MS[interval] ?? 300_000;
 }
 
 export function useBars(
@@ -100,35 +122,58 @@ export function useBars(
   interval: string,
   range: string,
   refreshTick = 0,
+  live = true,
 ): BarsState {
-  const key = `${symbol}|${interval}|${range}|${refreshTick}`;
+  const displayKey = `${symbol}|${interval}|${range}`;
+  const [autoTick, setAutoTick] = useState(0);
+  const requestKey = `${displayKey}|${refreshTick}|${autoTick}`;
   const [snapshot, setSnapshot] = useState<BarsSnapshot>({
-    key: "",
+    requestKey: "",
+    displayKey: "",
     envelope: null,
     error: null,
   });
 
   useEffect(() => {
+    if (!symbol || !live) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") setAutoTick((tick) => tick + 1);
+    }, barRefreshMs(interval));
+    return () => window.clearInterval(id);
+  }, [symbol, interval, live]);
+
+  useEffect(() => {
     if (!symbol) return;
     const controller = new AbortController();
-    const requestKey = key;
+    const requested = requestKey;
+    const shown = displayKey;
     api
       .ohlcv(symbol, interval, range, controller.signal)
-      .then((envelope) => setSnapshot({ key: requestKey, envelope, error: null }))
+      .then((envelope) =>
+        setSnapshot({ requestKey: requested, displayKey: shown, envelope, error: null }),
+      )
       .catch((error) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setSnapshot({ key: requestKey, envelope: null, error: errorMessage(error) });
+        setSnapshot((previous) => ({
+          requestKey: requested,
+          displayKey: shown,
+          // Keep the last good series visible when a background refresh fails;
+          // the error is still surfaced next to it.
+          envelope: previous.displayKey === shown ? previous.envelope : null,
+          error: errorMessage(error),
+        }));
       });
     return () => controller.abort();
-  }, [key, symbol, interval, range]);
+  }, [requestKey, symbol, interval, range, displayKey]);
 
-  // Loading is derived from the request key instead of being set inside the
-  // effect: a snapshot for an older key is never displayed under new controls.
-  const current = snapshot.key === key;
+  const belongs = snapshot.displayKey === displayKey;
+  const pending = belongs && snapshot.requestKey !== requestKey;
+  const hasSeries = belongs && snapshot.envelope !== null;
   return {
-    envelope: current ? snapshot.envelope : null,
-    loading: Boolean(symbol) && !current,
-    error: current ? snapshot.error : null,
+    envelope: belongs ? snapshot.envelope : null,
+    loading: Boolean(symbol) && (!belongs || (pending && !hasSeries)),
+    refreshing: pending && hasSeries,
+    error: belongs ? snapshot.error : null,
   };
 }
 

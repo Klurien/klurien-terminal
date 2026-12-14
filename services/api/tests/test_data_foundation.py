@@ -104,8 +104,9 @@ def test_content_hash_is_stable_and_sensitive_to_values() -> None:
 
 
 def test_stored_content_hash_matches_recomputed_hash(db_session: Session) -> None:
-    from tests.test_market_service import make_result
+    from tests.test_market_service import clear_stored_bars, make_result
 
+    clear_stored_bars(db_session, "HASHTEST")
     service = MarketService(db_session)
     stored = service._store_ohlcv(make_result("HASHTEST"), FakeProvider(), None)
     assert stored["meta"]["content_hash"].startswith("sha256:")

@@ -17,7 +17,7 @@ verified status.
 | --- | --- | --- |
 | Instrument catalog + search | Working | 59 curated instruments in PostgreSQL; external search via Yahoo when the provider allows it |
 | Batch quotes | Working | CNBC first for non-crypto, Binance first for crypto, Nasdaq/Yahoo fallbacks |
-| OHLCV charting | Working | TradingView Lightweight Charts 5.4.0, daily/weekly/monthly and intraday (1h/15m) |
+| OHLCV charting | Working | TradingView Lightweight Charts 5.4.0, daily/weekly/monthly and intraday (1h/15m/5m/1m; 45s/15s/10s on crypto where second-level data exists) with auto-refresh |
 | Provenance rail | Working | Provider, timestamps, currency, units, frequency, delay, quality, license per response |
 | Watchlist + preferences | Working | Server-side per user when signed in; `localStorage` fallback when signed out |
 | Accounts + sessions | Working | scrypt password hashes, hashed opaque tokens, httpOnly cookie sessions |
@@ -31,7 +31,7 @@ verified status.
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 95 backend tests (parsers, provenance, market service, identity, data foundation, alerts, research, company ratios, API smoke) |
+| Tests | Working | 99 backend tests (parsers, provenance, market service, identity, data foundation, alerts, research, company ratios, API smoke) |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.

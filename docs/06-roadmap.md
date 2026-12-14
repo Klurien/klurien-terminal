@@ -9,7 +9,8 @@ directive (institutional foundation first).
 - [x] Monorepo, PostgreSQL schema + forward-only migrations.
 - [x] Provider abstraction with CNBC, Nasdaq, Yahoo and Binance adapters.
 - [x] Batch quotes with explicit per-symbol failures.
-- [x] OHLCV history: daily/weekly/monthly and 1h/15m intraday.
+- [x] OHLCV history: daily/weekly/monthly and 1h/15m/5m/1m intraday;
+      45s/15s/10s on crypto from aggregated 1-second bars (live window only).
 - [x] Append-only bar persistence and provider fetch log.
 - [x] Curated catalog (59 instruments) and local search.
 - [x] Dark terminal UI with command search, chart controls, stats, watchlist,

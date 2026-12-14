@@ -30,7 +30,7 @@ SEARCH_URL = "https://query1.finance.yahoo.com/v1/finance/search"
 
 ALLOWED_RANGES = {"1d", "5d", "1mo", "3mo", "6mo", "ytd", "1y", "2y", "5y", "10y", "max"}
 DAILY_INTERVALS = {"1d", "1wk", "1mo"}
-INTRADAY_INTERVALS = {"1h", "15m", "5m"}
+INTRADAY_INTERVALS = {"1h", "15m", "5m", "1m"}
 
 _QUOTE_TYPE_MAP = {
     "EQUITY": "equity",
@@ -81,7 +81,7 @@ class YahooProvider(MarketDataProvider):
                 "fixed_income",
                 "derivative",
             ),
-            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m"),
+            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m", "1m"),
             realtime="indicative_delayed",
             authentication="none",
             redistribution="prohibited",
@@ -214,6 +214,13 @@ class YahooProvider(MarketDataProvider):
                 provider=self.meta.id,
                 status_code=422,
                 detail=f"Supported: {sorted(ALLOWED_RANGES)}",
+            )
+        if interval == "1m" and range_ not in {"1d", "5d"}:
+            raise ProviderError(
+                "invalid_range_for_interval",
+                "1m history is limited to 1d or 5d by the provider.",
+                provider=self.meta.id,
+                status_code=422,
             )
         if interval in {"15m", "5m"} and range_ not in {"1d", "5d", "1mo"}:
             raise ProviderError(

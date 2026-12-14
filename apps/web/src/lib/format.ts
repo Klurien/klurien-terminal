@@ -146,6 +146,8 @@ export function cacheLabel(cache: string | undefined): string {
       return "DB CACHE";
     case "cache_hit":
       return "QUOTE CACHE";
+    case "unchanged":
+      return "UNCHANGED";
     default:
       return (cache ?? "UNKNOWN").toUpperCase();
   }

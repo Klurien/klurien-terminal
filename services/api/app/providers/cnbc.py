@@ -125,7 +125,7 @@ RANGE_PATHS = {
 }
 
 DAILY_INTERVALS = {"1d", "1wk", "1mo"}
-INTRADAY_INTERVALS = {"1h", "15m", "5m"}
+INTRADAY_INTERVALS = {"1h", "15m", "5m", "1m"}
 INTRADAY_SECONDS = {"1h": 3600, "15m": 900, "5m": 300}
 
 
@@ -250,7 +250,7 @@ class CnbcProvider(MarketDataProvider):
                 "crypto",
                 "fixed_income",
             ),
-            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m"),
+            intervals=("1d", "1wk", "1mo", "1h", "15m", "5m", "1m"),
             realtime="delayed",
             authentication="none",
             redistribution="prohibited",
@@ -331,6 +331,14 @@ class CnbcProvider(MarketDataProvider):
         return payload
 
     def ohlcv(self, symbol: str, interval: str, range_: str) -> OHLCVResult:
+        if interval not in DAILY_INTERVALS | INTRADAY_INTERVALS:
+            raise ProviderError(
+                "invalid_interval",
+                f"Unsupported interval '{interval}'.",
+                provider=self.meta.id,
+                status_code=422,
+                detail=f"Supported: {sorted(DAILY_INTERVALS | INTRADAY_INTERVALS)}",
+            )
         cnbc_symbol = _cnbc_symbol(symbol)
         now = datetime.now(UTC)
         is_daily_interval = interval in DAILY_INTERVALS
@@ -449,7 +457,11 @@ class CnbcProvider(MarketDataProvider):
                 volume = _num(row.get("volume"))
                 seen[moment] = Bar(moment, open_, high, low, close, volume=volume)
             bars = [seen[key] for key in sorted(seen)]
-            if interval != "5m" or chart_range == "1D":
+            if interval == "1m":
+                warnings.append(
+                    "1-minute bars returned directly by CNBC; timestamps converted from US/Eastern to UTC."
+                )
+            elif interval != "5m" or chart_range == "1D":
                 before = len(bars)
                 bars = _aggregate_intraday(bars, interval)
                 warnings.append(

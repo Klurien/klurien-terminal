@@ -13,7 +13,7 @@ import {
   formatUtc,
   pricePrecision,
 } from "@/lib/format";
-import type { BarsState } from "@/lib/hooks";
+import { barRefreshMs, type BarsState } from "@/lib/hooks";
 
 const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
   ssr: false,
@@ -35,12 +35,20 @@ const INTRADAY_RANGES = [
 ] as const;
 
 const INTERVALS = [
+  { id: "10s", label: "10s", title: "10 seconds (crypto: 1-second bars aggregated)", cryptoOnly: true },
+  { id: "15s", label: "15s", title: "15 seconds (crypto: 1-second bars aggregated)", cryptoOnly: true },
+  { id: "45s", label: "45s", title: "45 seconds (crypto: 1-second bars aggregated)", cryptoOnly: true },
+  { id: "1m", label: "1m", title: "1 minute" },
+  { id: "5m", label: "5m", title: "5 minutes" },
+  { id: "15m", label: "15m", title: "15 minutes" },
+  { id: "1h", label: "1H", title: "Hourly" },
   { id: "1d", label: "D", title: "Daily" },
   { id: "1wk", label: "W", title: "Weekly" },
   { id: "1mo", label: "M", title: "Monthly" },
-  { id: "1h", label: "1H", title: "Hourly" },
-  { id: "15m", label: "15M", title: "15 minutes" },
 ] as const;
+
+const SUB_MINUTE_INTERVALS = new Set(["10s", "15s", "45s"]);
+const INTRADAY_INTERVALS = new Set(["10s", "15s", "45s", "1m", "5m", "15m", "1h"]);
 
 interface ChartPanelProps {
   symbol: string;
@@ -50,6 +58,9 @@ interface ChartPanelProps {
   onIntervalChange: (interval: string) => void;
   onRangeChange: (range: string) => void;
   onRefresh: () => void;
+  live: boolean;
+  onToggleLive: () => void;
+  allowSubMinute: boolean;
   panelLabel?: string;
   focused?: boolean;
   onFocus?: () => void;
@@ -96,6 +107,9 @@ export default function ChartPanel({
   onIntervalChange,
   onRangeChange,
   onRefresh,
+  live,
+  onToggleLive,
+  allowSubMinute,
   panelLabel,
   focused = false,
   onFocus,
@@ -109,9 +123,18 @@ export default function ChartPanel({
   const precision = pricePrecision(units, lastClose);
   // Derive from the requested interval, not from a metadata field that only
   // arrives after the fetch: the range selector must be correct while loading.
-  const isIntraday = ["1h", "15m", "5m"].includes(interval);
+  const isIntraday = INTRADAY_INTERVALS.has(interval);
+  const isSubMinute = SUB_MINUTE_INTERVALS.has(interval);
   const stats = useMemo(() => computeStats(envelope), [envelope]);
-  const ranges = isIntraday ? INTRADAY_RANGES : DAILY_RANGES;
+  const ranges = isSubMinute
+    ? INTRADAY_RANGES.filter((option) => option.id === "1d")
+    : isIntraday
+      ? INTRADAY_RANGES
+      : DAILY_RANGES;
+  const visibleIntervals = INTERVALS.filter(
+    (option) => !("cryptoOnly" in option && option.cryptoOnly) || allowSubMinute,
+  );
+  const refreshSeconds = Math.round(barRefreshMs(interval) / 1000);
   const qualityStatus = meta?.quality?.status ?? "unknown";
   const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
 
@@ -137,7 +160,7 @@ export default function ChartPanel({
       <div className="chart-toolbar">
         <div className="toolbar-group" role="group" aria-label="Bar interval">
           <span className="toolbar-label">TF</span>
-          {INTERVALS.map((option) => (
+          {visibleIntervals.map((option) => (
             <button
               key={option.id}
               className={`toolbar-button ${interval === option.id ? "is-active" : ""}`}
@@ -179,9 +202,22 @@ export default function ChartPanel({
             </>
           ) : null}
           <button
-            className={`refresh-button ${bars.loading ? "is-loading" : ""}`}
+            className={`live-button ${live ? "is-live" : ""}`}
+            onClick={onToggleLive}
+            aria-pressed={live}
+            title={
+              live
+                ? `Auto-refresh every ${refreshSeconds}s while this tab is visible`
+                : "Auto-refresh is paused; use refresh for a one-time update"
+            }
+          >
+            <span className="live-dot" aria-hidden="true" />
+            {live ? "LIVE" : "PAUSED"}
+          </button>
+          <button
+            className={`refresh-button ${bars.loading || bars.refreshing ? "is-loading" : ""}`}
             onClick={onRefresh}
-            disabled={bars.loading}
+            disabled={bars.loading || bars.refreshing}
             title="Refresh chart and quote snapshots"
           >
             ↻ REFRESH
@@ -190,7 +226,7 @@ export default function ChartPanel({
       </div>
 
       <div className="chart-stage">
-        {bars.error ? (
+        {bars.error && rows.length === 0 ? (
           <div className="chart-state chart-state-error" role="alert">
             <span className="state-kicker">PROVIDER / API FAILURE</span>
             <p className="state-title">No chart data loaded for {symbol}.</p>
@@ -202,6 +238,12 @@ export default function ChartPanel({
             <button className="state-action" onClick={onRefresh}>
               RETRY FETCH
             </button>
+          </div>
+        ) : null}
+
+        {bars.error && rows.length > 0 ? (
+          <div className="chart-inline-error" role="status">
+            REFRESH FAILED · {bars.error} · SHOWING LAST GOOD SERIES
           </div>
         ) : null}
 
@@ -227,7 +269,7 @@ export default function ChartPanel({
           </div>
         ) : null}
 
-        {rows.length > 0 && !bars.error ? (
+        {rows.length > 0 ? (
           <ChartCanvas
             bars={rows}
             symbol={envelope?.data.symbol ?? symbol}
@@ -282,6 +324,11 @@ export default function ChartPanel({
           {meta?.observation_end
             ? `LAST BAR ${formatUtc(meta.observation_end, meta.bar_time_format === "epoch_seconds")}`
             : "LAST BAR —"}
+        </span>
+        <span className={bars.refreshing ? "is-refreshing" : undefined}>
+          {bars.refreshing
+            ? "UPDATING…"
+            : `UPDATED ${formatUtc(meta?.served_at ?? meta?.retrieved_at)}`}
         </span>
       </div>
     </section>

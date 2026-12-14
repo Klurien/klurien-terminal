@@ -84,7 +84,7 @@ symbol and is saved in workspace layouts.
 
 ## Verified
 
-- Backend: 95 tests pass; `ruff` clean. Tests cover form filtering, restated
+- Backend: 99 tests pass; `ruff` clean. Tests cover form filtering, restated
   values, missing metrics, stale-concept avoidance, duration matching, profile
   caching, filing storage/URLs, snapshot reuse, ratio math, same-period input
   pinning, missing-input handling, negative-equity handling and the API contract

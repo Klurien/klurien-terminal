@@ -8,7 +8,7 @@ studied the capability; it does not mean code was reused.
 | Multi-provider market data | Yes | Yes | — | — | — | Crypto only | **Yes** (CNBC, Nasdaq, Yahoo, Binance) |
 | Instrument search | Yes | Yes | — | — | — | Markets list | **Yes** (catalog + external Yahoo when available) |
 | Quote snapshots | Yes | Yes | — | — | — | Yes | **Yes** (batch, delayed, labeled) |
-| OHLCV history | Yes | Yes | Yes | Prices input | Prices input | Yes | **Yes** (daily/weekly/monthly + 1h/15m) |
+| OHLCV history | Yes | Yes | Yes | Prices input | Prices input | Yes | **Yes** (daily/weekly/monthly + 1h/15m/5m/1m; sub-minute on crypto) |
 | Candlestick charting | Yes | Yes | Plots | Plots | Plots | — | **Yes** (Lightweight Charts) |
 | Explicit per-dataset provenance | Partial | Partial | No | No | No | Exchange metadata | **Yes** (mandatory envelope) |
 | Provider health surface | Yes | Yes | — | — | — | Partial | **Yes** (`/health`, status bar) |

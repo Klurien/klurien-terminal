@@ -11,7 +11,7 @@ from app.services.market import MarketService
 
 router = APIRouter(prefix="/market", tags=["market"])
 
-Interval = Literal["1d", "1wk", "1mo", "1h", "15m", "5m"]
+Interval = Literal["1d", "1wk", "1mo", "1h", "15m", "5m", "1m", "45s", "15s", "10s"]
 Range = Literal["1d", "5d", "1mo", "3mo", "6mo", "ytd", "1y", "2y", "5y", "10y", "max"]
 ProviderName = Literal["auto", "yahoo", "binance", "cnbc", "nasdaq"]
 

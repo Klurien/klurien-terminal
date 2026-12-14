@@ -48,7 +48,7 @@ set rather than updating the old one.
 | --- | --- | --- |
 | `id` | bigint identity PK | |
 | `symbol` | text NOT NULL | Canonical symbol. |
-| `interval` | text NOT NULL | `1d`, `1wk`, `1mo`, `1h`, `15m`, `5m`. |
+| `interval` | text NOT NULL | `1d`, `1wk`, `1mo`, `1h`, `15m`, `5m`, `1m`, `45s`, `15s`, `10s` (sub-minute requires a second-level provider, currently Binance). |
 | `range` | text NOT NULL | Requested range (`1mo`, `3mo`, `1y`, `1d`, `5d`…). |
 | `provider` | text NOT NULL | Adapter that produced the bars. |
 | `retrieved_at` | timestamptz NOT NULL | Provider fetch time. |
