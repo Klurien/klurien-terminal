@@ -24,9 +24,22 @@ function num(value: number | null | undefined, digits = 3): string {
 
 function verificationTone(status: string | null | undefined): string {
   if (status === "verified") return "value-up";
-  if (status === "dataset_drift" || status === "calculation_mismatch") return "value-warn";
+  if (
+    status === "verified_with_drift" ||
+    status === "verified_snapshot_only" ||
+    status === "dataset_drift" ||
+    status === "calculation_mismatch" ||
+    status === "snapshot_missing" ||
+    status === "unsupported_engine"
+  ) {
+    return "value-warn";
+  }
   if (status === "unavailable") return "value-down";
   return "";
+}
+
+function readableStatus(status: string | null | undefined): string {
+  return (status ?? "unverified").replaceAll("_", " ").toUpperCase();
 }
 
 export default function ResearchView({ symbol, signedIn, onRequestSignIn }: ResearchViewProps) {
@@ -103,12 +116,12 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
     }
   };
 
-  const verify = async () => {
+  const verify = async (includeLive: boolean) => {
     if (!selected || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const response = await api.verifyResearchRun(selected.id);
+      const response = await api.verifyResearchRun(selected.id, includeLive);
       setSelected(response.data.run);
       setVerification(response.data.verification);
       setRuns((previous) =>
@@ -236,26 +249,54 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         {formatUtc(selected.created_at)}
                       </p>
                     </div>
-                    <button className="workspace-action" onClick={verify} disabled={busy}>
-                      {busy ? "CHECKING…" : "VERIFY"}
-                    </button>
+                    <div className="research-detail-actions">
+                      <button
+                        className="workspace-action"
+                        onClick={() => verify(false)}
+                        disabled={busy}
+                        title="Recompute from the pinned snapshot only; no provider calls"
+                      >
+                        {busy ? "CHECKING…" : "REPLAY SNAPSHOT"}
+                      </button>
+                      <button
+                        className="workspace-action"
+                        onClick={() => verify(true)}
+                        disabled={busy}
+                        title="Replay the snapshot and compare it with freshly fetched data"
+                      >
+                        {busy ? "CHECKING…" : "CHECK LIVE"}
+                      </button>
+                    </div>
                   </div>
 
                   {verification ? (
                     <div className={`research-verification ${verificationTone(verification.status)}`}>
-                      <b>VERIFICATION: {verification.status.replaceAll("_", " ").toUpperCase()}</b>
-                      {verification.detail ? <span>{verification.detail}</span> : null}
-                      {verification.recomputed_result_hash ? (
+                      <b>OVERALL: {readableStatus(verification.status)}</b>
+                      {verification.snapshot ? (
                         <span>
-                          recomputed {verification.recomputed_result_hash.slice(0, 26)}… vs expected{" "}
-                          {verification.expected_result_hash?.slice(0, 26)}…
+                          SNAPSHOT REPLAY: {readableStatus(verification.snapshot.status)} ·{" "}
+                          {verification.snapshot.recomputed_result_hash
+                            ? `${verification.snapshot.recomputed_result_hash.slice(0, 26)}…`
+                            : "no recomputed hash"}
                         </span>
                       ) : null}
-                      {verification.dataset_checks?.map((check) => (
-                        <span key={check.symbol}>
-                          {check.symbol}: {check.match ? "dataset match" : "DATASET DRIFT"}
+                      {verification.live ? (
+                        <span>
+                          LIVE DATA: {readableStatus(verification.live.status)}
+                          {verification.live.detail ? ` · ${verification.live.detail}` : ""}
                         </span>
-                      ))}
+                      ) : null}
+                      {verification.detail ? <span>{verification.detail}</span> : null}
+                      {(verification.snapshot?.datasets ?? verification.dataset_checks ?? []).map(
+                        (check) => (
+                          <span key={`${check.symbol}-${check.bar_set_id ?? "none"}`}>
+                            {check.symbol} · snapshot{" "}
+                            {check.bar_set_id != null ? `#${check.bar_set_id}` : "missing"} ·{" "}
+                            {check.match ? "hash match" : "HASH MISMATCH"}
+                            {check.detail ? ` · ${check.detail}` : ""}
+                          </span>
+                        ),
+                      )}
                     </div>
                   ) : null}
 
@@ -289,9 +330,10 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         <span>{source.label}</span>
                         <span>{source.provider ?? "unknown"}</span>
                         <span title={source.content_hash ?? undefined}>
-                          {source.content_hash?.slice(0, 30) ?? "no hash"}…
+                          {source.bar_set_id != null ? `#${source.bar_set_id} · ` : "no snapshot · "}
+                          {source.content_hash?.slice(0, 24) ?? "no hash"}…
                         </span>
-                        <span>{source.retrieved_at ?? "—"}</span>
+                        <span>{formatUtc(source.retrieved_at)}</span>
                       </div>
                     ))}
                   </div>
@@ -324,6 +366,39 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           </tbody>
                         </table>
                       </div>
+
+                      {Object.values(result.symbols).some(
+                        (metrics) => metrics.sortino_rf0 != null,
+                      ) ? (
+                        <div className="research-table-wrap">
+                          <table className="company-table">
+                            <thead>
+                              <tr>
+                                <th scope="col">RISK</th>
+                                <th scope="col">SORTINO</th>
+                                <th scope="col">DOWNSIDE DEV</th>
+                                <th scope="col">VAR 95</th>
+                                <th scope="col">CVAR 95</th>
+                                <th scope="col">WIN RATE</th>
+                                <th scope="col">MAX DD DAYS</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {Object.entries(result.symbols).map(([name, metrics]) => (
+                                <tr key={name}>
+                                  <th scope="row">{name}</th>
+                                  <td>{num(metrics.sortino_rf0)}</td>
+                                  <td>{pct(metrics.downside_deviation)}</td>
+                                  <td>{pct(metrics.historical_var_95)}</td>
+                                  <td>{pct(metrics.historical_cvar_95)}</td>
+                                  <td>{pct(metrics.win_rate)}</td>
+                                  <td>{metrics.max_drawdown_duration_days ?? "—"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : null}
 
                       {result.correlations.length > 0 ? (
                         <div className="research-correlations">

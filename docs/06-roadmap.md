@@ -63,7 +63,11 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 
 - [x] Reproducibility substrate: stored runs with inputs, dataset hashes,
       assumptions, engine/model versions, result hash, report and verification.
-- [x] Quant engine v1: returns, volatility, Sharpe (rf=0), drawdown, correlation.
+- [x] Point-in-time snapshots: runs pin the immutable bar set they consumed, so
+      replay is deterministic and live drift is reported separately.
+- [x] Quant engine v1.1: returns, volatility, Sharpe, drawdown, correlation,
+      downside deviation, Sortino, historical VaR/CVaR, win rate and drawdown
+      duration; versioned engines replay old runs with their original code.
 - [ ] Quant Lab breadth: regressions, stationarity/cointegration, factor models.
 - Descriptive statistics, correlations, regressions, stationarity and
   cointegration tests.

@@ -1,8 +1,9 @@
 """Research Reproducibility Engine.
 
-A run stores the question, inputs, dataset hashes, assumptions, engine/model
-versions, calculations, result and a content hash. Verification refetches the
-same inputs and reports whether the dataset and the calculation still match.
+Every run stores the question, inputs, dataset hashes, assumptions, engine
+version, result and a content hash. New runs also pin the exact immutable
+`bar_set` they consumed, so replay is deterministic even after live providers
+add new bars. Live drift is reported separately from replay failure.
 """
 
 from __future__ import annotations
@@ -14,17 +15,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import ResearchRun, ResearchRunSource, User
+from app.models import BarSet, ResearchRun, ResearchRunSource, User
 from app.providers.base import Bar, ProviderError
 from app.services.auth import api_error, validate_symbol
 from app.services.market import MarketService
 from app.services.provenance import bars_content_hash, iso_utc
 from app.services.quant import (
-    ASSUMPTIONS,
-    CALCULATIONS,
     ENGINE,
     ENGINE_VERSION,
-    compute_quant,
+    compute_for_version,
     report_markdown,
     result_hash,
 )
@@ -56,11 +55,58 @@ def bars_from_envelope(envelope: dict[str, Any]) -> list[Bar]:
     return bars
 
 
+def bars_from_barset(bar_set: BarSet) -> list[Bar]:
+    return [
+        Bar(
+            row.ts,
+            float(row.open),
+            float(row.high),
+            float(row.low),
+            float(row.close),
+            volume=float(row.volume) if row.volume is not None else None,
+            adj_close=float(row.adj_close) if row.adj_close is not None else None,
+        )
+        for row in bar_set.bars
+    ]
+
+
 def dataset_hash(envelope: dict[str, Any]) -> str:
     symbol = str(envelope["data"]["symbol"])
     interval = str(envelope["data"]["interval"])
     time_format = str(envelope["meta"].get("bar_time_format") or "business_day")
     return bars_content_hash(symbol, interval, time_format, bars_from_envelope(envelope))
+
+
+def _parse_retrieved(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def _check(
+    *,
+    symbol: str,
+    expected: str | None,
+    actual: str | None,
+    bar_set_id: int | None,
+    provider: str | None = None,
+    observations: int | None = None,
+    retrieved_at: str | None = None,
+    detail: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "symbol": symbol,
+        "bar_set_id": bar_set_id,
+        "expected": expected,
+        "actual": actual,
+        "match": expected is not None and expected == actual,
+        "provider": provider,
+        "observations": observations,
+        "retrieved_at": retrieved_at,
+        "detail": detail,
+    }
 
 
 class ResearchService:
@@ -109,6 +155,7 @@ class ResearchService:
                 "status": run.verification_status,
                 "verified_at": iso_utc(run.verified_at),
                 "hash": run.verification_hash,
+                "detail": run.verification_detail,
             },
             "sources": [
                 {
@@ -118,6 +165,7 @@ class ResearchService:
                     "reference": source.reference,
                     "content_hash": source.content_hash,
                     "retrieved_at": iso_utc(source.retrieved_at),
+                    "bar_set_id": source.bar_set_id,
                 }
                 for source in run.sources
             ],
@@ -151,6 +199,7 @@ class ResearchService:
                     "reference": f"{symbol}:{interval}:{range_}",
                     "content_hash": digest,
                     "retrieved_at": envelope["meta"].get("retrieved_at"),
+                    "bar_set_id": envelope["meta"].get("bar_set_id"),
                 }
             )
         return datasets, sources, hashes
@@ -180,7 +229,7 @@ class ResearchService:
             raise api_error(422, "too_many_symbols", f"At most {MAX_SYMBOLS} symbols per run.")
 
         datasets, sources, hashes = self._collect(cleaned, interval, range_)
-        result = compute_quant(datasets)
+        result = compute_for_version(ENGINE_VERSION, datasets)
         digest = result_hash(result)
         inputs = {"symbols": cleaned, "interval": interval, "range": range_}
         run_title = (title or "").strip() or f"Quant analysis · {', '.join(cleaned)}"
@@ -194,15 +243,27 @@ class ResearchService:
             status="completed",
             engine=ENGINE,
             engine_version=ENGINE_VERSION,
-            assumptions=ASSUMPTIONS,
+            assumptions=result["assumptions"],
             inputs=inputs,
             dataset_hashes=hashes,
-            calculations=CALCULATIONS,
+            calculations=result["calculations"],
             result=result,
             result_hash=digest,
             report_markdown=report,
         )
-        run.sources = [ResearchRunSource(ordinal=index, **source) for index, source in enumerate(sources)]
+        run.sources = [
+            ResearchRunSource(
+                ordinal=index,
+                source_type=source["source_type"],
+                label=source["label"],
+                provider=source["provider"],
+                reference=source["reference"],
+                content_hash=source["content_hash"],
+                retrieved_at=_parse_retrieved(source["retrieved_at"]),
+                bar_set_id=source["bar_set_id"],
+            )
+            for index, source in enumerate(sources)
+        ]
         self.db.add(run)
         self.db.commit()
         self.db.refresh(run)
@@ -224,60 +285,213 @@ class ResearchService:
     def get_run(self, user: User, run_id: str) -> ResearchRun:
         return self._owned(user, run_id)
 
-    # ----------------------------------------------------------------- verify
-    def verify(self, user: User, run_id: str) -> dict[str, Any]:
-        run = self._owned(user, run_id)
-        if run.kind != "quant_analysis":
-            raise api_error(409, "unsupported_verification", "Only quant runs can be verified.")
+    # ------------------------------------------------------------- replay/live
+    def _snapshot_replay(self, run: ResearchRun) -> dict[str, Any]:
+        sources = [source for source in run.sources if source.source_type == "market.ohlcv"]
+        identifiers = [source.bar_set_id for source in sources if source.bar_set_id is not None]
+        bar_sets: dict[int, BarSet] = {}
+        if identifiers:
+            rows = (
+                self.db.execute(
+                    select(BarSet).where(BarSet.id.in_(identifiers)).options(selectinload(BarSet.bars))
+                )
+                .scalars()
+                .all()
+            )
+            bar_sets = {row.id: row for row in rows}
+
+        datasets: dict[str, list[Bar]] = {}
+        checks: list[dict[str, Any]] = []
+        missing = False
+        mismatch = False
+        for source in sources:
+            if source.bar_set_id is None:
+                missing = True
+                checks.append(
+                    _check(
+                        symbol=source.label,
+                        expected=source.content_hash,
+                        actual=None,
+                        bar_set_id=None,
+                        detail="No pinned snapshot for this dataset (legacy run or removed snapshot).",
+                    )
+                )
+                continue
+            bar_set = bar_sets.get(source.bar_set_id)
+            if bar_set is None:
+                missing = True
+                checks.append(
+                    _check(
+                        symbol=source.label,
+                        expected=source.content_hash,
+                        actual=None,
+                        bar_set_id=source.bar_set_id,
+                        detail="Pinned snapshot no longer exists.",
+                    )
+                )
+                continue
+            bars = bars_from_barset(bar_set)
+            actual = bars_content_hash(
+                bar_set.symbol,
+                bar_set.interval,
+                str((bar_set.meta or {}).get("bar_time_format") or "business_day"),
+                bars,
+            )
+            match = actual == source.content_hash
+            mismatch = mismatch or not match
+            if match:
+                datasets[source.label] = bars
+            checks.append(
+                _check(
+                    symbol=source.label,
+                    expected=source.content_hash,
+                    actual=actual,
+                    bar_set_id=bar_set.id,
+                    provider=bar_set.provider,
+                    observations=len(bars),
+                    retrieved_at=iso_utc(bar_set.retrieved_at),
+                )
+            )
+
+        recomputed_hash: str | None = None
+        if missing:
+            status = "missing"
+        elif mismatch:
+            status = "hash_mismatch"
+        elif not datasets:
+            status = "missing"
+        else:
+            try:
+                recomputed = compute_for_version(run.engine_version, datasets)
+            except ValueError as exc:
+                status = "unsupported_engine"
+                detail = str(exc)
+            else:
+                recomputed_hash = result_hash(recomputed)
+                status = "reproduced" if recomputed_hash == run.result_hash else "calculation_mismatch"
+                detail = None
+            if status == "unsupported_engine":
+                return {
+                    "status": status,
+                    "detail": detail,
+                    "engine_version": run.engine_version,
+                    "expected_result_hash": run.result_hash,
+                    "recomputed_result_hash": None,
+                    "datasets": checks,
+                }
+
+        return {
+            "status": status,
+            "engine_version": run.engine_version,
+            "expected_result_hash": run.result_hash,
+            "recomputed_result_hash": recomputed_hash,
+            "datasets": checks,
+        }
+
+    def _live_check(self, run: ResearchRun) -> dict[str, Any]:
         interval = str(run.inputs.get("interval"))
         range_ = str(run.inputs.get("range"))
         symbols = [str(item) for item in run.inputs.get("symbols") or []]
-
         try:
-            datasets, sources, hashes = self._collect(symbols, interval, range_)
+            datasets, sources, _ = self._collect(symbols, interval, range_)
         except ProviderError as exc:
-            run.verification_status = "unavailable"
-            run.verified_at = datetime.now(UTC)
-            run.verification_hash = None
-            self.db.commit()
             return {
-                "run": self.serialize(run),
-                "verification": {
-                    "status": "unavailable",
-                    "checked_at": iso_utc(run.verified_at),
-                    "detail": f"{exc.code}: {exc.message}",
-                },
+                "status": "unavailable",
+                "detail": f"{exc.code}: {exc.message}",
+                "datasets": [],
             }
 
         expected = {source.label: source.content_hash for source in run.sources}
-        dataset_checks = [
-            {
-                "symbol": source["label"],
-                "expected": expected.get(source["label"]),
-                "actual": source["content_hash"],
-                "match": expected.get(source["label"]) == source["content_hash"],
-            }
+        checks = [
+            _check(
+                symbol=source["label"],
+                expected=expected.get(source["label"]),
+                actual=source["content_hash"],
+                bar_set_id=source["bar_set_id"],
+                provider=source["provider"],
+                observations=len(datasets.get(source["label"], [])),
+                retrieved_at=source["retrieved_at"],
+            )
             for source in sources
         ]
-        dataset_ok = all(check["match"] for check in dataset_checks) and set(expected) == {
-            check["symbol"] for check in dataset_checks
+        dataset_ok = all(check["match"] for check in checks) and set(expected) == {
+            check["symbol"] for check in checks
+        }
+        if not dataset_ok:
+            return {"status": "drifted", "datasets": checks}
+
+        try:
+            recomputed = compute_for_version(run.engine_version, datasets)
+        except ValueError as exc:
+            return {
+                "status": "calculation_mismatch",
+                "detail": str(exc),
+                "datasets": checks,
+            }
+        recomputed_hash = result_hash(recomputed)
+        return {
+            "status": "unchanged" if recomputed_hash == run.result_hash else "calculation_mismatch",
+            "recomputed_result_hash": recomputed_hash,
+            "datasets": checks,
         }
 
-        recomputed = compute_quant(datasets)
-        recomputed_hash = result_hash(recomputed)
-        if not dataset_ok:
-            status = "dataset_drift"
-            verification_hash = None
-        elif recomputed_hash == run.result_hash:
-            status = "verified"
-            verification_hash = recomputed_hash
+    # ----------------------------------------------------------------- verify
+    def verify(self, user: User, run_id: str, include_live: bool = True) -> dict[str, Any]:
+        run = self._owned(user, run_id)
+        if run.kind != "quant_analysis":
+            raise api_error(409, "unsupported_verification", "Only quant runs can be verified.")
+
+        snapshot = self._snapshot_replay(run)
+        pinned = any(source.bar_set_id is not None for source in run.sources)
+        live = self._live_check(run) if include_live else {"status": "skipped", "datasets": []}
+
+        if not pinned:
+            # Legacy runs created before snapshot pinning: replay is impossible,
+            # so the live refetch is the only evidence available.
+            if live["status"] == "unavailable":
+                status = "unavailable"
+                verification_hash = None
+            elif live["status"] == "drifted":
+                status = "dataset_drift"
+                verification_hash = None
+            elif live["status"] == "calculation_mismatch":
+                status = "calculation_mismatch"
+                verification_hash = live.get("recomputed_result_hash")
+            elif live["status"] == "unchanged":
+                status = "verified"
+                verification_hash = live.get("recomputed_result_hash")
+            else:
+                status = "not_checked"
+                verification_hash = None
+            detail = live.get("detail")
         else:
-            status = "calculation_mismatch"
-            verification_hash = recomputed_hash
+            snapshot_status = snapshot["status"]
+            if snapshot_status == "missing":
+                status, verification_hash = "snapshot_missing", None
+            elif snapshot_status == "hash_mismatch":
+                status, verification_hash = "dataset_drift", None
+            elif snapshot_status == "unsupported_engine":
+                status, verification_hash = "unsupported_engine", None
+            elif snapshot_status == "calculation_mismatch":
+                status, verification_hash = "calculation_mismatch", snapshot["recomputed_result_hash"]
+            elif live["status"] == "drifted":
+                status, verification_hash = "verified_with_drift", snapshot["recomputed_result_hash"]
+            elif live["status"] in {"unavailable", "skipped"}:
+                status, verification_hash = "verified_snapshot_only", snapshot["recomputed_result_hash"]
+            elif live["status"] == "calculation_mismatch":
+                status, verification_hash = "calculation_mismatch", live.get("recomputed_result_hash")
+            else:
+                status, verification_hash = "verified", snapshot["recomputed_result_hash"]
+            detail = snapshot.get("detail") or live.get("detail")
 
         run.verification_status = status
         run.verified_at = datetime.now(UTC)
         run.verification_hash = verification_hash
+        run.verification_detail = {
+            "mode": "snapshot+live" if include_live else "snapshot",
+            "snapshot": snapshot,
+            "live": live,
+        }
         self.db.commit()
         self.db.refresh(run)
 
@@ -286,9 +500,16 @@ class ResearchService:
             "verification": {
                 "status": status,
                 "checked_at": iso_utc(run.verified_at),
+                "mode": "snapshot+live" if include_live else "snapshot",
+                "engine_version": run.engine_version,
                 "expected_result_hash": run.result_hash,
-                "recomputed_result_hash": recomputed_hash,
-                "dataset_checks": dataset_checks,
-                "dataset_hashes": hashes,
+                "recomputed_result_hash": snapshot.get("recomputed_result_hash")
+                or live.get("recomputed_result_hash"),
+                "snapshot": snapshot,
+                "live": live,
+                # Kept for clients written against the first verification API.
+                "dataset_checks": snapshot["datasets"] if pinned else live.get("datasets", []),
+                "dataset_hashes": list(run.dataset_hashes),
+                "detail": detail,
             },
         }

@@ -151,9 +151,10 @@ in-app only in M2.
 
 - `research_runs`: user-owned runs with kind, title, question, status, engine
   and version, model metadata, assumptions/inputs/calculations/result JSONB,
-  dataset hashes, result hash, report, timestamps and verification status/hash.
+  dataset hashes, result hash, report, timestamps, verification status/hash and
+  full verification detail.
 - `research_run_sources`: dataset references per run (provider, content hash,
-  retrieval time).
+  retrieval time and pinned `bar_set_id`).
 
 ## API keys (M2)
 
@@ -175,6 +176,7 @@ in-app only in M2.
 | `006_api_keys` | Programmatic API keys with hashed secrets, scopes and revocation. |
 | `007_company_intelligence` | SEC company profiles, filing index and XBRL fact snapshots. |
 | `008_research_runs` | Reproducible research runs and their dataset sources. |
+| `009_research_snapshots` | Pins research sources to immutable bar sets and stores full verification detail. |
 
 ## Deliberately deferred
 

@@ -1,7 +1,9 @@
 """Deterministic quantitative primitives for reproducible research.
 
 No randomness, no hidden state: the same bars and assumptions produce the same
-result hash. Every formula is listed in CALCULATIONS and echoed into the run.
+result hash. Every formula is listed in the version's CALCULATIONS and echoed
+into the run. Engine versions are immutable: old runs replay with the version
+that produced them.
 """
 
 from __future__ import annotations
@@ -10,16 +12,17 @@ import hashlib
 import json
 import math
 import statistics
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 
 from app.providers.base import Bar
 
 ENGINE = "klurien-quant"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 TRADING_DAYS = 252
 
-ASSUMPTIONS: dict[str, Any] = {
+ASSUMPTIONS_V1: dict[str, Any] = {
     "return_type": "simple_close_to_close",
     "annualization_days": TRADING_DAYS,
     "risk_free_rate": 0.0,
@@ -30,13 +33,41 @@ ASSUMPTIONS: dict[str, Any] = {
     "price_adjustment": "as supplied by the provider (not re-adjusted here)",
 }
 
-CALCULATIONS: list[dict[str, str]] = [
+CALCULATIONS_V1: list[dict[str, str]] = [
     {"name": "cumulative_return", "formula": "last_close / first_close - 1", "unit": "ratio"},
     {"name": "annualized_volatility", "formula": "stdev(daily returns) * sqrt(252)", "unit": "ratio"},
     {"name": "sharpe_rf0", "formula": "mean(daily returns) * 252 / annualized volatility", "unit": "ratio"},
     {"name": "max_drawdown", "formula": "min(close / running peak - 1)", "unit": "ratio"},
     {"name": "correlation", "formula": "pearson(returns_a, returns_b) on common dates", "unit": "ratio"},
 ]
+
+ASSUMPTIONS_V2: dict[str, Any] = {
+    **ASSUMPTIONS_V1,
+    "downside_deviation": "sqrt(mean(min(daily_return, 0)^2)) * sqrt(252)",
+    "sortino": "mean(daily_returns) * 252 / downside_deviation (risk-free = 0)",
+    "historical_var_95": "nearest-rank 5th percentile of daily returns (1-day, historical)",
+    "historical_cvar_95": "mean of daily returns at or below the 5th percentile",
+    "max_drawdown_duration_days": "calendar days from the last peak to the longest under-water point",
+}
+
+CALCULATIONS_V2: list[dict[str, str]] = [
+    *CALCULATIONS_V1,
+    {"name": "downside_deviation", "formula": "sqrt(mean(min(r, 0)^2)) * sqrt(252)", "unit": "ratio"},
+    {"name": "sortino_rf0", "formula": "mean(r) * 252 / downside deviation", "unit": "ratio"},
+    {"name": "historical_var_95", "formula": "sorted(r)[ceil(0.05 * n) - 1]", "unit": "ratio"},
+    {"name": "historical_cvar_95", "formula": "mean(r <= historical_var_95)", "unit": "ratio"},
+    {"name": "win_rate", "formula": "count(r > 0) / count(r)", "unit": "ratio"},
+    {
+        "name": "max_drawdown_duration_days",
+        "formula": "max(day - last_peak_day while under water)",
+        "unit": "days",
+    },
+]
+
+# Public aliases describe the current engine. Runs always store the exact
+# assumptions and calculations they used, so these are convenience defaults.
+ASSUMPTIONS = ASSUMPTIONS_V2
+CALCULATIONS = CALCULATIONS_V2
 
 
 def _round(value: float | None) -> float | None:
@@ -72,6 +103,22 @@ def max_drawdown(values: list[float]) -> float | None:
     return worst
 
 
+def max_drawdown_duration_days(points: list[tuple[date, float]]) -> int | None:
+    """Calendar days from the last peak to the longest under-water observation."""
+    if not points:
+        return None
+    peak_value = points[0][1]
+    peak_day = points[0][0]
+    worst = 0
+    for day, value in points:
+        if value >= peak_value:
+            peak_value = value
+            peak_day = day
+        else:
+            worst = max(worst, (day - peak_day).days)
+    return worst
+
+
 def pearson(xs: list[float], ys: list[float]) -> float | None:
     if len(xs) != len(ys) or len(xs) < 3:
         return None
@@ -86,7 +133,19 @@ def pearson(xs: list[float], ys: list[float]) -> float | None:
     return covariance / denominator
 
 
-def compute_quant(datasets: dict[str, list[Bar]]) -> dict[str, Any]:
+def _historical_tail(returns: list[float]) -> tuple[float | None, float | None]:
+    """Nearest-rank 5% VaR and the mean of the tail at or below it."""
+    if not returns:
+        return None, None
+    ordered = sorted(returns)
+    index = max(0, math.ceil(0.05 * len(ordered)) - 1)
+    value_at_risk = ordered[index]
+    tail = ordered[: index + 1]
+    return _round(value_at_risk), _round(statistics.mean(tail))
+
+
+def compute_quant_v1(datasets: dict[str, list[Bar]]) -> dict[str, Any]:
+    """Frozen 1.0.0 engine. Do not change: old runs replay through this."""
     symbols = sorted(datasets)
     series = {symbol: close_series(datasets[symbol]) for symbol in symbols}
 
@@ -112,6 +171,18 @@ def compute_quant(datasets: dict[str, list[Bar]]) -> dict[str, Any]:
             "mean_daily_return": _round(statistics.mean(returns)) if returns else None,
         }
 
+    correlations = _correlations(series, symbols)
+    return {
+        "engine": ENGINE,
+        "engine_version": "1.0.0",
+        "assumptions": ASSUMPTIONS_V1,
+        "calculations": CALCULATIONS_V1,
+        "symbols": per_symbol,
+        "correlations": correlations,
+    }
+
+
+def _correlations(series: dict[str, list[tuple[date, float]]], symbols: list[str]) -> list[dict[str, Any]]:
     correlations: list[dict[str, Any]] = []
     for index, first in enumerate(symbols):
         for second in symbols[index + 1 :]:
@@ -133,15 +204,68 @@ def compute_quant(datasets: dict[str, list[Bar]]) -> dict[str, Any]:
                     "correlation": _round(pearson(returns_a, returns_b)),
                 }
             )
+    return correlations
 
-    return {
-        "engine": ENGINE,
-        "engine_version": ENGINE_VERSION,
-        "assumptions": ASSUMPTIONS,
-        "calculations": CALCULATIONS,
-        "symbols": per_symbol,
-        "correlations": correlations,
-    }
+
+def compute_quant_v2(datasets: dict[str, list[Bar]]) -> dict[str, Any]:
+    """Current engine: v1 metrics plus downside, tail risk and duration."""
+    result = compute_quant_v1(datasets)
+    result["engine_version"] = ENGINE_VERSION
+    result["assumptions"] = ASSUMPTIONS_V2
+    result["calculations"] = CALCULATIONS_V2
+    symbols = sorted(datasets)
+    series = {symbol: close_series(datasets[symbol]) for symbol in symbols}
+
+    for symbol in symbols:
+        points = series[symbol]
+        returns = [value for _, value in daily_returns(points)]
+        metrics = result["symbols"][symbol]
+        downside = [min(value, 0.0) for value in returns]
+        downside_deviation = (
+            math.sqrt(sum(value * value for value in downside) / len(downside)) * math.sqrt(TRADING_DAYS)
+            if downside
+            else None
+        )
+        sortino = (
+            statistics.mean(returns) * TRADING_DAYS / downside_deviation
+            if downside_deviation not in (None, 0)
+            else None
+        )
+        value_at_risk, conditional_value_at_risk = _historical_tail(returns)
+        metrics.update(
+            {
+                "downside_deviation": _round(downside_deviation),
+                "sortino_rf0": _round(sortino),
+                "historical_var_95": value_at_risk,
+                "historical_cvar_95": conditional_value_at_risk,
+                "win_rate": (
+                    _round(sum(1 for value in returns if value > 0) / len(returns)) if returns else None
+                ),
+                "best_day": _round(max(returns)) if returns else None,
+                "worst_day": _round(min(returns)) if returns else None,
+                "max_drawdown_duration_days": max_drawdown_duration_days(points),
+            }
+        )
+    return result
+
+
+ENGINES: dict[str, Callable[[dict[str, list[Bar]]], dict[str, Any]]] = {
+    "1.0.0": compute_quant_v1,
+    "1.1.0": compute_quant_v2,
+}
+SUPPORTED_ENGINE_VERSIONS = sorted(ENGINES)
+
+
+def compute_for_version(version: str, datasets: dict[str, list[Bar]]) -> dict[str, Any]:
+    try:
+        engine = ENGINES[version]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported engine version: {version}") from exc
+    return engine(datasets)
+
+
+def compute_quant(datasets: dict[str, list[Bar]]) -> dict[str, Any]:
+    return compute_quant_v2(datasets)
 
 
 def canonical_json(value: Any) -> str:
@@ -173,15 +297,18 @@ def report_markdown(
     lines += [
         f"**Universe:** {', '.join(inputs.get('symbols', []))}",
         f"**Interval / range:** {inputs.get('interval')} / {inputs.get('range')}",
-        f"**Engine:** {ENGINE} v{ENGINE_VERSION}",
+        f"**Engine:** {result.get('engine', ENGINE)} v{result.get('engine_version', ENGINE_VERSION)}",
         "",
         "## Datasets",
         "",
     ]
     for source in sources:
+        snapshot = source.get("bar_set_id")
         lines.append(
             f"- `{source['label']}` · {source.get('provider') or 'unknown provider'} · "
-            f"{source.get('content_hash') or 'no hash'} · retrieved {source.get('retrieved_at')}"
+            f"{source.get('content_hash') or 'no hash'} · "
+            f"snapshot {snapshot if snapshot is not None else 'none'} · "
+            f"retrieved {source.get('retrieved_at')}"
         )
     lines += [
         "",
@@ -196,6 +323,26 @@ def report_markdown(
             f"{_pct(metrics['annualized_volatility'])} | {_num(metrics['sharpe_rf0'])} | "
             f"{_pct(metrics['max_drawdown'])} |"
         )
+    if any("sortino_rf0" in metrics for metrics in result["symbols"].values()):
+        lines += [
+            "",
+            "## Downside and tail risk",
+            "",
+            (
+                "| Symbol | Sortino (rf=0) | Downside dev | VaR 95 (1d) | "
+                "CVaR 95 (1d) | Win rate | Max DD days |"
+            ),
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for symbol, metrics in result["symbols"].items():
+            lines.append(
+                f"| {symbol} | {_num(metrics.get('sortino_rf0'))} | "
+                f"{_pct(metrics.get('downside_deviation'))} | "
+                f"{_pct(metrics.get('historical_var_95'))} | "
+                f"{_pct(metrics.get('historical_cvar_95'))} | "
+                f"{_pct(metrics.get('win_rate'))} | "
+                f"{metrics.get('max_drawdown_duration_days', '—')} |"
+            )
     if result["correlations"]:
         lines += ["", "## Correlations", "", "| Pair | N | Correlation |", "|---|---:|---:|"]
         for item in result["correlations"]:
@@ -212,6 +359,7 @@ def report_markdown(
         "- As-reported provider closes; no independent corporate-action adjustment.",
         "- No transaction costs, taxes, dividends (unless the provider adjusted), or liquidity model.",
         "- Correlations use common calendar dates only and are sample estimates, not causal claims.",
+        "- VaR/CVaR are historical sample statistics over the run range, not forecasts.",
         "- Past statistics are not evidence of future performance.",
     ]
     return "\n".join(lines)

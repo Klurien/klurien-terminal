@@ -24,10 +24,15 @@ def _run_envelope(run: ResearchRun, include_result: bool = True) -> dict:
             "result_hash": run.result_hash,
             "dataset_hashes": list(run.dataset_hashes),
             "reproducible": True,
+            "snapshot_pinned": all(
+                source.bar_set_id is not None
+                for source in run.sources
+                if source.source_type == "market.ohlcv"
+            ),
             "generated_at": iso_utc(run.created_at),
             "note": (
-                "Re-run verification to detect dataset drift or calculation changes. "
-                "Hashes cover the exact datasets and result consumed by this run."
+                "Replay from the pinned snapshot, then optionally check whether live data has "
+                "drifted. Hashes cover the exact datasets and result consumed by this run."
             ),
         },
     }
@@ -87,14 +92,18 @@ def get_run(
 @router.post(
     "/runs/{run_id}/verify",
     response_model=ResearchEnvelope,
-    summary="Re-verify a run against freshly fetched data",
+    summary="Replay a run from its pinned snapshot and optionally check live drift",
 )
 def verify_run(
     run_id: str,
+    include_live: bool = Query(
+        default=True,
+        description="Also refetch current data and report whether the live dataset has drifted.",
+    ),
     user: User = Depends(get_write_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    outcome = ResearchService(db).verify(user, run_id)
+    outcome = ResearchService(db).verify(user, run_id, include_live=include_live)
     verification = outcome["verification"]
     return {
         "data": outcome,

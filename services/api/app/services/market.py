@@ -277,12 +277,13 @@ class MarketService:
                 "range": result.range,
                 "bars": [self._bar_payload(bar, result.bar_time_format) for bar in result.bars],
             },
-            "meta": meta,
+            "meta": {**meta, "bar_set_id": barset.id},
         }
 
     def _envelope_from_cached(self, barset: BarSet) -> dict[str, Any]:
         meta = copy.deepcopy(barset.meta)
         meta["cache"] = "db_hit"
+        meta["bar_set_id"] = barset.id
         meta["served_at"] = iso_utc(datetime.now(UTC))
         bars = barset.bars
         if len(bars) != barset.row_count:

@@ -248,8 +248,9 @@ export const api = {
     return request<ResearchEnvelope>("GET", `/api/v1/research/runs/${id}`, { signal });
   },
 
-  verifyResearchRun(id: string): Promise<ResearchVerifyEnvelope> {
-    return request<ResearchVerifyEnvelope>("POST", `/api/v1/research/runs/${id}/verify`);
+  verifyResearchRun(id: string, includeLive = true): Promise<ResearchVerifyEnvelope> {
+    const suffix = includeLive ? "" : "?include_live=false";
+    return request<ResearchVerifyEnvelope>("POST", `/api/v1/research/runs/${id}/verify${suffix}`);
   },
 
   /* -------------------------------------------------------------- api keys */

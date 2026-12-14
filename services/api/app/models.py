@@ -287,6 +287,7 @@ class ResearchRun(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verification_hash: Mapped[str | None] = mapped_column(Text)
     verification_status: Mapped[str | None] = mapped_column(Text)
+    verification_detail: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     sources: Mapped[list[ResearchRunSource]] = relationship(
         back_populates="run", cascade="all, delete-orphan", order_by="ResearchRunSource.ordinal"
@@ -306,6 +307,7 @@ class ResearchRunSource(Base):
     reference: Mapped[str | None] = mapped_column(Text)
     content_hash: Mapped[str | None] = mapped_column(Text)
     retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bar_set_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("bar_sets.id", ondelete="SET NULL"))
 
     run: Mapped[ResearchRun] = relationship(back_populates="sources")
 

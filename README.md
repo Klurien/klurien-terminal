@@ -25,13 +25,13 @@ verified status.
 | Saved workspaces | Working | Per-user layout JSON (symbol, interval, range, watchlist, panels, split) |
 | Multi-panel workspace | Working | Two focused/linked chart panels with a resizable split |
 | Company research | Working | SEC EDGAR profile, filings and as-reported XBRL statements (annual/quarterly) |
-| Research reproducibility | Working | Stored quant runs with dataset/result hashes, assumptions, versions and re-verification |
+| Research reproducibility | Working | Pinned point-in-time snapshots, deterministic replay, live-drift checks, versioned quant engines and full run provenance |
 | Alerts | Working | Server-evaluated price and %-change rules, cooldown, trigger history; in-app delivery only |
 | Data Center | Working | Provider capabilities, health, freshness, latency, licensing and redistribution |
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 82 backend tests (parsers, provenance, market service, identity, data foundation, alerts, API smoke) |
+| Tests | Working | 89 backend tests (parsers, provenance, market service, identity, data foundation, alerts, research, API smoke) |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.

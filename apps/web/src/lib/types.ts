@@ -316,6 +316,7 @@ export interface ResearchSource {
   reference: string | null;
   content_hash: string | null;
   retrieved_at: string | null;
+  bar_set_id: number | null;
 }
 
 export interface QuantSymbolMetrics {
@@ -329,6 +330,14 @@ export interface QuantSymbolMetrics {
   sharpe_rf0: number | null;
   max_drawdown: number | null;
   mean_daily_return: number | null;
+  downside_deviation?: number | null;
+  sortino_rf0?: number | null;
+  historical_var_95?: number | null;
+  historical_cvar_95?: number | null;
+  win_rate?: number | null;
+  best_day?: number | null;
+  worst_day?: number | null;
+  max_drawdown_duration_days?: number | null;
 }
 
 export interface QuantResult {
@@ -357,7 +366,12 @@ export interface ResearchRun {
   result_hash: string;
   report_markdown: string | null;
   created_at: string;
-  verification: { status: string | null; verified_at: string | null; hash: string | null };
+  verification: {
+    status: string | null;
+    verified_at: string | null;
+    hash: string | null;
+    detail: ResearchVerificationDetail | null;
+  };
   sources: ResearchSource[];
 }
 
@@ -371,19 +385,51 @@ export interface ResearchListEnvelope {
   meta: { count: number; limit: number; offset: number; served_at: string };
 }
 
+export interface ResearchDatasetCheck {
+  symbol: string;
+  bar_set_id: number | null;
+  expected: string | null;
+  actual: string | null;
+  match: boolean;
+  provider?: string | null;
+  observations?: number | null;
+  retrieved_at?: string | null;
+  detail?: string | null;
+}
+
+export interface ResearchReplay {
+  status: string;
+  engine_version?: string;
+  expected_result_hash?: string;
+  recomputed_result_hash?: string | null;
+  datasets: ResearchDatasetCheck[];
+  detail?: string | null;
+}
+
+export interface ResearchLiveCheck {
+  status: string;
+  recomputed_result_hash?: string | null;
+  datasets: ResearchDatasetCheck[];
+  detail?: string | null;
+}
+
+export interface ResearchVerificationDetail {
+  mode: "snapshot+live" | "snapshot" | string;
+  snapshot: ResearchReplay;
+  live: ResearchLiveCheck;
+}
+
 export interface ResearchVerification {
   status: string;
   checked_at: string;
+  mode?: string;
   expected_result_hash?: string;
-  recomputed_result_hash?: string;
-  dataset_checks?: Array<{
-    symbol: string;
-    expected: string | null;
-    actual: string | null;
-    match: boolean;
-  }>;
+  recomputed_result_hash?: string | null;
+  dataset_checks?: ResearchDatasetCheck[];
   dataset_hashes?: string[];
-  detail?: string;
+  snapshot?: ResearchReplay;
+  live?: ResearchLiveCheck;
+  detail?: string | null;
 }
 
 export interface ResearchVerifyEnvelope {
