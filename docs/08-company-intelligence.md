@@ -157,7 +157,11 @@ snapshot hash; missing points are marked and never interpolated. SAVE REPORT
 creates the immutable research run and EXPORT JSON downloads it. The view
 follows the focused chart panel's symbol and is saved in workspace layouts.
 The SCREENER tab runs the stored-universe screen, shows coverage and exclusion
-counts, and each row opens that symbol in COMPANY RESEARCH.
+counts, and each row opens that symbol in COMPANY RESEARCH. The RESEARCH LOG tab
+opens any saved company report without replaying SEC calls: it shows the pinned
+companies and snapshot hashes, the stored comparability warnings, the full
+generated markdown report, and a VERIFY INTEGRITY action that re-hashes the
+stored result and checks every recorded source hash.
 
 ## Verified
 
@@ -176,8 +180,10 @@ counts, and each row opens that symbol in COMPANY RESEARCH.
   state, command-palette navigation, a live AAPL/MSFT comparison that flagged
   the 88-day fiscal-period mismatch and differing fiscal year ends,
   historical trend point inspection, a saved report with a working JSON
-  export, and the stored-universe screener with filters and row navigation to
-  company research; no console errors for the SEC flow.
+  export, the stored-universe screener with filters and row navigation to
+  company research, and the saved report reopened from RESEARCH LOG with its
+  pinned companies, markdown and a successful VERIFY INTEGRITY check; no
+  console errors for the SEC flow.
 
 ## Not yet
 

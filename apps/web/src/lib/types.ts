@@ -496,6 +496,31 @@ export interface QuantResult {
   correlations: Array<{ a: string; b: string; observations: number; correlation: number | null }>;
 }
 
+export interface CompanyReportRunResult {
+  mode: "single_company" | "comparison";
+  period: "annual" | "quarterly";
+  limit: number;
+  companies: Array<{
+    symbol: string;
+    name: string | null;
+    cik: string | null;
+    fiscal_year_end?: string | null;
+    latest_period: string | null;
+    latest_period_days?: number | null;
+    reporting_units?: string[];
+    source: {
+      provider?: string | null;
+      provider_name?: string | null;
+      content_hash?: string | null;
+      retrieved_at?: string | null;
+      source_url?: string | null;
+    };
+  }>;
+  comparability: CompanyCompareEnvelope["data"]["comparability"];
+  ratio_engine: { version: string; definitions: CompanyRatioDefinition[] };
+  warnings: string[];
+}
+
 export interface ResearchRun {
   id: string;
   kind: string;
@@ -509,7 +534,7 @@ export interface ResearchRun {
   inputs: { symbols?: string[]; interval?: string; range?: string; [key: string]: unknown };
   dataset_hashes: string[];
   calculations: unknown[];
-  result: QuantResult | null;
+  result: QuantResult | CompanyReportRunResult | null;
   result_hash: string;
   report_markdown: string | null;
   created_at: string;

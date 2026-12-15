@@ -2310,6 +2310,33 @@ kbd {
   border-bottom: 1px solid var(--border);
 }
 
+.research-company-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #1a1410;
+  background: #100d08;
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  line-height: 1.5;
+}
+
+.research-report-markdown {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #080c10;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
 .research-dataset {
   display: grid;
   grid-template-columns: 60px 70px minmax(0, 1fr) 120px;

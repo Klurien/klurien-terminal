@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
-import type { ResearchRun, ResearchVerification } from "@/lib/types";
+import type {
+  CompanyReportRunResult,
+  QuantResult,
+  ResearchRun,
+  ResearchVerification,
+} from "@/lib/types";
 
 interface ResearchViewProps {
   symbol: string;
@@ -136,7 +141,14 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
     }
   };
 
-  const result = selected?.result ?? null;
+  const companyResult =
+    selected?.kind === "company_snapshot"
+      ? ((selected.result as CompanyReportRunResult | null) ?? null)
+      : null;
+  const result =
+    selected?.kind === "quant_analysis"
+      ? ((selected.result as QuantResult | null) ?? null)
+      : null;
 
   return (
     <section className="research-view" aria-label="Research reproducibility log">
@@ -343,9 +355,11 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       <b>{selected.model.name ?? "deterministic (no model)"}</b>
                     </div>
                     <div>
-                      <span>INTERVAL / RANGE</span>
+                      <span>{companyResult ? "PERIOD / LIMIT" : "INTERVAL / RANGE"}</span>
                       <b>
-                        {selected.inputs.interval} / {selected.inputs.range}
+                        {companyResult
+                          ? `${companyResult.period} / ${companyResult.limit}`
+                          : `${selected.inputs.interval} / ${selected.inputs.range}`}
                       </b>
                     </div>
                     <div>
@@ -368,6 +382,67 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       </div>
                     ))}
                   </div>
+
+                  {companyResult ? (
+                    <div className="research-company-report">
+                      <div className="research-facts">
+                        <div>
+                          <span>COMPARABILITY</span>
+                          <b>
+                            {companyResult.comparability.status
+                              .replaceAll("_", " ")
+                              .toUpperCase()}
+                          </b>
+                        </div>
+                        <div>
+                          <span>RATIO ENGINE</span>
+                          <b>
+                            {companyResult.ratio_engine?.version
+                              ? `v${companyResult.ratio_engine.version}`
+                              : "—"}
+                          </b>
+                        </div>
+                        <div>
+                          <span>MISSING VALUES</span>
+                          <b>
+                            {String(
+                              selected.assumptions.missing_values ?? "not_filled",
+                            ).replaceAll("_", " ")}
+                          </b>
+                        </div>
+                        <div>
+                          <span>ACCOUNTING</span>
+                          <b>{companyResult.comparability.accounting_standard ?? "—"}</b>
+                        </div>
+                      </div>
+                      {companyResult.comparability.warnings.length > 0 ||
+                      companyResult.warnings.length > 0 ? (
+                        <div className="research-company-warnings">
+                          {[...companyResult.comparability.warnings, ...companyResult.warnings].map(
+                            (warning) => (
+                              <span key={warning}>{warning}</span>
+                            ),
+                          )}
+                        </div>
+                      ) : null}
+                      <div className="research-datasets">
+                        <span className="provider-section-label">COMPANIES PINNED</span>
+                        {companyResult.companies.map((company) => (
+                          <div className="research-dataset" key={company.symbol}>
+                            <span>{company.symbol}</span>
+                            <span>{company.name ?? "—"}</span>
+                            <span>{company.latest_period ?? "no period"}</span>
+                            <span title={company.source.content_hash ?? undefined}>
+                              {(company.source.content_hash ?? "no hash").slice(0, 24)}…
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      {selected.report_markdown ? (
+                        <pre className="research-report-markdown">{selected.report_markdown}</pre>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {result ? (
                     <>
