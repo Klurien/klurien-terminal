@@ -149,6 +149,11 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
     selected?.kind === "quant_analysis"
       ? ((selected.result as QuantResult | null) ?? null)
       : null;
+  // Reports saved before comparability v2 do not carry these fields, but they
+  // are immutable and must remain readable.
+  const companyWarnings = companyResult
+    ? [...(companyResult.comparability.warnings ?? []), ...(companyResult.warnings ?? [])]
+    : [];
 
   return (
     <section className="research-view" aria-label="Research reproducibility log">
@@ -415,14 +420,11 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           <b>{companyResult.comparability.accounting_standard ?? "—"}</b>
                         </div>
                       </div>
-                      {companyResult.comparability.warnings.length > 0 ||
-                      companyResult.warnings.length > 0 ? (
+                      {companyWarnings.length > 0 ? (
                         <div className="research-company-warnings">
-                          {[...companyResult.comparability.warnings, ...companyResult.warnings].map(
-                            (warning) => (
-                              <span key={warning}>{warning}</span>
-                            ),
-                          )}
+                          {companyWarnings.map((warning) => (
+                            <span key={warning}>{warning}</span>
+                          ))}
                         </div>
                       ) : null}
                       <div className="research-datasets">
