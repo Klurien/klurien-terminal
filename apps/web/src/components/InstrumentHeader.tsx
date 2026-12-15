@@ -9,7 +9,12 @@ import {
   formatPrice,
   formatUtc,
 } from "@/lib/format";
-import type { BarsState, QuotesState } from "@/lib/hooks";
+import type {
+  BarsState,
+  QuotesState,
+  RealtimeStatus,
+  RealtimeTicker,
+} from "@/lib/hooks";
 import type { QuoteError } from "@/lib/types";
 
 interface InstrumentHeaderProps {
@@ -17,6 +22,8 @@ interface InstrumentHeaderProps {
   bars: BarsState;
   quotes: QuotesState;
   quoteError?: QuoteError;
+  realtime?: RealtimeTicker | null;
+  realtimeStatus?: RealtimeStatus;
   inWatchlist: boolean;
   watchLimitReached: boolean;
   onToggleWatch: () => void;
@@ -27,6 +34,8 @@ export default function InstrumentHeader({
   bars,
   quotes,
   quoteError,
+  realtime = null,
+  realtimeStatus = "idle",
   inWatchlist,
   watchLimitReached,
   onToggleWatch,
@@ -36,9 +45,27 @@ export default function InstrumentHeader({
   const instrument = meta?.instrument;
   const name = instrument?.name ?? symbol;
   const units = meta?.units ?? instrument?.units ?? "price";
-  const up = (quote?.data.change_pct ?? 0) >= 0;
-  const displayTime = quote?.data.market_time ?? quote?.meta.market_time ?? null;
-  const dateOnly = quote?.meta.market_time_precision === "date";
+  const realtimeCurrent = realtime !== null && realtimeStatus === "connected" ? realtime : null;
+  const previousClose = quote?.data.previous_close ?? null;
+  const price = realtimeCurrent?.price ?? quote?.data.price ?? null;
+  const change =
+    realtimeCurrent && previousClose != null
+      ? realtimeCurrent.price - previousClose
+      : (quote?.data.change ?? null);
+  const changePct =
+    realtimeCurrent && previousClose
+      ? (realtimeCurrent.price / previousClose - 1) * 100
+      : (quote?.data.change_pct ?? null);
+  const up = (changePct ?? 0) >= 0;
+  const displayTime = realtimeCurrent
+    ? new Date(realtimeCurrent.at).toISOString()
+    : (quote?.data.market_time ?? quote?.meta.market_time ?? null);
+  const dateOnly = realtimeCurrent ? false : quote?.meta.market_time_precision === "date";
+  const priceSource = realtimeCurrent
+    ? "BINANCE WS · REAL-TIME"
+    : meta
+      ? delayLabel(meta.delay)
+      : "NO SOURCE";
 
   return (
     <section className="instrument-header" aria-label="Active instrument">
@@ -75,20 +102,24 @@ export default function InstrumentHeader({
 
       <div className="instrument-quote">
         <div className="quote-topline">
-          <span className="quote-label">LAST {meta ? `· ${delayLabel(meta.delay)}` : ""}</span>
+          <span className="quote-label">LAST · {priceSource}</span>
           <span className="quote-time">
             {displayTime ? `${dateOnly ? "" : "AS OF "}${formatUtc(displayTime, !dateOnly)}` : "NO TIMESTAMP"}
           </span>
         </div>
         <div className="quote-figure-row">
-          <span className={`quote-figure ${up ? "value-up" : "value-down"}`}>
-            {quote ? formatPrice(quote.data.price, units) : "—"}
+          <span
+            className={`quote-figure ${up ? "value-up" : "value-down"} ${
+              realtimeCurrent ? "is-realtime" : ""
+            }`}
+          >
+            {price != null ? formatPrice(price, units) : "—"}
           </span>
           <span className={`quote-change ${up ? "value-up" : "value-down"}`}>
-            {quote ? (
+            {price != null ? (
               <>
-                <span>{quote.data.change != null ? `${quote.data.change > 0 ? "+" : ""}${formatPrice(quote.data.change, units)}` : "—"}</span>
-                <span className="quote-pct">{formatPct(quote.data.change_pct)}</span>
+                <span>{change != null ? `${change > 0 ? "+" : ""}${formatPrice(change, units)}` : "—"}</span>
+                <span className="quote-pct">{formatPct(changePct)}</span>
               </>
             ) : (
               <span className="quote-missing">

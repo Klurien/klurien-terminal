@@ -40,9 +40,13 @@ export function useQuotes(symbols: string[], refreshTick = 0): QuotesState {
     const currentSymbols = key.split(",").filter(Boolean);
     if (currentSymbols.length === 0) return;
     let active = true;
+    let inFlight = false;
     let controller = new AbortController();
 
     const load = async (initial: boolean) => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      controller = new AbortController();
       if (initial) {
         setState((prev) => ({ ...prev, loading: true, error: null }));
       }
@@ -63,24 +67,203 @@ export function useQuotes(symbols: string[], refreshTick = 0): QuotesState {
       } catch (error) {
         if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
         setState((prev) => ({ ...prev, loading: false, error: errorMessage(error) }));
+      } finally {
+        inFlight = false;
       }
     };
 
     void load(true);
     const interval = window.setInterval(() => {
-      controller.abort();
-      controller = new AbortController();
-      void load(false);
+      // Do not spend provider/API capacity on a hidden tab, and never overlap
+      // requests when a slow provider exceeds the poll cadence.
+      if (document.visibilityState === "visible") void load(false);
     }, 30_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load(false);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       active = false;
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
       controller.abort();
     };
   }, [key, refreshTick]);
 
   return state;
+}
+
+export interface RealtimeTicker {
+  symbol: string;
+  price: number;
+  at: number;
+}
+
+export type RealtimeStatus =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "unavailable";
+
+export interface RealtimeTickersState {
+  bySymbol: Record<string, RealtimeTicker>;
+  status: RealtimeStatus;
+  detail: string | null;
+}
+
+// Binance public WebSocket streams are free and require no key. They only
+// cover the crypto instruments the existing Binance provider supports; there
+// is no equivalent free real-time stream for the equity/FX/commodity sources.
+const BINANCE_STREAMS: Record<string, string> = {
+  "BTC-USD": "BTCUSDT",
+  "ETH-USD": "ETHUSDT",
+  "SOL-USD": "SOLUSDT",
+  "XRP-USD": "XRPUSDT",
+  "ADA-USD": "ADAUSDT",
+  "DOGE-USD": "DOGEUSDT",
+  "BNB-USD": "BNBUSDT",
+  "AVAX-USD": "AVAXUSDT",
+  "LINK-USD": "LINKUSDT",
+  "DOT-USD": "DOTUSDT",
+  "LTC-USD": "LTCUSDT",
+  "BCH-USD": "BCHUSDT",
+};
+const BINANCE_BY_STREAM: Record<string, string> = Object.fromEntries(
+  Object.entries(BINANCE_STREAMS).map(([symbol, stream]) => [stream, symbol]),
+);
+
+export function hasBinanceRealtime(symbol: string): boolean {
+  return Boolean(BINANCE_STREAMS[symbol.toUpperCase()]);
+}
+
+interface RealtimeTickersInternal extends RealtimeTickersState {
+  key: string;
+}
+
+export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
+  const key = Array.from(new Set(symbols.map((symbol) => symbol.toUpperCase())))
+    .sort()
+    .join(",");
+  const [state, setState] = useState<RealtimeTickersInternal>({
+    key: "",
+    bySymbol: {},
+    status: "idle",
+    detail: null,
+  });
+
+  useEffect(() => {
+    const requested = key.split(",").filter(Boolean);
+    const streams = requested
+      .map((symbol) => ({ symbol, stream: BINANCE_STREAMS[symbol] }))
+      .filter((item): item is { symbol: string; stream: string } => Boolean(item.stream));
+    if (streams.length === 0) return;
+
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let attempt = 0;
+    const pending: Record<string, RealtimeTicker> = {};
+    const latest: Record<string, RealtimeTicker> = {};
+
+    const flush = () => {
+      const entries = Object.entries(pending);
+      if (entries.length === 0) return;
+      for (const [symbol, ticker] of entries) {
+        latest[symbol] = ticker;
+        delete pending[symbol];
+      }
+      setState((previous) => ({
+        ...previous,
+        key,
+        bySymbol: { ...previous.bySymbol, ...latest },
+      }));
+    };
+    // Trade streams can emit many frames per second. Coalesce them into one
+    // render per second so the terminal stays responsive.
+    const flushTimer = window.setInterval(flush, 1_000);
+
+    const connect = () => {
+      if (disposed) return;
+      const url = `wss://stream.binance.com:9443/stream?streams=${streams
+        .map((item) => `${item.stream.toLowerCase()}@trade`)
+        .join("/")}`;
+      try {
+        socket = new WebSocket(url);
+      } catch {
+        setState((previous) => ({
+          ...previous,
+          key,
+          status: "unavailable",
+          detail: "The browser could not construct the Binance WebSocket.",
+        }));
+        return;
+      }
+      socket.onopen = () => {
+        attempt = 0;
+        setState((previous) => ({ ...previous, key, status: "connected", detail: null }));
+      };
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(String(event.data)) as {
+            data?: { s?: string; p?: string; T?: number };
+          };
+          const streamSymbol = payload.data?.s;
+          const symbol = streamSymbol ? BINANCE_BY_STREAM[streamSymbol] : undefined;
+          const price = Number(payload.data?.p);
+          if (!symbol || !Number.isFinite(price) || price <= 0) return;
+          pending[symbol] = {
+            symbol,
+            price,
+            at: Number(payload.data?.T) || Date.now(),
+          };
+        } catch {
+          // A malformed frame is ignored; the next valid trade replaces it.
+        }
+      };
+      socket.onerror = () => {
+        setState((previous) => ({
+          ...previous,
+          key,
+          detail: "Binance WebSocket could not connect from this network.",
+        }));
+      };
+      socket.onclose = () => {
+        if (disposed) return;
+        attempt += 1;
+        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+        setState((previous) => ({
+          ...previous,
+          key,
+          status: "reconnecting",
+          detail: previous.detail ?? "Binance WebSocket disconnected; retrying.",
+        }));
+        reconnectTimer = window.setTimeout(connect, delay);
+      };
+    };
+    connect();
+
+    return () => {
+      disposed = true;
+      window.clearInterval(flushTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [key]);
+
+  const requested = key.split(",").filter(Boolean);
+  const eligible = requested.some((symbol) => BINANCE_STREAMS[symbol]);
+  if (!eligible) return { bySymbol: {}, status: "idle", detail: null };
+  const bySymbol = Object.fromEntries(
+    Object.entries(state.bySymbol).filter(([symbol]) => requested.includes(symbol)),
+  );
+  const current = state.key === key;
+  return {
+    bySymbol,
+    status: current && state.status !== "idle" ? state.status : "connecting",
+    detail: current ? state.detail : null,
+  };
 }
 
 export interface BarsState {

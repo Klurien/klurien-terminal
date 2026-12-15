@@ -5365,3 +5365,92 @@ kbd {
     margin-left: 0;
   }
 }
+
+/* ------------------------------------------------------- price freshness */
+.chart-price-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #080c10;
+  font-family: var(--font-mono);
+  font-size: 7px;
+}
+
+.chart-price-caption {
+  color: var(--text-dim);
+  font-size: 6px;
+  letter-spacing: 0.14em;
+}
+
+.chart-price-figure {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.chart-price-figure.is-realtime {
+  color: var(--up);
+  text-shadow: 0 0 16px rgba(63, 191, 143, 0.28);
+}
+
+.chart-price-source {
+  padding: 1px 5px;
+  border: 1px solid var(--border-bright);
+  color: var(--text-soft);
+  letter-spacing: 0.06em;
+}
+
+.chart-price-source.is-realtime {
+  border-color: rgba(63, 191, 143, 0.55);
+  color: var(--up);
+}
+
+.chart-price-source.is-delayed {
+  border-color: rgba(215, 164, 90, 0.42);
+  color: var(--warn);
+}
+
+.chart-price-state,
+.chart-price-time {
+  color: var(--text-muted);
+}
+
+.chart-price-time {
+  color: var(--text-dim);
+}
+
+.chart-ws-status {
+  color: var(--info);
+  letter-spacing: 0.06em;
+}
+
+.chart-ws-status.is-reconnecting,
+.chart-ws-status.is-unavailable {
+  color: var(--warn);
+}
+
+.chart-price-note {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 6px;
+  letter-spacing: 0.08em;
+}
+
+.quote-figure.is-realtime {
+  text-shadow: 0 0 18px rgba(63, 191, 143, 0.25);
+}
+
+@media (max-width: 720px) {
+  .chart-price-note {
+    display: none;
+  }
+
+  .chart-price-strip {
+    gap: 5px;
+    padding: 4px 8px;
+  }
+}

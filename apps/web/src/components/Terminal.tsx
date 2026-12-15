@@ -22,7 +22,9 @@ import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import {
+  hasBinanceRealtime,
   useBars,
+  useBinanceTickers,
   useHealth,
   usePersistentState,
   useQuotes,
@@ -244,6 +246,7 @@ export default function Terminal() {
   }, [active, focusSymbol, secondary.enabled, secondary.symbol, watchlist]);
 
   const quotes = useQuotes(quoteSymbols, refreshTick);
+  const realtime = useBinanceTickers(quoteSymbols);
   const bars = useBars(active, interval, effectiveRange, refreshTick, live);
   const secondaryBars = useBars(
     secondary.enabled ? secondary.symbol : "",
@@ -256,6 +259,16 @@ export default function Terminal() {
   const health = useHealth(refreshTick);
 
   const activeQuote = quotes.bySymbol[focusSymbol.toUpperCase()];
+  const activeRealtime = realtime.bySymbol[focusSymbol.toUpperCase()] ?? null;
+  const secondaryQuote = secondary.enabled
+    ? (quotes.bySymbol[secondary.symbol.toUpperCase()] ?? null)
+    : null;
+  const secondaryRealtime = secondary.enabled
+    ? (realtime.bySymbol[secondary.symbol.toUpperCase()] ?? null)
+    : null;
+  const activeRealtimeStatus = hasBinanceRealtime(focusSymbol) ? realtime.status : "idle";
+  const secondaryRealtimeStatus =
+    secondary.enabled && hasBinanceRealtime(secondary.symbol) ? realtime.status : "idle";
   const activeQuoteError = quotes.errors.find(
     (error) => error.symbol.toUpperCase() === focusSymbol.toUpperCase(),
   );
@@ -614,6 +627,8 @@ export default function Terminal() {
             bars={focusBars}
             quotes={quotes}
             quoteError={activeQuoteError}
+            realtime={activeRealtime}
+            realtimeStatus={activeRealtimeStatus}
             inWatchlist={inWatchlist}
             watchLimitReached={watchLimitReached}
             onToggleWatch={toggleWatch}
@@ -752,6 +767,9 @@ export default function Terminal() {
               live={live}
               onToggleLive={() => setLive((value) => !value)}
               allowSubMinute={bars.envelope?.meta.provider === "binance"}
+              quote={activeQuote ?? null}
+              realtime={activeRealtime}
+              realtimeStatus={activeRealtimeStatus}
               panelLabel="PANEL A · PRIMARY"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
@@ -780,6 +798,9 @@ export default function Terminal() {
                   live={live}
                   onToggleLive={() => setLive((value) => !value)}
                   allowSubMinute={secondaryBars.envelope?.meta.provider === "binance"}
+                  quote={secondaryQuote}
+                  realtime={secondaryRealtime}
+                  realtimeStatus={secondaryRealtimeStatus}
                   panelLabel="PANEL B · COMPARISON"
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}

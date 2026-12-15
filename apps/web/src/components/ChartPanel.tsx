@@ -13,7 +13,13 @@ import {
   formatUtc,
   pricePrecision,
 } from "@/lib/format";
-import { barRefreshMs, type BarsState } from "@/lib/hooks";
+import {
+  barRefreshMs,
+  type BarsState,
+  type RealtimeStatus,
+  type RealtimeTicker,
+} from "@/lib/hooks";
+import type { QuoteEnvelope } from "@/lib/types";
 
 const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
   ssr: false,
@@ -61,6 +67,9 @@ interface ChartPanelProps {
   live: boolean;
   onToggleLive: () => void;
   allowSubMinute: boolean;
+  quote?: QuoteEnvelope | null;
+  realtime?: RealtimeTicker | null;
+  realtimeStatus?: RealtimeStatus;
   panelLabel?: string;
   focused?: boolean;
   onFocus?: () => void;
@@ -110,6 +119,9 @@ export default function ChartPanel({
   live,
   onToggleLive,
   allowSubMinute,
+  quote = null,
+  realtime = null,
+  realtimeStatus = "idle",
   panelLabel,
   focused = false,
   onFocus,
@@ -137,6 +149,25 @@ export default function ChartPanel({
   const refreshSeconds = Math.round(barRefreshMs(interval) / 1000);
   const qualityStatus = meta?.quality?.status ?? "unknown";
   const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
+  const realtimeIsCurrent = realtime !== null && realtimeStatus === "connected";
+  const lastPrice = realtimeIsCurrent ? realtime.price : (quote?.data.price ?? null);
+  const lastPriceAt = realtimeIsCurrent
+    ? new Date(realtime.at).toISOString()
+    : (quote?.meta.retrieved_at ?? null);
+  const lastPriceSource = realtimeIsCurrent
+    ? "BINANCE WS"
+    : quote
+      ? quote.meta.provider.toUpperCase()
+      : null;
+  const lastPriceState = realtimeIsCurrent
+    ? "REAL-TIME"
+    : quote
+      ? delayLabel(quote.meta.delay)
+      : "NO QUOTE";
+  const wsStatusLabel =
+    realtimeStatus !== "idle" && !realtimeIsCurrent
+      ? `WS ${realtimeStatus.toUpperCase()}`
+      : null;
 
   return (
     <section
@@ -207,12 +238,12 @@ export default function ChartPanel({
             aria-pressed={live}
             title={
               live
-                ? `Auto-refresh every ${refreshSeconds}s while this tab is visible`
+                ? `Auto-refresh every ${refreshSeconds}s while this tab is visible. Public equity sources are delayed; crypto can use the Binance WebSocket when available.`
                 : "Auto-refresh is paused; use refresh for a one-time update"
             }
           >
             <span className="live-dot" aria-hidden="true" />
-            {live ? "AUTO" : "PAUSED"}
+            {live ? `AUTO ${refreshSeconds}s` : "PAUSED"}
           </button>
           <button
             className={`refresh-button ${bars.loading || bars.refreshing ? "is-loading" : ""}`}
@@ -223,6 +254,28 @@ export default function ChartPanel({
             ↻ REFRESH
           </button>
         </div>
+      </div>
+
+      <div className="chart-price-strip" aria-label="Latest available price">
+        <span className="chart-price-caption">LAST</span>
+        <span className={`chart-price-figure ${realtimeIsCurrent ? "is-realtime" : ""}`}>
+          {lastPrice != null ? formatPrice(lastPrice, units) : "—"}
+        </span>
+        <span className={`chart-price-source ${realtimeIsCurrent ? "is-realtime" : "is-delayed"}`}>
+          {lastPriceSource ?? "NO SOURCE"}
+        </span>
+        <span className="chart-price-state">{lastPriceState}</span>
+        {lastPriceAt ? (
+          <span className="chart-price-time">AT {formatUtc(lastPriceAt)}</span>
+        ) : null}
+        {wsStatusLabel ? (
+          <span className={`chart-ws-status is-${realtimeStatus}`}>{wsStatusLabel}</span>
+        ) : null}
+        {!realtimeIsCurrent ? (
+          <span className="chart-price-note" title="The free public equity endpoints are delayed; a licensed feed is required for true real-time equity prices.">
+            NO FREE REAL-TIME EQUITY FEED
+          </span>
+        ) : null}
       </div>
 
       <div className="chart-stage">
@@ -275,6 +328,8 @@ export default function ChartPanel({
             symbol={envelope?.data.symbol ?? symbol}
             precision={precision}
             isIntraday={isIntraday}
+            lastPrice={lastPrice}
+            lastPriceIsRealtime={realtimeIsCurrent}
           />
         ) : null}
       </div>

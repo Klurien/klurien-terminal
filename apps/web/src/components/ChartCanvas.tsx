@@ -6,9 +6,12 @@ import {
   ColorType,
   CrosshairMode,
   HistogramSeries,
+  LineStyle,
   createChart,
   type CandlestickData,
   type HistogramData,
+  type IPriceLine,
+  type ISeriesApi,
   type MouseEventParams,
   type Time,
 } from "lightweight-charts";
@@ -21,6 +24,8 @@ interface ChartCanvasProps {
   symbol: string;
   precision: number;
   isIntraday: boolean;
+  lastPrice?: number | null;
+  lastPriceIsRealtime?: boolean;
 }
 
 function toTime(time: Bar["time"]): Time {
@@ -62,9 +67,25 @@ function labelFor(time: Time, intraday: boolean): string {
   return `${year}-${month}-${day}`;
 }
 
-export default function ChartCanvas({ bars, symbol, precision, isIntraday }: ChartCanvasProps) {
+export default function ChartCanvas({
+  bars,
+  symbol,
+  precision,
+  isIntraday,
+  lastPrice = null,
+  lastPriceIsRealtime = false,
+}: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const priceLineRef = useRef<IPriceLine | null>(null);
+  const lastPriceRef = useRef(lastPrice);
+  const lastPriceIsRealtimeRef = useRef(lastPriceIsRealtime);
   const [hovered, setHovered] = useState<Bar | null>(null);
+
+  useEffect(() => {
+    lastPriceRef.current = lastPrice;
+    lastPriceIsRealtimeRef.current = lastPriceIsRealtime;
+  }, [lastPrice, lastPriceIsRealtime]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -148,6 +169,17 @@ export default function ChartCanvas({ bars, symbol, precision, isIntraday }: Cha
     candleSeries.setData(candleData);
     volumeSeries.setData(volumeData);
     chart.timeScale().fitContent();
+    seriesRef.current = candleSeries;
+    if (lastPriceRef.current != null) {
+      priceLineRef.current = candleSeries.createPriceLine({
+        price: lastPriceRef.current,
+        color: lastPriceIsRealtimeRef.current ? "#3fbf8f" : "#72a7d8",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: lastPriceIsRealtimeRef.current ? "WS" : "QT",
+      });
+    }
 
     const handleCrosshairMove = (param: MouseEventParams<Time>) => {
       if (!param.time) {
@@ -176,9 +208,37 @@ export default function ChartCanvas({ bars, symbol, precision, isIntraday }: Cha
     return () => {
       chart.unsubscribeCrosshairMove(handleCrosshairMove);
       chart.remove();
+      seriesRef.current = null;
+      priceLineRef.current = null;
       setHovered(null);
     };
   }, [bars, isIntraday, precision, symbol]);
+
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const color = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
+    const title = lastPriceIsRealtime ? "WS" : "QT";
+    if (lastPrice == null) {
+      if (priceLineRef.current) {
+        series.removePriceLine(priceLineRef.current);
+        priceLineRef.current = null;
+      }
+      return;
+    }
+    if (priceLineRef.current) {
+      priceLineRef.current.applyOptions({ price: lastPrice, color, title });
+    } else {
+      priceLineRef.current = series.createPriceLine({
+        price: lastPrice,
+        color,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title,
+      });
+    }
+  }, [lastPrice, lastPriceIsRealtime]);
 
   const active = hovered ?? bars[bars.length - 1] ?? null;
 
