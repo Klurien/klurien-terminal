@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models import BarSet, ResearchRun, ResearchRunSource, User
 from app.providers.base import Bar, ProviderError
 from app.services.auth import api_error, validate_symbol
-from app.services.companies import CompanyService, comparison_status
+from app.services.companies import CompanyService, comparability_report
 from app.services.market import MarketService
 from app.services.provenance import bars_content_hash, iso_utc
 from app.services.quant import (
@@ -34,7 +34,7 @@ ALLOWED_INTERVALS = {"1d"}
 ALLOWED_RANGES = {"1mo", "3mo", "6mo", "1y"}
 
 COMPANY_ENGINE = "company-intelligence"
-COMPANY_ENGINE_VERSION = "1.0.0"
+COMPANY_ENGINE_VERSION = "1.1.0"
 MAX_COMPANY_SYMBOLS = 5
 
 
@@ -345,15 +345,20 @@ class ResearchService:
             payload = service.statements(cleaned[0], period=period, limit=limit)
             data = payload["data"]
             meta = payload["meta"]
+            latest_row = (data.get("table") or [{}])[0]
             latest = (data.get("periods") or [None])[0]
             companies = [
                 {
                     "symbol": cleaned[0],
                     "name": data.get("company"),
                     "cik": data.get("cik"),
+                    "fiscal_year_end": data.get("fiscal_year_end"),
                     "latest_period": latest,
+                    "latest_period_start": latest_row.get("period_start"),
+                    "latest_period_days": latest_row.get("period_days"),
                     "table": data.get("table"),
                     "metric_series": data.get("metrics"),
+                    "reporting_units": data.get("reporting_units") or ["USD"],
                     "ratio_engine": data.get("ratio_engine"),
                     "source": {
                         "provider": meta.get("provider"),
@@ -363,7 +368,7 @@ class ResearchService:
                     },
                 }
             ]
-            comparability = comparison_status([str(latest)] if latest else [])
+            comparability = comparability_report(companies, period)
             ratio_engine = data.get("ratio_engine") or {}
             warnings = list(meta.get("warnings") or [])
             sources.append(

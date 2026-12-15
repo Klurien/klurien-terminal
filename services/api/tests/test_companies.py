@@ -251,6 +251,16 @@ class DifferentFiscalYearFakeSec(MultiSymbolFakeSec):
         return shift_periods(payload, -90) if cik == MSFT_CIK else payload
 
 
+class FiscalYearEndFakeSec(MultiSymbolFakeSec):
+    """Same period end, different declared fiscal year end."""
+
+    def submissions(self, cik: str) -> dict:
+        payload = super().submissions(cik)
+        if cik == MSFT_CIK:
+            payload["fiscalYearEnd"] = "0630"
+        return payload
+
+
 @pytest.fixture(autouse=True)
 def clean_company_tables():
     with SessionLocal() as db:
@@ -503,6 +513,96 @@ def test_comparison_status_is_explicit_about_mismatched_periods() -> None:
     assert unknown["warning"]
 
 
+def test_normalize_statements_preserves_period_lengths_and_revisions() -> None:
+    normalized = normalize_statements(facts_payload(), period="annual")
+    revenue = normalized["metrics"]["revenue"]["rows"][0]
+    assert revenue["period_start"] == "2025-09-28"
+    assert revenue["period_days"] == 364
+    net_income = normalized["metrics"]["net_income"]["rows"][0]
+    assert net_income["revisions"] == 1
+    assert net_income["filings"] == 2
+    assert net_income["value"] == 210.0
+    assert normalized["reporting_units"] == ["USD"]
+    assert normalized["non_usd_units"] == []
+    assert any("latest filed value" in note for note in normalized["notes"])
+
+
+def test_normalize_statements_flags_non_usd_without_converting() -> None:
+    payload = deepcopy(facts_payload())
+    gaap = payload["facts"]["us-gaap"]
+    rows = gaap["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"].pop("USD")
+    gaap["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["EUR"] = rows
+
+    normalized = normalize_statements(payload, period="annual")
+    assert normalized["non_usd_units"] == ["EUR"]
+    assert "revenue" not in normalized["metrics"]
+    assert any("does not convert currencies" in note for note in normalized["notes"])
+    assert all(row["revenue"] is None for row in normalized["table"])
+
+
+def test_comparability_report_marks_calendar_currency_and_restatement_risks() -> None:
+    report = companies.comparability_report(
+        [
+            {
+                "symbol": "AAA",
+                "latest_period": "2026-09-26",
+                "fiscal_year_end": "0925",
+                "latest_period_days": 364,
+                "reporting_units": ["USD"],
+                "metric_series": {
+                    "net_income": {
+                        "rows": [
+                            {
+                                "period_end": "2026-09-26",
+                                "revisions": 1,
+                                "filed": "2026-12-01",
+                            }
+                        ]
+                    }
+                },
+            },
+            {
+                "symbol": "BBB",
+                "latest_period": "2026-06-30",
+                "fiscal_year_end": "0630",
+                "latest_period_days": 305,
+                "reporting_units": ["USD", "EUR"],
+                "metric_series": {
+                    "revenue": {
+                        "rows": [
+                            {
+                                "period_end": "2026-06-30",
+                                "revisions": 0,
+                                "filed": "2026-08-01",
+                            }
+                        ]
+                    }
+                },
+            },
+        ],
+        "annual",
+    )
+    assert report["status"] == "different_periods"
+    assert report["fiscal_year_end_status"] == "different"
+    assert report["period_length_status"] == "different"
+    assert report["currency"]["status"] == "non_usd_reported"
+    assert report["accounting_standard"] == "us-gaap"
+    assert report["restatement_policy"] == "latest_filed_value_used"
+    assert report["restatements"] == [
+        {
+            "symbol": "AAA",
+            "metric": "net_income",
+            "period_end": "2026-09-26",
+            "revisions": 1,
+            "latest_filed": "2026-12-01",
+        }
+    ]
+    assert any("Fiscal year ends differ" in warning for warning in report["warnings"])
+    assert any("Reporting-period lengths differ" in warning for warning in report["warnings"])
+    assert any("does not convert currencies" in warning for warning in report["warnings"])
+    assert any("changed value between filings" in warning for warning in report["warnings"])
+
+
 def test_compare_two_companies(client, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(companies, "sec", MultiSymbolFakeSec())
     response = client.get("/api/v1/companies/compare?symbols=AAPL,MSFT&limit=3")
@@ -511,9 +611,19 @@ def test_compare_two_companies(client, monkeypatch: pytest.MonkeyPatch) -> None:
     data = body["data"]
     assert [item["symbol"] for item in data["companies"]] == ["AAPL", "MSFT"]
     assert data["errors"] == []
-    assert data["comparability"]["status"] == "same_period"
+    comparability = data["comparability"]
+    assert comparability["status"] == "same_period"
+    assert comparability["period_basis"] == "annual"
+    assert comparability["period_length_status"] == "same_within_10_days"
+    assert comparability["currency"]["status"] == "usd"
+    assert any(
+        entry["symbol"] == "AAPL" and entry["metric"] == "net_income"
+        for entry in comparability["restatements"]
+    )
     for item in data["companies"]:
         assert item["latest_period"] == "2026-09-26"
+        assert item["latest_period_days"] == 364
+        assert item["reporting_units"] == ["USD"]
         assert item["metrics"]["revenue"] == 1000.0
         assert item["ratios"]["gross_margin"]["value"] == pytest.approx(0.45)
         assert item["ratios"]["gross_margin"]["inputs"][0]["concept"] == "GrossProfit"
@@ -523,8 +633,14 @@ def test_compare_two_companies(client, monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["meta"]["is_live"] is False
     assert any("Coverage" in warning for warning in body["meta"]["warnings"])
 
+    quarterly = client.get("/api/v1/companies/compare?symbols=AAPL,MSFT&period=quarterly")
+    assert quarterly.status_code == 200, quarterly.text
+    quarterly_compare = quarterly.json()["data"]["comparability"]
+    assert quarterly_compare["period_basis"] == "quarterly"
+    assert any("Q4" in warning for warning in quarterly_compare["warnings"])
 
-def test_compare_flags_different_fiscal_year_ends(client, monkeypatch: pytest.MonkeyPatch) -> None:
+
+def test_compare_flags_different_period_ends(client, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(companies, "sec", DifferentFiscalYearFakeSec())
     response = client.get("/api/v1/companies/compare?symbols=AAPL,MSFT")
     assert response.status_code == 200, response.text
@@ -532,6 +648,18 @@ def test_compare_flags_different_fiscal_year_ends(client, monkeypatch: pytest.Mo
     assert body["data"]["comparability"]["status"] == "different_periods"
     assert body["data"]["comparability"]["span_days"] == 90
     assert any("different period ends" in warning for warning in body["meta"]["warnings"])
+
+
+def test_compare_flags_mismatched_fiscal_calendars(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(companies, "sec", FiscalYearEndFakeSec())
+    response = client.get("/api/v1/companies/compare?symbols=AAPL,MSFT")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    comparability = body["data"]["comparability"]
+    assert comparability["status"] == "same_period"
+    assert comparability["fiscal_year_end_status"] == "different"
+    assert comparability["fiscal_year_ends"] == {"AAPL": "0925", "MSFT": "0630"}
+    assert any("Fiscal year ends differ" in warning for warning in body["meta"]["warnings"])
 
 
 def test_compare_is_partial_when_one_symbol_fails(client, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -556,6 +684,41 @@ def test_compare_requires_two_to_five_unique_symbols(
     assert response.json()["error"]["code"] == "invalid_comparison"
 
 
+def test_screener_is_limited_to_the_stored_universe(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(companies, "sec", MultiSymbolFakeSec())
+    assert client.get("/api/v1/companies/AAPL/statements").status_code == 200
+    assert client.get("/api/v1/companies/MSFT/statements").status_code == 200
+
+    response = client.get("/api/v1/companies/screener")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    universe = body["data"]["universe"]
+    assert universe["company_count"] == 2
+    assert universe["last_ingestion_at"]
+    assert "Not SEC-wide" in universe["coverage_statement"]
+    assert body["data"]["matched"] == 2
+    assert body["data"]["returned"] == 2
+    assert any("Not SEC-wide" in warning for warning in body["meta"]["warnings"])
+    for row in body["data"]["rows"]:
+        assert row["source"]["content_hash"].startswith("sha256:")
+        assert row["source"]["provider"] == "sec_edgar"
+        assert row["latest_period"] == "2026-09-26"
+        assert row["ratios"]["net_margin"]["status"] == "ok"
+        assert isinstance(row["missing"], list)
+
+    profitable = client.get("/api/v1/companies/screener?min_net_margin=0.2")
+    assert profitable.json()["data"]["matched"] == 2
+    leveraged = client.get("/api/v1/companies/screener?max_liabilities_to_equity=0.5")
+    assert leveraged.json()["data"]["matched"] == 0
+    assert leveraged.json()["data"]["excluded"]["outside_filters"] == 2
+
+    missing = client.get("/api/v1/companies/screener?min_revenue_growth=99")
+    assert missing.json()["data"]["matched"] == 0
+
+    invalid = client.get("/api/v1/companies/screener?sort=moon")
+    assert invalid.status_code == 422
+
+
 def test_company_research_report_is_immutable_and_owner_scoped(
     client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -571,12 +734,13 @@ def test_company_research_report_is_immutable_and_owner_scoped(
     run = body["data"]["run"]
     assert run["kind"] == "company_snapshot"
     assert run["engine"] == "company-intelligence"
-    assert run["engine_version"] == "1.0.0"
+    assert run["engine_version"] == "1.1.0"
     assert run["result_hash"].startswith("sha256:")
     assert len(run["sources"]) == 2
     assert {source["source_type"] for source in run["sources"]} == {"company.xbrl_snapshot"}
     assert all(source["bar_set_id"] is None for source in run["sources"])
     assert run["result"]["comparability"]["status"] == "same_period"
+    assert run["result"]["comparability"]["restatement_policy"] == "latest_filed_value_used"
     assert run["assumptions"]["missing_values"] == "not_filled"
     assert body["meta"]["snapshot_pinned"] is False
     assert body["meta"]["reproducible"] is True

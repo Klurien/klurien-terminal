@@ -62,7 +62,9 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - Research document library with full-text search and citations.
 - [x] Company comparison across 2-5 SEC filers with period-mismatch warnings.
 - [x] Historical company trends and immutable, exportable company reports.
-- Transparent financial modelling and an honestly scoped screener.
+- [x] Comparability checks for fiscal calendars, period lengths, currency, taxonomy and restatements.
+- [x] Honest screener over the stored SEC universe with explicit coverage limits.
+- Transparent financial modelling and bulk SEC coverage expansion.
 
 ## M4 — Quantitative intelligence
 

@@ -344,9 +344,13 @@ export interface CompanyComparisonRecord {
   symbol: string;
   name: string;
   cik: string;
+  fiscal_year_end: string | null;
   latest_period: string | null;
+  latest_period_start: string | null;
+  latest_period_days: number | null;
   periods: Array<string | null>;
   metrics: Record<string, number | null>;
+  reporting_units: string[];
   ratios: Record<string, CompanyRatioCell>;
   source: {
     provider: string | null;
@@ -372,7 +376,65 @@ export interface CompanyCompareEnvelope {
       span_days: number | null;
       latest_period: string | null;
       warning: string | null;
+      period_basis: "annual" | "quarterly";
+      fiscal_year_ends: Record<string, string>;
+      fiscal_year_end_status: "same" | "different" | "unknown";
+      period_lengths_days: Record<string, number>;
+      period_length_status: "same_within_10_days" | "different" | "unknown";
+      currency: {
+        display: string;
+        reported_units: Record<string, string[]>;
+        status: string;
+      };
+      accounting_standard: string;
+      accounting_standard_note: string;
+      restatements: Array<{
+        symbol: string;
+        metric: string;
+        period_end: string;
+        revisions: number;
+        latest_filed: string | null;
+      }>;
+      restatement_policy: string;
+      warnings: string[];
     };
+  };
+  meta: ProvenanceMeta;
+}
+
+export interface CompanyScreenerRow {
+  symbol: string;
+  name: string;
+  cik: string;
+  latest_period: string | null;
+  metrics: Record<string, number | null>;
+  ratios: Record<string, { value: number | null; status: string }>;
+  missing: Array<{ field: string; reason: string }>;
+  source: {
+    provider: string;
+    snapshot_id: number;
+    content_hash: string;
+    retrieved_at: string;
+    source_url: string;
+  };
+}
+
+export interface CompanyScreenerEnvelope {
+  data: {
+    universe: {
+      company_count: number;
+      last_ingestion_at: string | null;
+      source: string;
+      coverage_statement: string;
+      supported_metrics: string[];
+      supported_ratios: string[];
+    };
+    filters: Record<string, string | number | null>;
+    matched: number;
+    returned: number;
+    excluded: { no_statements: number; missing_inputs: number; outside_filters: number };
+    rows: CompanyScreenerRow[];
+    errors: Array<{ symbol: string; code: string; message: string }>;
   };
   meta: ProvenanceMeta;
 }

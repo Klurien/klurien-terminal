@@ -13,6 +13,7 @@ from app.schemas import (
     CompanyEnvelope,
     CompanyFilingsEnvelope,
     CompanyResearchRequest,
+    CompanyScreenerEnvelope,
     CompanyStatementsEnvelope,
     ResearchEnvelope,
 )
@@ -42,6 +43,40 @@ def compare(
 ) -> dict:
     parsed = [part.strip() for part in symbols.split(",") if part.strip()]
     return CompanyService(db).compare(parsed, period=period, limit=limit)
+
+
+@router.get(
+    "/screener",
+    response_model=CompanyScreenerEnvelope,
+    summary="Screen the stored SEC company universe (explicitly not SEC-wide)",
+)
+def screener(
+    min_revenue: float | None = Query(default=None),
+    min_net_margin: float | None = Query(default=None),
+    max_liabilities_to_equity: float | None = Query(default=None, ge=0),
+    min_current_ratio: float | None = Query(default=None),
+    min_revenue_growth: float | None = Query(default=None),
+    sort: Literal[
+        "revenue",
+        "net_margin",
+        "liabilities_to_equity",
+        "current_ratio",
+        "revenue_growth",
+    ] = Query(default="revenue"),
+    order: Literal["asc", "desc"] = Query(default="desc"),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> dict:
+    return CompanyService(db).screener(
+        min_revenue=min_revenue,
+        min_net_margin=min_net_margin,
+        max_liabilities_to_equity=max_liabilities_to_equity,
+        min_current_ratio=min_current_ratio,
+        min_revenue_growth=min_revenue_growth,
+        sort=sort,
+        order=order,
+        limit=limit,
+    )
 
 
 @router.post(

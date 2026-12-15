@@ -14,6 +14,7 @@ import type {
   AuthEnvelope,
   CompanyCompareEnvelope,
   CompanyEnvelope,
+  CompanyScreenerEnvelope,
   CompanyFilingsEnvelope,
   CompanyStatementsEnvelope,
   HealthEnvelope,
@@ -200,6 +201,25 @@ export const api = {
   ): Promise<ResearchEnvelope> {
     return request<ResearchEnvelope>("POST", "/api/v1/companies/research", {
       body: { symbols, period, limit },
+      signal,
+    });
+  },
+
+  companyScreener(
+    params: {
+      min_revenue?: number;
+      min_net_margin?: number;
+      max_liabilities_to_equity?: number;
+      min_current_ratio?: number;
+      min_revenue_growth?: number;
+      sort?: string;
+      order?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<CompanyScreenerEnvelope> {
+    return request<CompanyScreenerEnvelope>("GET", "/api/v1/companies/screener", {
+      params,
       signal,
     });
   },

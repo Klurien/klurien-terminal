@@ -31,7 +31,7 @@ verified status.
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 120 backend tests (parsers, provenance, market service, resilience, retention, identity, data foundation, alerts, research, company ratios/comparison/reports, API smoke) |
+| Tests | Working | 125 backend tests (parsers, provenance, market service, resilience, retention, identity, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, API smoke) |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.

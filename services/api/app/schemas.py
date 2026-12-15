@@ -270,6 +270,11 @@ class CompanyCompareEnvelope(BaseModel):
     meta: ProvenanceMeta
 
 
+class CompanyScreenerEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: ProvenanceMeta
+
+
 class CompanyResearchRequest(BaseModel):
     symbols: list[str] = Field(min_length=1, max_length=5)
     period: Literal["annual", "quarterly"] = "annual"

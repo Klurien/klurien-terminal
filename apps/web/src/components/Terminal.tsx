@@ -14,6 +14,7 @@ import InstrumentHeader from "./InstrumentHeader";
 import MarketTape from "./MarketTape";
 import ProvenancePanel from "./ProvenancePanel";
 import ResearchView from "./ResearchView";
+import ScreenerView from "./ScreenerView";
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
 import Watchlist from "./Watchlist";
@@ -110,8 +111,14 @@ export default function Terminal() {
     "klurien.workspaceView.v1",
     "market",
   );
-  const workspaceView: "market" | "company" | "research" =
-    storedView === "company" ? "company" : storedView === "research" ? "research" : "market";
+  const workspaceView: "market" | "company" | "screener" | "research" =
+    storedView === "company"
+      ? "company"
+      : storedView === "screener"
+        ? "screener"
+        : storedView === "research"
+          ? "research"
+          : "market";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -466,6 +473,7 @@ export default function Terminal() {
       }
       if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
       if (layout.workspaceView === "company") setStoredView("company");
+      if (layout.workspaceView === "screener") setStoredView("screener");
       if (layout.workspaceView === "research") setStoredView("research");
       if (layout.workspaceView === "market") setStoredView("market");
       if (layout.focusedPanel === "secondary") setFocusedPanel("secondary");
@@ -623,6 +631,14 @@ export default function Terminal() {
             </button>
             <button
               role="tab"
+              aria-selected={workspaceView === "screener"}
+              className={`workspace-tab ${workspaceView === "screener" ? "is-active" : ""}`}
+              onClick={() => setStoredView("screener")}
+            >
+              SCREENER
+            </button>
+            <button
+              role="tab"
               aria-selected={workspaceView === "research"}
               className={`workspace-tab ${workspaceView === "research" ? "is-active" : ""}`}
               onClick={() => setStoredView("research")}
@@ -632,9 +648,11 @@ export default function Terminal() {
             <span className="workspace-tabs-note">
               {workspaceView === "company"
                 ? "SEC EDGAR · AS-REPORTED XBRL"
-                : workspaceView === "research"
-                  ? "REPRODUCIBLE RUNS · HASHES"
-                  : "DELAYED PUBLIC MARKET DATA"}
+                : workspaceView === "screener"
+                  ? "STORED SEC UNIVERSE · NOT SEC-WIDE"
+                  : workspaceView === "research"
+                    ? "REPRODUCIBLE RUNS · HASHES"
+                    : "DELAYED PUBLIC MARKET DATA"}
             </span>
           </div>
 
@@ -643,6 +661,13 @@ export default function Terminal() {
               symbol={focusSymbol}
               signedIn={Boolean(session.user)}
               onRequestSignIn={() => setAuthOpen(true)}
+            />
+          ) : workspaceView === "screener" ? (
+            <ScreenerView
+              onOpenCompany={(next) => {
+                setStoredActive(next);
+                setStoredView("company");
+              }}
             />
           ) : workspaceView === "research" ? (
             <ResearchView

@@ -341,6 +341,7 @@ export default function CompanyView({ symbol, signedIn, onRequestSignIn }: Compa
     trendIsRatio
       ? formatRatio(trendDefinition?.unit ?? "ratio", value)
       : formatMetric(trendMetric, value);
+  const compareChecks = comparison?.data.comparability ?? null;
 
   const saveReport = () => {
     if (!signedIn) {
@@ -665,6 +666,67 @@ export default function CompanyView({ symbol, signedIn, onRequestSignIn }: Compa
                   {comparison.data.comparability.warning}
                 </p>
               ) : null}
+              {compareChecks ? (
+                <div className="company-compare-checks">
+                  <span
+                    className={`company-compare-check ${
+                      compareChecks.fiscal_year_end_status === "different" ? "is-warn" : ""
+                    }`}
+                  >
+                    FISCAL YEAR END
+                    <b>
+                      {Object.entries(compareChecks.fiscal_year_ends)
+                        .map(([item, value]) => `${item} ${value}`)
+                        .join(" · ") || "—"}
+                    </b>
+                  </span>
+                  <span
+                    className={`company-compare-check ${
+                      compareChecks.period_length_status === "different" ? "is-warn" : ""
+                    }`}
+                  >
+                    REPORTING PERIOD
+                    <b>
+                      {Object.entries(compareChecks.period_lengths_days)
+                        .map(([item, days]) => `${item} ${days}d`)
+                        .join(" · ") || "—"}
+                    </b>
+                  </span>
+                  <span
+                    className={`company-compare-check ${
+                      compareChecks.currency.status !== "usd" ? "is-warn" : ""
+                    }`}
+                  >
+                    CURRENCY
+                    <b>
+                      {compareChecks.currency.display} ·{" "}
+                      {compareChecks.currency.status === "usd" ? "ALL USD" : "NON-USD REPORTED"}
+                    </b>
+                  </span>
+                  <span className="company-compare-check">
+                    BASIS
+                    <b>{compareChecks.period_basis.toUpperCase()} · NOT CALENDAR PERIODS</b>
+                  </span>
+                  <span
+                    className={`company-compare-check ${
+                      compareChecks.restatements.length > 0 ? "is-warn" : ""
+                    }`}
+                  >
+                    RESTATEMENTS
+                    <b>
+                      {compareChecks.restatements.length > 0
+                        ? `${compareChecks.restatements.length} LATEST-FILED VALUE${
+                            compareChecks.restatements.length === 1 ? "" : "S"
+                          } USED`
+                        : "NONE DETECTED"}
+                    </b>
+                  </span>
+                  <span className="company-compare-check">
+                    TAXONOMY
+                    <b>{compareChecks.accounting_standard.toUpperCase()} · SEC FILERS ONLY</b>
+                  </span>
+                </div>
+              ) : null}
               {comparison.data.errors.length > 0 ? (
                 <p className="company-compare-warning" role="alert">
                   FAILED:{" "}
@@ -686,7 +748,10 @@ export default function CompanyView({ symbol, signedIn, onRequestSignIn }: Compa
                       {comparison.data.companies.map((company) => (
                         <th scope="col" key={company.symbol}>
                           <span>{company.symbol}</span>
-                          <small>{company.latest_period ?? "NO PERIOD"}</small>
+                          <small>
+                            {company.latest_period ?? "NO PERIOD"}
+                            {company.latest_period_days ? ` · ${company.latest_period_days}D` : ""}
+                          </small>
                         </th>
                       ))}
                     </tr>

@@ -16,7 +16,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -67,6 +67,33 @@ METRICS: dict[str, tuple[tuple[str, ...], str]] = {
 }
 
 PERIOD_FORMS = {"annual": {"10-K"}, "quarterly": {"10-Q"}}
+
+# ISO currency codes that can appear as XBRL unit keys. Klurien only reads
+# monetary facts in USD; any other reported currency is surfaced rather than
+# converted, because converting would invent a value the filer never reported.
+CURRENCY_UNITS = {
+    "USD",
+    "EUR",
+    "GBP",
+    "JPY",
+    "CNY",
+    "CAD",
+    "AUD",
+    "CHF",
+    "INR",
+    "BRL",
+    "ZAR",
+    "NGN",
+    "KES",
+    "MXN",
+    "SGD",
+    "HKD",
+    "KRW",
+    "SEK",
+    "NOK",
+    "DKK",
+}
+
 
 # Balance-sheet facts are instant values at period_end and have no start date.
 # Every other metric is a duration fact and must match the requested horizon:
@@ -552,6 +579,7 @@ class CompanyService:
             "data": {
                 "cik": profile.cik,
                 "company": profile.name,
+                "fiscal_year_end": profile.fiscal_year_end,
                 **normalized,
                 "ratio_engine": ratios,
             },
@@ -632,13 +660,17 @@ class CompanyService:
                     "symbol": symbol,
                     "name": data.get("company"),
                     "cik": data.get("cik"),
+                    "fiscal_year_end": data.get("fiscal_year_end"),
                     "latest_period": latest.get("period_end"),
+                    "latest_period_start": latest.get("period_start"),
+                    "latest_period_days": latest.get("period_days"),
                     "periods": [row.get("period_end") for row in table],
                     "metrics": {name: latest.get(name) for name in METRICS}
                     if latest
                     else {name: None for name in METRICS},
                     "table": table,
                     "metric_series": data.get("metrics") or {},
+                    "reporting_units": data.get("reporting_units") or ["USD"],
                     "ratios": ratios,
                     "ratio_periods": ratio_period,
                     "source": {
@@ -668,11 +700,10 @@ class CompanyService:
             )
         if len(companies) < 2:
             warnings.append("Only one company loaded. This is not a valid multi-company comparison.")
-        comparability = comparison_status(
-            [str(item["latest_period"]) for item in companies if item.get("latest_period")]
-        )
-        if comparability["status"] != "same_period":
-            warnings.append(str(comparability["warning"]))
+        comparability = comparability_report(companies, period)
+        for warning in comparability["warnings"]:
+            if warning not in warnings:
+                warnings.append(str(warning))
         warnings.append(
             "Coverage: only symbols with an SEC filer record and reported XBRL facts are included."
         )
@@ -723,6 +754,244 @@ class CompanyService:
             },
         }
 
+    def screener(
+        self,
+        *,
+        min_revenue: float | None = None,
+        min_net_margin: float | None = None,
+        max_liabilities_to_equity: float | None = None,
+        min_current_ratio: float | None = None,
+        min_revenue_growth: float | None = None,
+        sort: str = "revenue",
+        order: str = "desc",
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        """Screen the companies whose SEC facts are already stored.
+
+        This is deliberately not an SEC-wide screener. The universe is the set
+        of companies with a stored XBRL fact snapshot in this database, and
+        the response says so.
+        """
+        sort_fields = {
+            "revenue",
+            "net_margin",
+            "liabilities_to_equity",
+            "current_ratio",
+            "revenue_growth",
+        }
+        if sort not in sort_fields:
+            raise ProviderError(
+                "invalid_sort",
+                f"sort must be one of {sorted(sort_fields)}.",
+                provider=sec.meta.id,
+                status_code=422,
+            )
+        if order not in {"asc", "desc"}:
+            raise ProviderError(
+                "invalid_order",
+                "order must be 'asc' or 'desc'.",
+                provider=sec.meta.id,
+                status_code=422,
+            )
+
+        latest_ids = select(func.max(CompanyFactSnapshot.id)).group_by(CompanyFactSnapshot.cik)
+        snapshots = list(
+            self.db.execute(
+                select(CompanyFactSnapshot)
+                .where(CompanyFactSnapshot.id.in_(latest_ids))
+                .order_by(CompanyFactSnapshot.retrieved_at.desc())
+                .limit(200)
+            ).scalars()
+        )
+        rows: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+        excluded = {"no_statements": 0, "missing_inputs": 0, "outside_filters": 0}
+        for snapshot in snapshots:
+            try:
+                normalized = normalize_statements(snapshot.payload, period="annual", limit=2)
+            except Exception as exc:  # noqa: BLE001 - one company must not break the screen
+                errors.append({"symbol": snapshot.symbol, "code": "normalize_failed", "message": str(exc)})
+                continue
+            table = normalized["table"]
+            if not table:
+                excluded["no_statements"] += 1
+                continue
+            latest = table[0]
+            ratios = normalize_ratios(normalized)
+            ratio_periods = ratios["periods"]
+            cells = ratio_periods[0]["ratios"] if ratio_periods else {}
+
+            checks = [
+                ("revenue", latest.get("revenue"), min_revenue, "min"),
+                ("net_margin", _ok_ratio(cells, "net_margin"), min_net_margin, "min"),
+                (
+                    "liabilities_to_equity",
+                    _ok_ratio(cells, "liabilities_to_equity"),
+                    max_liabilities_to_equity,
+                    "max",
+                ),
+                ("current_ratio", _ok_ratio(cells, "current_ratio"), min_current_ratio, "min"),
+                ("revenue_growth", _ok_ratio(cells, "revenue_growth"), min_revenue_growth, "min"),
+            ]
+            missing = [
+                name for name, value, threshold, _ in checks if threshold is not None and value is None
+            ]
+            if missing:
+                excluded["missing_inputs"] += 1
+                continue
+            failed = [
+                name
+                for name, value, threshold, direction in checks
+                if threshold is not None
+                and value is not None
+                and ((direction == "min" and value < threshold) or (direction == "max" and value > threshold))
+            ]
+            if failed:
+                excluded["outside_filters"] += 1
+                continue
+
+            profile = self.db.get(CompanyProfile, snapshot.symbol)
+            missing_evidence: list[dict[str, str]] = []
+            for name in METRICS:
+                if latest.get(name) is None:
+                    missing_evidence.append({"field": name, "reason": "not_reported_for_period"})
+            for name, cell in cells.items():
+                if cell["status"] != "ok":
+                    missing_evidence.append(
+                        {
+                            "field": name,
+                            "reason": cell["status"]
+                            + (f": {', '.join(cell['missing'])}" if cell["missing"] else ""),
+                        }
+                    )
+            sort_values = {
+                "revenue": latest.get("revenue"),
+                "net_margin": _ok_ratio(cells, "net_margin"),
+                "liabilities_to_equity": _ok_ratio(cells, "liabilities_to_equity"),
+                "current_ratio": _ok_ratio(cells, "current_ratio"),
+                "revenue_growth": _ok_ratio(cells, "revenue_growth"),
+            }
+            rows.append(
+                {
+                    "symbol": snapshot.symbol,
+                    "name": profile.name if profile else snapshot.symbol,
+                    "cik": snapshot.cik,
+                    "latest_period": latest.get("period_end"),
+                    "metrics": {
+                        name: latest.get(name)
+                        for name in (
+                            "revenue",
+                            "gross_profit",
+                            "operating_income",
+                            "net_income",
+                            "eps_diluted",
+                            "assets",
+                            "liabilities",
+                            "equity",
+                            "operating_cash_flow",
+                            "capex",
+                        )
+                    },
+                    "ratios": {
+                        name: {"value": cell["value"], "status": cell["status"]}
+                        for name, cell in cells.items()
+                        if name
+                        in {
+                            "gross_margin",
+                            "net_margin",
+                            "return_on_equity",
+                            "liabilities_to_equity",
+                            "current_ratio",
+                            "revenue_growth",
+                        }
+                    },
+                    "missing": missing_evidence,
+                    "source": {
+                        "provider": sec.meta.id,
+                        "snapshot_id": snapshot.id,
+                        "content_hash": snapshot.content_hash,
+                        "retrieved_at": iso_utc(snapshot.retrieved_at),
+                        "source_url": snapshot.source_url,
+                    },
+                    "_sort_value": sort_values.get(sort),
+                }
+            )
+
+        with_values = [row for row in rows if row["_sort_value"] is not None]
+        without_values = [row for row in rows if row["_sort_value"] is None]
+        with_values.sort(key=lambda row: row["_sort_value"], reverse=order == "desc")
+        selected = (with_values + without_values)[:limit]
+        for row in selected:
+            row.pop("_sort_value", None)
+
+        last_ingestion = max((snapshot.retrieved_at for snapshot in snapshots), default=None)
+        now = datetime.now(UTC)
+        warnings = [
+            "Not SEC-wide: coverage is limited to companies whose SEC XBRL facts are already "
+            f"stored in this database ({len(snapshots)} company snapshot(s)).",
+            "Missing values are excluded from a filter, never treated as zero.",
+        ]
+        if errors:
+            warnings.append("Some companies could not be normalized and are listed in errors.")
+        return {
+            "data": {
+                "universe": {
+                    "company_count": len(snapshots),
+                    "last_ingestion_at": iso_utc(last_ingestion),
+                    "source": "Stored SEC EDGAR XBRL company-facts snapshots",
+                    "coverage_statement": (
+                        "Not SEC-wide. Only companies fetched and stored by this deployment are "
+                        "screenable; absence from the result does not mean a company does not exist."
+                    ),
+                    "supported_metrics": sorted(METRICS),
+                    "supported_ratios": [
+                        "gross_margin",
+                        "net_margin",
+                        "return_on_equity",
+                        "liabilities_to_equity",
+                        "current_ratio",
+                        "revenue_growth",
+                    ],
+                },
+                "filters": {
+                    "min_revenue": min_revenue,
+                    "min_net_margin": min_net_margin,
+                    "max_liabilities_to_equity": max_liabilities_to_equity,
+                    "min_current_ratio": min_current_ratio,
+                    "min_revenue_growth": min_revenue_growth,
+                    "sort": sort,
+                    "order": order,
+                    "limit": limit,
+                },
+                "matched": len(rows),
+                "returned": len(selected),
+                "excluded": excluded,
+                "rows": selected,
+                "errors": errors,
+            },
+            "meta": {
+                "provider": sec.meta.id,
+                "provider_name": sec.meta.name,
+                "dataset": "company.screener",
+                "instrument": None,
+                "retrieved_at": iso_utc(last_ingestion or now),
+                "served_at": iso_utc(now),
+                "observation_start": None,
+                "observation_end": iso_utc(last_ingestion) if last_ingestion else None,
+                "currency": "USD",
+                "units": "mixed",
+                "frequency": "annual",
+                "update_frequency": "when filed with the SEC",
+                "delay": "public_record",
+                "is_live": False,
+                "cache": "db_snapshot",
+                "quality": {"status": "ok" if not errors else "partial"},
+                "warnings": warnings,
+                "license": _license(),
+                "provider_homepage": sec.meta.homepage,
+            },
+        }
+
 
 # ------------------------------------------------------------------ normalise
 def _series(
@@ -735,6 +1004,8 @@ def _series(
     node = gaap.get(concept) or {}
     rows = ((node.get("units") or {}).get(unit)) or []
     by_end: dict[str, dict[str, Any]] = {}
+    values_seen: dict[str, set[float]] = {}
+    filings_seen: dict[str, set[str]] = {}
     for row in rows:
         if row.get("form") not in forms:
             continue
@@ -758,10 +1029,31 @@ def _series(
             days = (end_date - start_date).days + 1
             if not (duration_days[0] <= days <= duration_days[1]):
                 continue
+        values_seen.setdefault(end, set()).add(float(value))
+        filings_seen.setdefault(end, set()).add(str(row.get("filed") or ""))
         previous = by_end.get(end)
         if previous is None or str(row.get("filed") or "") > str(previous.get("filed") or ""):
             by_end[end] = row
-    return [by_end[key] for key in sorted(by_end, reverse=True)]
+    series: list[dict[str, Any]] = []
+    for key in sorted(by_end, reverse=True):
+        chosen = dict(by_end[key])
+        # A fact repeated identically in later comparative filings is not a
+        # revision. Count only filings that reported a different value, so a
+        # restatement label is never applied to an unchanged figure.
+        chosen["revisions"] = max(len(values_seen.get(key) or {1}) - 1, 0)
+        chosen["filings"] = len(filings_seen.get(key) or {""})
+        start = chosen.get("start")
+        chosen["period_days"] = None
+        if start:
+            try:
+                chosen["period_days"] = (
+                    datetime.strptime(str(chosen["end"]), "%Y-%m-%d").date()
+                    - datetime.strptime(str(start), "%Y-%m-%d").date()
+                ).days + 1
+            except ValueError:
+                chosen["period_days"] = None
+        series.append(chosen)
+    return series
 
 
 def normalize_statements(payload: dict[str, Any], period: str = "annual", limit: int = 6) -> dict[str, Any]:
@@ -791,7 +1083,9 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
             "unit": unit,
             "rows": [
                 {
+                    "period_start": row.get("start"),
                     "period_end": row["end"],
+                    "period_days": row.get("period_days"),
                     "value": float(row["val"]),
                     # SEC fy/fp describe the filing context and can refer
                     # to the filing year, not the period; period_end is
@@ -801,10 +1095,22 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
                     "form": row.get("form"),
                     "filed": row.get("filed"),
                     "frame": row.get("frame"),
+                    # Number of later filings that reported a different value
+                    # for this period end (0 means every repeat was identical);
+                    # the latest filed value is the one used here.
+                    "revisions": row.get("revisions", 0),
+                    "filings": row.get("filings", 1),
                 }
                 for row in rows[: max(limit, 1)]
             ],
         }
+
+    units_seen: set[str] = set()
+    for concepts, _unit in METRICS.values():
+        for concept in concepts:
+            units_seen.update(((gaap.get(concept) or {}).get("units") or {}).keys())
+    monetary_units = sorted(units_seen & CURRENCY_UNITS)
+    non_usd = sorted(unit for unit in monetary_units if unit != "USD")
 
     period_ends = sorted(
         {row["period_end"] for metric in metrics.values() for row in metric["rows"]},
@@ -813,6 +1119,8 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
     table: list[dict[str, Any]] = []
     for period_end in period_ends:
         row: dict[str, Any] = {"period_end": period_end}
+        start: str | None = None
+        days: int | None = None
         for name in METRICS:
             metric = metrics.get(name)
             match = (
@@ -821,7 +1129,32 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
                 else None
             )
             row[name] = match["value"] if match else None
+            if match and days is None and match.get("period_days"):
+                days = match["period_days"]
+                start = match.get("period_start")
+        row["period_start"] = start
+        row["period_days"] = days
         table.append(row)
+
+    notes = [
+        "As-reported US-GAAP XBRL facts from SEC filings; no estimates or adjustments.",
+        "Q4 is generally not filed as a separate 10-Q; annual figures are the full fiscal year.",
+        "A blank cell means the company did not report that metric for the period.",
+        "Periods are identified by period_end. SEC fy/fp fields describe the filing "
+        "context and may refer to the filing year rather than the data period.",
+    ]
+    if non_usd:
+        notes.append(
+            "Tracked facts are also reported in "
+            + ", ".join(non_usd)
+            + "; Klurien displays USD facts only and does not convert currencies."
+        )
+    if any((row.get("revisions") or 0) > 0 for metric in metrics.values() for row in metric["rows"]):
+        notes.append(
+            "At least one period end was reported with a different value by more than one "
+            "filing. The latest filed value is used and the number of value changes is "
+            "preserved on each fact."
+        )
 
     return {
         "period": period,
@@ -830,13 +1163,9 @@ def normalize_statements(payload: dict[str, Any], period: str = "annual", limit:
         "periods": period_ends,
         "table": table,
         "coverage": {name: len(metric["rows"]) for name, metric in metrics.items()},
-        "notes": [
-            "As-reported US-GAAP XBRL facts from SEC filings; no estimates or adjustments.",
-            "Q4 is generally not filed as a separate 10-Q; annual figures are the full fiscal year.",
-            "A blank cell means the company did not report that metric for the period.",
-            "Periods are identified by period_end. SEC fy/fp fields describe the filing "
-            "context and may refer to the filing year rather than the data period.",
-        ],
+        "reporting_units": monetary_units,
+        "non_usd_units": non_usd,
+        "notes": notes,
     }
 
 
@@ -881,6 +1210,130 @@ def comparison_status(period_ends: list[str]) -> dict[str, Any]:
             f"{span} days apart). Columns are not the same reporting period."
         ),
     }
+
+
+def comparability_report(companies: list[dict[str, Any]], period: str) -> dict[str, Any]:
+    """Assess whether loaded companies can be compared without misleading users.
+
+    Period end is only the first comparability dimension. Fiscal-year ends,
+    reporting-period lengths, currency, accounting taxonomy and restated facts
+    all change what a number means. Everything this function cannot verify is
+    reported as unknown rather than assumed compatible.
+    """
+    report = comparison_status(
+        [str(item["latest_period"]) for item in companies if item.get("latest_period")]
+    )
+    warnings: list[str] = []
+    if report.get("warning"):
+        warnings.append(str(report["warning"]))
+
+    fiscal_year_ends = {
+        item["symbol"]: item.get("fiscal_year_end") for item in companies if item.get("fiscal_year_end")
+    }
+    distinct_fye = sorted({str(value) for value in fiscal_year_ends.values()})
+    if len(distinct_fye) <= 1:
+        fiscal_year_end_status = "same" if distinct_fye else "unknown"
+    else:
+        fiscal_year_end_status = "different"
+        warnings.append(
+            "Fiscal year ends differ ("
+            + ", ".join(f"{symbol} {value}" for symbol, value in fiscal_year_ends.items())
+            + "). Same period-end labels still cover different fiscal calendars and seasonality."
+        )
+
+    period_lengths = {
+        item["symbol"]: item.get("latest_period_days") for item in companies if item.get("latest_period_days")
+    }
+    length_values = list(period_lengths.values())
+    if len(length_values) >= 2:
+        spread = max(length_values) - min(length_values)
+        if spread > 10:
+            period_length_status = "different"
+            warnings.append(
+                "Reporting-period lengths differ by "
+                f"{spread} days ("
+                + ", ".join(f"{symbol} {days}d" for symbol, days in period_lengths.items())
+                + "). A 52/53-week year or a transition period is not a calendar-equivalent period."
+            )
+        else:
+            period_length_status = "same_within_10_days"
+    else:
+        period_length_status = "unknown"
+
+    currency_by_company = {item["symbol"]: item.get("reporting_units") or ["USD"] for item in companies}
+    non_usd = sorted(
+        {
+            unit
+            for units in currency_by_company.values()
+            for unit in units
+            if unit in CURRENCY_UNITS and unit != "USD"
+        }
+    )
+    if non_usd:
+        currency_status = "non_usd_reported"
+        warnings.append(
+            "Some tracked facts are reported in "
+            + ", ".join(non_usd)
+            + ". Klurien does not convert currencies; only USD facts are displayed, so "
+            "non-USD line items remain missing rather than being converted."
+        )
+    else:
+        currency_status = "usd"
+
+    restatements: list[dict[str, Any]] = []
+    for item in companies:
+        for name, metric in (item.get("metric_series") or {}).items():
+            for row in metric.get("rows") or []:
+                if (row.get("revisions") or 0) > 0:
+                    restatements.append(
+                        {
+                            "symbol": item["symbol"],
+                            "metric": name,
+                            "period_end": row.get("period_end"),
+                            "revisions": row.get("revisions"),
+                            "latest_filed": row.get("filed"),
+                        }
+                    )
+    if restatements:
+        warnings.append(
+            f"{len(restatements)} period fact(s) changed value between filings. "
+            "The latest filed value is used; the number of value changes is preserved "
+            "on each fact."
+        )
+
+    if period == "quarterly":
+        warnings.append(
+            "Quarterly view: Q4 is generally not filed as a separate 10-Q, so quarterly "
+            "series can skip the fourth quarter. Annual and quarterly measurements are "
+            "never mixed in one comparison."
+        )
+
+    return {
+        **report,
+        "period_basis": period,
+        "fiscal_year_ends": fiscal_year_ends,
+        "fiscal_year_end_status": fiscal_year_end_status,
+        "period_lengths_days": period_lengths,
+        "period_length_status": period_length_status,
+        "currency": {
+            "display": "USD",
+            "reported_units": currency_by_company,
+            "status": currency_status,
+        },
+        "accounting_standard": "us-gaap",
+        "accounting_standard_note": (
+            "Only the SEC us-gaap taxonomy is read. IFRS filers and non-SEC companies are "
+            "outside this dataset."
+        ),
+        "restatements": restatements,
+        "restatement_policy": "latest_filed_value_used",
+        "warnings": warnings,
+    }
+
+
+def _ok_ratio(cells: dict[str, Any], name: str) -> float | None:
+    cell = cells.get(name)
+    return cell["value"] if cell and cell["status"] == "ok" else None
 
 
 def _fact_for(metrics: dict[str, Any], name: str, period_end: str) -> dict[str, Any] | None:
