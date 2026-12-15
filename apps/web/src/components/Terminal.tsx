@@ -61,8 +61,8 @@ interface SecondaryPanel {
 const DEFAULT_SECONDARY: SecondaryPanel = {
   enabled: false,
   symbol: "SPY",
-  interval: "1d",
-  range: "3mo",
+  interval: "5m",
+  range: "1d",
 };
 
 function cleanSymbol(raw: string): string {
@@ -86,8 +86,11 @@ export default function Terminal() {
     "klurien.activeSymbol.v1",
     "AAPL",
   );
-  const [interval, setInterval] = usePersistentState<string>("klurien.interval.v1", "1d");
-  const [range, setRange] = usePersistentState<string>("klurien.range.v1", "3mo");
+  // Intraday by default: the free equity feeds are delayed, but a 5-minute
+  // series still updates through the session instead of showing one frozen
+  // end-of-day bar. Crypto additionally gets the Binance WebSocket overlay.
+  const [interval, setInterval] = usePersistentState<string>("klurien.interval.v2", "5m");
+  const [range, setRange] = usePersistentState<string>("klurien.range.v2", "1d");
   const [storedRecent, setStoredRecent] = usePersistentState<string[]>(
     "klurien.recentSymbols.v1",
     [],
