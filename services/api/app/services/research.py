@@ -641,11 +641,79 @@ class ResearchService:
             "datasets": checks,
         }
 
+    def _company_integrity(self, run: ResearchRun) -> dict[str, Any]:
+        """Check that a stored company report has not been altered.
+
+        This is hash integrity over the stored result and recorded source
+        hashes. It deliberately does not refetch SEC facts, because a new
+        filing would change them and this report is meant to remain the
+        original evidence.
+        """
+        recomputed_hash = result_hash(run.result or {})
+        recorded = set(run.dataset_hashes or [])
+        source_hashes = {source.content_hash for source in run.sources if source.content_hash}
+        missing = sorted(recorded - source_hashes)
+        sources = [
+            {
+                "label": source.label,
+                "reference": source.reference,
+                "content_hash": source.content_hash,
+                "retrieved_at": iso_utc(source.retrieved_at),
+                "hash_recorded_in_dataset": source.content_hash in recorded,
+            }
+            for source in run.sources
+        ]
+        if recomputed_hash != run.result_hash:
+            status = "result_hash_mismatch"
+        elif missing:
+            status = "source_hash_missing"
+        else:
+            status = "integrity_verified"
+        return {
+            "status": status,
+            "mode": "stored_result_integrity",
+            "expected_result_hash": run.result_hash,
+            "recomputed_result_hash": recomputed_hash,
+            "sources": sources,
+            "missing_source_hashes": missing,
+            "note": (
+                "Integrity check of the stored report and its recorded SEC snapshot hashes. "
+                "SEC facts are not refetched, so this does not assert provider accuracy or "
+                "that a newer filing would report the same values."
+            ),
+        }
+
     # ----------------------------------------------------------------- verify
     def verify(self, user: User, run_id: str, include_live: bool = True) -> dict[str, Any]:
         run = self._owned(user, run_id)
+        if run.kind == "company_snapshot":
+            integrity = self._company_integrity(run)
+            status = str(integrity["status"])
+            run.verification_status = status
+            run.verified_at = datetime.now(UTC)
+            run.verification_hash = integrity["recomputed_result_hash"]
+            run.verification_detail = {"mode": integrity["mode"], "integrity": integrity}
+            self.db.commit()
+            self.db.refresh(run)
+            return {
+                "run": self.serialize(run),
+                "verification": {
+                    "status": status,
+                    "checked_at": iso_utc(run.verified_at),
+                    "mode": integrity["mode"],
+                    "engine_version": run.engine_version,
+                    "expected_result_hash": run.result_hash,
+                    "recomputed_result_hash": integrity["recomputed_result_hash"],
+                    "snapshot": None,
+                    "live": None,
+                    "integrity": integrity,
+                    "dataset_checks": [],
+                    "dataset_hashes": list(run.dataset_hashes),
+                    "detail": integrity["note"],
+                },
+            }
         if run.kind != "quant_analysis":
-            raise api_error(409, "unsupported_verification", "Only quant runs can be verified.")
+            raise api_error(409, "unsupported_verification", "Only quant and company runs can be verified.")
 
         snapshot = self._snapshot_replay(run)
         pinned = any(source.bar_set_id is not None for source in run.sources)

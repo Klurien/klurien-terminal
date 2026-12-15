@@ -749,6 +749,17 @@ def test_company_research_report_is_immutable_and_owner_scoped(
     assert fetched.status_code == 200
     assert fetched.json()["data"]["run"]["result_hash"] == run["result_hash"]
 
+    verified = client.post(f"/api/v1/research/runs/{run['id']}/verify")
+    assert verified.status_code == 200, verified.text
+    verification = verified.json()["data"]["verification"]
+    assert verification["status"] == "integrity_verified"
+    assert verification["mode"] == "stored_result_integrity"
+    assert verification["recomputed_result_hash"] == run["result_hash"]
+    assert verification["integrity"]["missing_source_hashes"] == []
+    assert len(verification["integrity"]["sources"]) == 2
+    assert all(source["hash_recorded_in_dataset"] for source in verification["integrity"]["sources"])
+    assert "does not assert provider accuracy" in verification["detail"]
+
     client.post("/api/v1/auth/logout")
     register(client, unique_email("company-intruder"))
     assert client.get(f"/api/v1/research/runs/{run['id']}").status_code == 404

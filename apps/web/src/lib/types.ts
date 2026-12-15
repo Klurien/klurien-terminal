@@ -576,6 +576,21 @@ export interface ResearchVerification {
   dataset_hashes?: string[];
   snapshot?: ResearchReplay;
   live?: ResearchLiveCheck;
+  integrity?: {
+    status: string;
+    mode: string;
+    expected_result_hash: string;
+    recomputed_result_hash: string;
+    sources: Array<{
+      label: string;
+      reference: string | null;
+      content_hash: string | null;
+      retrieved_at: string | null;
+      hash_recorded_in_dataset: boolean;
+    }>;
+    missing_source_hashes: string[];
+    note: string;
+  };
   detail?: string | null;
 }
 

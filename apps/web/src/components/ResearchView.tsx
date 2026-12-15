@@ -23,13 +23,15 @@ function num(value: number | null | undefined, digits = 3): string {
 }
 
 function verificationTone(status: string | null | undefined): string {
-  if (status === "verified") return "value-up";
+  if (status === "verified" || status === "integrity_verified") return "value-up";
   if (
     status === "verified_with_drift" ||
     status === "verified_snapshot_only" ||
     status === "dataset_drift" ||
     status === "calculation_mismatch" ||
     status === "snapshot_missing" ||
+    status === "result_hash_mismatch" ||
+    status === "source_hash_missing" ||
     status === "unsupported_engine"
   ) {
     return "value-warn";
@@ -250,28 +252,57 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       </p>
                     </div>
                     <div className="research-detail-actions">
-                      <button
-                        className="workspace-action"
-                        onClick={() => verify(false)}
-                        disabled={busy}
-                        title="Recompute from the pinned snapshot only; no provider calls"
-                      >
-                        {busy ? "CHECKING…" : "REPLAY SNAPSHOT"}
-                      </button>
-                      <button
-                        className="workspace-action"
-                        onClick={() => verify(true)}
-                        disabled={busy}
-                        title="Replay the snapshot and compare it with freshly fetched data"
-                      >
-                        {busy ? "CHECKING…" : "CHECK LIVE"}
-                      </button>
+                      {selected.kind === "company_snapshot" ? (
+                        <button
+                          className="workspace-action"
+                          onClick={() => verify(false)}
+                          disabled={busy}
+                          title="Recompute the stored result hash and check recorded source hashes; no SEC refetch"
+                        >
+                          {busy ? "CHECKING…" : "VERIFY INTEGRITY"}
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            className="workspace-action"
+                            onClick={() => verify(false)}
+                            disabled={busy}
+                            title="Recompute from the pinned snapshot only; no provider calls"
+                          >
+                            {busy ? "CHECKING…" : "REPLAY SNAPSHOT"}
+                          </button>
+                          <button
+                            className="workspace-action"
+                            onClick={() => verify(true)}
+                            disabled={busy}
+                            title="Replay the snapshot and compare it with freshly fetched data"
+                          >
+                            {busy ? "CHECKING…" : "CHECK LIVE"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
                   {verification ? (
                     <div className={`research-verification ${verificationTone(verification.status)}`}>
                       <b>OVERALL: {readableStatus(verification.status)}</b>
+                      {verification.integrity ? (
+                        <>
+                          <span>
+                            STORED RESULT:{" "}
+                            {verification.integrity.recomputed_result_hash ===
+                            verification.integrity.expected_result_hash
+                              ? "HASH MATCHES"
+                              : "HASH MISMATCH"}{" "}
+                            · {verification.integrity.recomputed_result_hash.slice(0, 26)}…
+                          </span>
+                          <span>
+                            RECORDED SOURCES: {verification.integrity.sources.length} ·{" "}
+                            {verification.integrity.missing_source_hashes.length} UNMATCHED
+                          </span>
+                        </>
+                      ) : null}
                       {verification.snapshot ? (
                         <span>
                           SNAPSHOT REPLAY: {readableStatus(verification.snapshot.status)} ·{" "}

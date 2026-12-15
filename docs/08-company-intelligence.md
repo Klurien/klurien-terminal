@@ -122,7 +122,11 @@ calculation definitions, comparability status and warnings, result hash and a
 generated markdown report. Sources are `company.xbrl_snapshot` rows with the
 SEC source URL and content hash. New filings cannot rewrite a saved report; it
 is read through the existing owner-scoped research endpoints and can be
-exported as JSON from the UI.
+exported as JSON from the UI. A saved company report can be verified in place:
+the stored result is re-hashed and every recorded SEC snapshot hash is
+checked. That is integrity verification of the report as stored, not a
+provider refetch; the response says so and never claims the SEC facts are
+still current.
 
 ### Screener
 
