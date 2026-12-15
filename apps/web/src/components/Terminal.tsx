@@ -13,6 +13,7 @@ import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
 import MarketTape from "./MarketTape";
 import ProvenancePanel from "./ProvenancePanel";
+import QuantLabView from "./QuantLabView";
 import ResearchView from "./ResearchView";
 import ScreenerView from "./ScreenerView";
 import StatusBar from "./StatusBar";
@@ -111,14 +112,16 @@ export default function Terminal() {
     "klurien.workspaceView.v1",
     "market",
   );
-  const workspaceView: "market" | "company" | "screener" | "research" =
+  const workspaceView: "market" | "company" | "screener" | "quant" | "research" =
     storedView === "company"
       ? "company"
       : storedView === "screener"
         ? "screener"
-        : storedView === "research"
-          ? "research"
-          : "market";
+        : storedView === "quant"
+          ? "quant"
+          : storedView === "research"
+            ? "research"
+            : "market";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -292,6 +295,9 @@ export default function Terminal() {
         break;
       case "market-view":
         setStoredView("market");
+        break;
+      case "quant-view":
+        setStoredView("quant");
         break;
       case "research-view":
         setStoredView("research");
@@ -474,6 +480,7 @@ export default function Terminal() {
       if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
       if (layout.workspaceView === "company") setStoredView("company");
       if (layout.workspaceView === "screener") setStoredView("screener");
+      if (layout.workspaceView === "quant") setStoredView("quant");
       if (layout.workspaceView === "research") setStoredView("research");
       if (layout.workspaceView === "market") setStoredView("market");
       if (layout.focusedPanel === "secondary") setFocusedPanel("secondary");
@@ -639,6 +646,14 @@ export default function Terminal() {
             </button>
             <button
               role="tab"
+              aria-selected={workspaceView === "quant"}
+              className={`workspace-tab ${workspaceView === "quant" ? "is-active" : ""}`}
+              onClick={() => setStoredView("quant")}
+            >
+              QUANT LAB
+            </button>
+            <button
+              role="tab"
               aria-selected={workspaceView === "research"}
               className={`workspace-tab ${workspaceView === "research" ? "is-active" : ""}`}
               onClick={() => setStoredView("research")}
@@ -650,9 +665,11 @@ export default function Terminal() {
                 ? "SEC EDGAR · AS-REPORTED XBRL"
                 : workspaceView === "screener"
                   ? "STORED SEC UNIVERSE · NOT SEC-WIDE"
-                  : workspaceView === "research"
-                    ? "REPRODUCIBLE RUNS · HASHES"
-                    : "DELAYED PUBLIC MARKET DATA"}
+                  : workspaceView === "quant"
+                    ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
+                    : workspaceView === "research"
+                      ? "REPRODUCIBLE RUNS · HASHES"
+                      : "DELAYED PUBLIC MARKET DATA"}
             </span>
           </div>
 
@@ -668,6 +685,13 @@ export default function Terminal() {
                 setStoredActive(next);
                 setStoredView("company");
               }}
+            />
+          ) : workspaceView === "quant" ? (
+            <QuantLabView
+              symbol={focusSymbol}
+              signedIn={Boolean(session.user)}
+              onRequestSignIn={() => setAuthOpen(true)}
+              onOpenResearch={() => setStoredView("research")}
             />
           ) : workspaceView === "research" ? (
             <ResearchView

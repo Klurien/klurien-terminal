@@ -149,8 +149,9 @@ in-app only in M2.
 
 ## Research reproducibility (M3)
 
-- `research_runs`: user-owned runs with kind, title, question, status, engine
-  and version, model metadata, assumptions/inputs/calculations/result JSONB,
+- `research_runs`: user-owned runs with kind (`quant_analysis`, `quant_lab`,
+  `company_snapshot`, `ai_research`), title, question, status, engine and
+  version, model metadata, assumptions/inputs/calculations/result JSONB,
   dataset hashes, result hash, report, timestamps, verification status/hash and
   full verification detail.
 - `research_run_sources`: dataset references per run (provider, content hash,
@@ -177,11 +178,12 @@ in-app only in M2.
 | `007_company_intelligence` | SEC company profiles, filing index and XBRL fact snapshots. |
 | `008_research_runs` | Reproducible research runs and their dataset sources. |
 | `009_research_snapshots` | Pins research sources to immutable bar sets and stores full verification detail. |
+| `010_quant_lab` | Extends the research-run kind check forward-only to include `quant_lab`. |
 
 ## Deliberately deferred
 
 - Organizations, team workspaces, enforced RBAC and API keys (M6).
 - Economic series, company fundamentals, filings, news (M3).
-- Portfolio, orders, backtests (M4).
-- Research runs, embeddings and AI artifacts (M5).
+- Portfolio and orders (M8); backtests are delivered by Quant Lab (M6).
+- Embeddings and AI artifacts (M9).
 - Alerts, scheduled automation and WebSocket streams (M6).

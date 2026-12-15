@@ -6,10 +6,12 @@ import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
 import type {
   CompanyReportRunResult,
+  QuantLabResult,
   QuantResult,
   ResearchRun,
   ResearchVerification,
 } from "@/lib/types";
+import { LabTable, LineChart, formatValue } from "./QuantLabView";
 
 interface ResearchViewProps {
   symbol: string;
@@ -148,6 +150,10 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
   const result =
     selected?.kind === "quant_analysis"
       ? ((selected.result as QuantResult | null) ?? null)
+      : null;
+  const labResult =
+    selected?.kind === "quant_lab"
+      ? ((selected.result as QuantLabResult | null) ?? null)
       : null;
   // Reports saved before comparability v2 do not carry these fields, but they
   // are immutable and must remain readable.
@@ -446,6 +452,50 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                     </div>
                   ) : null}
 
+                  {labResult ? (
+                    <div className="research-lab-report">
+                      <div className="quant-summary-grid">
+                        {labResult.summary.map((item) => (
+                          <div className={`quant-summary-card is-${item.tone}`} key={item.label}>
+                            <span>{item.label}</span>
+                            <b>{formatValue(item.value, item.format)}</b>
+                          </div>
+                        ))}
+                      </div>
+                      {labResult.warnings.length > 0 ? (
+                        <div className="quant-warnings">
+                          <span className="provider-section-label">METHOD AND DATA WARNINGS</span>
+                          {labResult.warnings.map((warning) => (
+                            <span key={warning}>{warning}</span>
+                          ))}
+                        </div>
+                      ) : null}
+                      {labResult.series.map((series) => (
+                        <LineChart key={series.title} series={series} />
+                      ))}
+                      {labResult.tables.map((table) => (
+                        <LabTable key={table.title} table={table} />
+                      ))}
+                      <details className="research-report quant-details">
+                        <summary>METHODOLOGY &amp; CALCULATIONS</summary>
+                        <div className="research-assumptions">
+                          {Object.entries(labResult.assumptions).map(([key, value]) => (
+                            <span key={key}>
+                              {key}: <b>{String(value)}</b>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="quant-calculations">
+                          {labResult.calculations.map((calculation) => (
+                            <span key={calculation.name}>
+                              {calculation.name}: <b>{calculation.formula}</b> ({calculation.unit})
+                            </span>
+                          ))}
+                        </div>
+                      </details>
+                    </div>
+                  ) : null}
+
                   {result ? (
                     <>
                       <div className="research-table-wrap">
@@ -530,7 +580,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         </div>
                       </details>
                     </>
-                  ) : (
+                  ) : labResult ? null : (
                     <p className="command-hint alert-empty">
                       This run has no stored result (list entries are summaries). Open it again to load
                       the full record.

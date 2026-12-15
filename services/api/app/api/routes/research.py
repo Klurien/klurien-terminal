@@ -7,10 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import ResearchRun, User
-from app.schemas import QuantRunRequest, ResearchEnvelope
+from app.schemas import QuantLabRequest, QuantRunRequest, ResearchEnvelope
 from app.services.auth import get_current_user, get_write_user
 from app.services.provenance import iso_utc
-from app.services.research import ResearchService
+from app.services.quant_lab import ANALYSES, LAB_ENGINE_VERSION, STRATEGIES
+from app.services.research import MAX_SYMBOLS, ResearchService
 
 router = APIRouter(prefix="/research", tags=["research"])
 
@@ -58,6 +59,48 @@ def create_quant_run(
         question=payload.question,
     )
     return _run_envelope(run)
+
+
+@router.post(
+    "/runs/lab",
+    response_model=ResearchEnvelope,
+    status_code=201,
+    summary="Run a reproducible Quant Lab analysis or backtest",
+)
+def create_lab_run(
+    payload: QuantLabRequest,
+    user: User = Depends(get_write_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    run = ResearchService(db).run_quant_lab(
+        user,
+        analysis=payload.analysis,
+        symbols=payload.symbols,
+        range_=payload.range,
+        params=payload.params.model_dump(exclude_none=True),
+        title=payload.title,
+        question=payload.question,
+    )
+    return _run_envelope(run)
+
+
+@router.get("/lab/capabilities", response_model=ResearchEnvelope, summary="Quant Lab capabilities")
+def lab_capabilities() -> dict:
+    return {
+        "data": {
+            "analyses": list(ANALYSES),
+            "strategies": list(STRATEGIES),
+            "ranges": ["1mo", "3mo", "6mo", "1y"],
+            "max_symbols": MAX_SYMBOLS,
+            "engine_version": LAB_ENGINE_VERSION,
+            "limitations": [
+                "Daily bars only in Quant Lab v1.",
+                "Backtests are long-only, fully invested per-symbol sleeves and use common dates only.",
+                "No survivorship-free universe, shorting, leverage, dividends, taxes or liquidity model.",
+            ],
+        },
+        "meta": {"served_at": iso_utc(datetime.now(UTC))},
+    }
 
 
 @router.get("/runs", response_model=ResearchEnvelope, summary="List saved research runs")

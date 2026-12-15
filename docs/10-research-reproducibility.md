@@ -94,7 +94,8 @@ runs but cannot create or verify them.
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `POST /api/v1/research/runs/quant` | write | Run and store an analysis |
+| `POST /api/v1/research/runs/quant` | write | Run and store a base quant analysis |
+| `POST /api/v1/research/runs/lab` | write | Run and store a Quant Lab analysis or backtest |
 | `GET /api/v1/research/runs` | read | List runs (light: no result/report) |
 | `GET /api/v1/research/runs/{id}` | read | Full run record |
 | `POST /api/v1/research/runs/{id}/verify` | write | Replay the snapshot and optionally check live drift |
@@ -124,8 +125,11 @@ and question), saved-run list, and a detail view with:
 
 ## Limitations
 
-- The quant engine is descriptive only: no factor models, regressions,
-  stationarity/cointegration tests, backtesting or portfolio analytics yet.
+- The base `klurien-quant` engine is descriptive only. Quant Lab
+  (`klurien-quant-lab`, see [11-quant-lab.md](11-quant-lab.md)) adds
+  distributions, correlation, volatility, OLS regression, risk analytics,
+  stationarity tests and reproducible backtesting; cointegration and factor
+  models are still not implemented.
 - Provider closes are as supplied; the engine does not re-adjust corporate
   actions.
 - Snapshots are retained indefinitely today; a retention policy must not delete

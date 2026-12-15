@@ -28,6 +28,15 @@ from app.services.quant import (
     report_markdown,
     result_hash,
 )
+from app.services.quant_lab import ANALYSES as LAB_ANALYSES
+from app.services.quant_lab import (
+    LAB_ENGINE,
+    LAB_ENGINE_VERSION,
+    compute_lab,
+    compute_lab_for_version,
+    lab_report_markdown,
+)
+from app.services.quant_lab import result_hash as lab_result_hash
 
 MAX_SYMBOLS = 3
 ALLOWED_INTERVALS = {"1d"}
@@ -315,6 +324,90 @@ class ResearchService:
         self.db.refresh(run)
         return run
 
+    def run_quant_lab(
+        self,
+        user: User,
+        analysis: str,
+        symbols: list[str],
+        range_: str,
+        params: dict[str, Any] | None = None,
+        title: str | None = None,
+        question: str | None = None,
+    ) -> ResearchRun:
+        if analysis not in LAB_ANALYSES:
+            raise api_error(
+                422,
+                "invalid_analysis",
+                f"Supported analyses: {sorted(LAB_ANALYSES)}.",
+            )
+        if range_ not in ALLOWED_RANGES:
+            raise api_error(422, "invalid_range", f"Supported ranges: {sorted(ALLOWED_RANGES)}.")
+        cleaned: list[str] = []
+        for raw in symbols:
+            symbol = validate_symbol(raw)
+            if symbol not in cleaned:
+                cleaned.append(symbol)
+        if not cleaned:
+            raise api_error(422, "invalid_symbols", "At least one symbol is required.")
+        if len(cleaned) > MAX_SYMBOLS:
+            raise api_error(422, "too_many_symbols", f"At most {MAX_SYMBOLS} symbols per run.")
+        if analysis in {"correlation", "regression"} and len(cleaned) < 2:
+            raise api_error(
+                422,
+                "insufficient_symbols",
+                "Correlation and regression require at least two symbols.",
+            )
+
+        datasets, sources, hashes = self._collect(cleaned, "1d", range_)
+        try:
+            result = compute_lab(analysis, cleaned, params or {}, datasets)
+        except ValueError as exc:
+            raise api_error(422, "invalid_lab_configuration", str(exc)) from exc
+        digest = lab_result_hash(result)
+        inputs = {
+            "analysis": analysis,
+            "symbols": cleaned,
+            "interval": "1d",
+            "range": range_,
+            "params": params or {},
+        }
+        run_title = (title or "").strip() or f"Quant lab · {analysis} · {', '.join(cleaned)}"
+        report = lab_report_markdown(run_title, question, inputs, result, sources)
+
+        run = ResearchRun(
+            user_id=user.id,
+            kind="quant_lab",
+            title=run_title,
+            question=question,
+            status="completed",
+            engine=LAB_ENGINE,
+            engine_version=LAB_ENGINE_VERSION,
+            assumptions=result["assumptions"],
+            inputs=inputs,
+            dataset_hashes=hashes,
+            calculations=result["calculations"],
+            result=result,
+            result_hash=digest,
+            report_markdown=report,
+        )
+        run.sources = [
+            ResearchRunSource(
+                ordinal=index,
+                source_type=source["source_type"],
+                label=source["label"],
+                provider=source["provider"],
+                reference=source["reference"],
+                content_hash=source["content_hash"],
+                retrieved_at=_parse_retrieved(source["retrieved_at"]),
+                bar_set_id=source["bar_set_id"],
+            )
+            for index, source in enumerate(sources)
+        ]
+        self.db.add(run)
+        self.db.commit()
+        self.db.refresh(run)
+        return run
+
     def run_company_snapshot(
         self,
         user: User,
@@ -492,6 +585,22 @@ class ResearchService:
         return self._owned(user, run_id)
 
     # ------------------------------------------------------------- replay/live
+    def _hash_result(self, run: ResearchRun, result: dict[str, Any]) -> str:
+        return lab_result_hash(result) if run.kind == "quant_lab" else result_hash(result)
+
+    def _recompute(self, run: ResearchRun, datasets: dict[str, list[Bar]]) -> dict[str, Any]:
+        if run.kind == "quant_lab":
+            symbols = [str(item) for item in run.inputs.get("symbols") or []]
+            params = run.inputs.get("params") or {}
+            return compute_lab_for_version(
+                run.engine_version,
+                str(run.inputs.get("analysis") or ""),
+                symbols,
+                params,
+                datasets,
+            )
+        return compute_for_version(run.engine_version, datasets)
+
     def _snapshot_replay(self, run: ResearchRun) -> dict[str, Any]:
         sources = [source for source in run.sources if source.source_type == "market.ohlcv"]
         identifiers = [source.bar_set_id for source in sources if source.bar_set_id is not None]
@@ -568,12 +677,12 @@ class ResearchService:
             status = "missing"
         else:
             try:
-                recomputed = compute_for_version(run.engine_version, datasets)
+                recomputed = self._recompute(run, datasets)
             except ValueError as exc:
                 status = "unsupported_engine"
                 detail = str(exc)
             else:
-                recomputed_hash = result_hash(recomputed)
+                recomputed_hash = self._hash_result(run, recomputed)
                 status = "reproduced" if recomputed_hash == run.result_hash else "calculation_mismatch"
                 detail = None
             if status == "unsupported_engine":
@@ -627,14 +736,14 @@ class ResearchService:
             return {"status": "drifted", "datasets": checks}
 
         try:
-            recomputed = compute_for_version(run.engine_version, datasets)
+            recomputed = self._recompute(run, datasets)
         except ValueError as exc:
             return {
                 "status": "calculation_mismatch",
                 "detail": str(exc),
                 "datasets": checks,
             }
-        recomputed_hash = result_hash(recomputed)
+        recomputed_hash = self._hash_result(run, recomputed)
         return {
             "status": "unchanged" if recomputed_hash == run.result_hash else "calculation_mismatch",
             "recomputed_result_hash": recomputed_hash,
@@ -712,7 +821,7 @@ class ResearchService:
                     "detail": integrity["note"],
                 },
             }
-        if run.kind != "quant_analysis":
+        if run.kind not in {"quant_analysis", "quant_lab"}:
             raise api_error(409, "unsupported_verification", "Only quant and company runs can be verified.")
 
         snapshot = self._snapshot_replay(run)

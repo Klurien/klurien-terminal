@@ -20,6 +20,8 @@ import type {
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
+  QuantLabCapabilitiesEnvelope,
+  QuantLabRequest,
   ResearchEnvelope,
   ResearchListEnvelope,
   ResearchVerifyEnvelope,
@@ -286,6 +288,16 @@ export const api = {
         question: question || null,
       },
     });
+  },
+
+  quantLabCapabilities(signal?: AbortSignal): Promise<QuantLabCapabilitiesEnvelope> {
+    return request<QuantLabCapabilitiesEnvelope>("GET", "/api/v1/research/lab/capabilities", {
+      signal,
+    });
+  },
+
+  createQuantLabRun(payload: QuantLabRequest): Promise<ResearchEnvelope> {
+    return request<ResearchEnvelope>("POST", "/api/v1/research/runs/lab", { body: payload });
   },
 
   researchRun(id: string, signal?: AbortSignal): Promise<ResearchEnvelope> {

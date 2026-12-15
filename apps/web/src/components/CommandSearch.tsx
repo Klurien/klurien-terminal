@@ -61,6 +61,12 @@ const BASE_COMMANDS: Command[] = [
     keywords: "market chart price candles",
   },
   {
+    id: "quant-view",
+    label: "Open Quant Lab",
+    hint: "statistics, regression, risk and backtests",
+    keywords: "quant lab statistics correlation regression volatility risk backtest simulation",
+  },
+  {
     id: "research-view",
     label: "Open research log",
     hint: "reproducible quantitative runs",

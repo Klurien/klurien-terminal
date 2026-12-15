@@ -291,6 +291,34 @@ class QuantRunRequest(BaseModel):
     question: str | None = Field(default=None, max_length=500)
 
 
+class QuantLabParams(BaseModel):
+    window: int | None = Field(default=None, ge=5, le=200)
+    fast: int | None = Field(default=None, ge=2, le=100)
+    slow: int | None = Field(default=None, ge=3, le=200)
+    lookback: int | None = Field(default=None, ge=2, le=200)
+    entry_pct: float | None = Field(default=None, gt=0, lt=0.5)
+    initial_capital: float | None = Field(default=None, ge=1000, le=100_000_000)
+    cost_bps: float | None = Field(default=None, ge=0, le=500)
+    slippage_bps: float | None = Field(default=None, ge=0, le=500)
+    strategy: Literal["sma_crossover", "momentum", "mean_reversion"] | None = None
+
+
+class QuantLabRequest(BaseModel):
+    analysis: Literal[
+        "statistics",
+        "correlation",
+        "volatility",
+        "regression",
+        "risk",
+        "backtest",
+    ]
+    symbols: list[str] = Field(min_length=1, max_length=3)
+    range: Literal["1mo", "3mo", "6mo", "1y"] = "1y"
+    title: str | None = Field(default=None, max_length=80)
+    question: str | None = Field(default=None, max_length=500)
+    params: QuantLabParams = Field(default_factory=QuantLabParams)
+
+
 class ResearchEnvelope(BaseModel):
     data: dict[str, Any]
     meta: dict[str, Any]

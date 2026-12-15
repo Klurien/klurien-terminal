@@ -496,6 +496,78 @@ export interface QuantResult {
   correlations: Array<{ a: string; b: string; observations: number; correlation: number | null }>;
 }
 
+export interface QuantLabSummaryItem {
+  label: string;
+  value: string | number | boolean | null;
+  format: string;
+  tone: string;
+}
+
+export interface QuantLabTableColumn {
+  key: string;
+  label: string;
+  format: string;
+}
+
+export interface QuantLabTableRow {
+  [key: string]: unknown;
+  format?: string;
+}
+
+export interface QuantLabTable {
+  title: string;
+  columns: QuantLabTableColumn[];
+  rows: QuantLabTableRow[];
+}
+
+export interface QuantLabSeriesPoint {
+  date: string;
+  group?: string;
+  value: number;
+}
+
+export interface QuantLabSeries {
+  title: string;
+  points: QuantLabSeriesPoint[];
+}
+
+export interface QuantLabResult {
+  engine: string;
+  engine_version: string;
+  analysis: string;
+  symbols: string[];
+  params: Record<string, unknown>;
+  summary: QuantLabSummaryItem[];
+  tables: QuantLabTable[];
+  series: QuantLabSeries[];
+  warnings: string[];
+  assumptions: Record<string, unknown>;
+  calculations: Array<{ name: string; formula: string; unit: string }>;
+}
+
+export interface QuantLabCapabilities {
+  analyses: string[];
+  strategies: string[];
+  ranges: string[];
+  max_symbols: number;
+  engine_version: string;
+  limitations: string[];
+}
+
+export interface QuantLabCapabilitiesEnvelope {
+  data: QuantLabCapabilities;
+  meta: Record<string, unknown>;
+}
+
+export interface QuantLabRequest {
+  analysis: string;
+  symbols: string[];
+  range: string;
+  title?: string | null;
+  question?: string | null;
+  params: Record<string, unknown>;
+}
+
 export interface CompanyReportRunResult {
   mode: "single_company" | "comparison";
   period: "annual" | "quarterly";
@@ -531,10 +603,17 @@ export interface ResearchRun {
   engine_version: string;
   model: { provider: string | null; name: string | null; prompt_version: string | null };
   assumptions: Record<string, unknown>;
-  inputs: { symbols?: string[]; interval?: string; range?: string; [key: string]: unknown };
+  inputs: {
+    symbols?: string[];
+    interval?: string;
+    range?: string;
+    analysis?: string;
+    params?: Record<string, unknown>;
+    [key: string]: unknown;
+  };
   dataset_hashes: string[];
   calculations: unknown[];
-  result: QuantResult | CompanyReportRunResult | null;
+  result: QuantResult | QuantLabResult | CompanyReportRunResult | null;
   result_hash: string;
   report_markdown: string | null;
   created_at: string;
