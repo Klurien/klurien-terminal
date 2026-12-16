@@ -10,7 +10,7 @@ stay compliant. It is an engineering record, not legal advice.
 | Next.js 16.5.1 | MIT | Keep copyright/license notice. |
 | React 19.3.1 / React DOM | MIT | Keep notice. |
 | Tailwind CSS 4.3.3 | MIT | Keep notice. |
-| TradingView Lightweight Charts 5.4.0 | Apache-2.0 | Preserve NOTICE; provide attribution and a public link to TradingView. The UI footer shows "Charts by TradingView" linking to `https://www.tradingview.com/`. |
+| Apache ECharts 6.1.0 | Apache-2.0 | Preserve NOTICE and copyright notice. No visible UI attribution is required; the chart is rendered by ECharts. |
 | FastAPI | MIT | Keep notice. |
 | Uvicorn | BSD-3-Clause | Keep notice. |
 | SQLAlchemy | MIT | Keep notice. |

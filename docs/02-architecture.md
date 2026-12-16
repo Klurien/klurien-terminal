@@ -7,7 +7,7 @@
 │  ├─ Terminal.tsx        state: active symbol, interval, range,      │
 │  │                      watchlist (localStorage), search overlay    │
 │  ├─ ChartPanel          controls, stats, empty/error states          │
-│  │   └─ ChartCanvas     Lightweight Charts 5 (client-only import)    │
+│  │   └─ ChartCanvas     Apache ECharts 6 (client-only import)        │
 │  ├─ ProvenancePanel     lineage, timestamps, quality, license        │
 │  └─ StatusBar           API/DB/cache/provider health + attribution   │
 └──────────────────────────────┬──────────────────────────────────────┘

@@ -86,13 +86,6 @@ export default function StatusBar({ health, meta, barsError, onOpenDataCenter }:
           DATA CENTER
         </button>
         <span className="status-sep" aria-hidden="true" />
-        <span className="status-item lwc-attribution">
-          Charts by{" "}
-          <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer noopener">
-            TradingView
-          </a>
-        </span>
-        <span className="status-sep" aria-hidden="true" />
         <span className="status-item">KLURIEN v{data?.service.version ?? "0.1.0"} · M1</span>
       </div>
     </footer>

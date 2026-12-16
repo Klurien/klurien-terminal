@@ -1,23 +1,31 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import * as echarts from "echarts/core";
+import { BarChart, CandlestickChart } from "echarts/charts";
 import {
-  CandlestickSeries,
-  ColorType,
-  CrosshairMode,
-  HistogramSeries,
-  LineStyle,
-  createChart,
-  type CandlestickData,
-  type HistogramData,
-  type IPriceLine,
-  type ISeriesApi,
-  type MouseEventParams,
-  type Time,
-} from "lightweight-charts";
+  AxisPointerComponent,
+  DataZoomComponent,
+  GridComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
+import type { EChartsCoreOption, EChartsType } from "echarts/core";
 
 import type { Bar } from "@/lib/types";
 import { formatCompact, formatPrice } from "@/lib/format";
+
+echarts.use([
+  CandlestickChart,
+  BarChart,
+  GridComponent,
+  TooltipComponent,
+  DataZoomComponent,
+  AxisPointerComponent,
+  MarkLineComponent,
+  CanvasRenderer,
+]);
 
 interface ChartCanvasProps {
   bars: Bar[];
@@ -28,19 +36,14 @@ interface ChartCanvasProps {
   lastPriceIsRealtime?: boolean;
 }
 
-function toTime(time: Bar["time"]): Time {
-  return (typeof time === "number" ? time : time) as Time;
+function toTime(time: Bar["time"]): string | number {
+  return time;
 }
 
-function asDate(time: Time): Date {
+function asDate(time: string | number): Date {
   if (typeof time === "number") return new Date(time * 1000);
-  if (typeof time === "string") return new Date(`${time}T00:00:00Z`);
-  return new Date(Date.UTC(time.year, time.month - 1, time.day));
-}
-
-function toBarTime(time: Time): string | number {
-  if (typeof time === "number" || typeof time === "string") return time;
-  return `${time.year}-${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`;
+  if (time.length <= 10) return new Date(`${time}T00:00:00Z`);
+  return new Date(time);
 }
 
 const dayFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -57,7 +60,7 @@ const intradayFormatter = new Intl.DateTimeFormat("en-US", {
   hour12: false,
 });
 
-function labelFor(time: Time, intraday: boolean): string {
+function labelFor(time: string | number, intraday: boolean): string {
   const date = asDate(time);
   if (intraday) return `${intradayFormatter.format(date)} ET`;
   const parts = dayFormatter.formatToParts(date);
@@ -65,6 +68,197 @@ function labelFor(time: Time, intraday: boolean): string {
   const month = parts.find((part) => part.type === "month")?.value ?? "";
   const day = parts.find((part) => part.type === "day")?.value ?? "";
   return `${year}-${month}-${day}`;
+}
+
+function priceUnit(precision: number): string | undefined {
+  return precision === 4 ? "exchange_rate" : undefined;
+}
+
+function tooltipFor(
+  params: unknown,
+  bars: Bar[],
+  symbol: string,
+  precision: number,
+  isIntraday: boolean,
+): string {
+  const list = Array.isArray(params) ? params : [];
+  const candle = list.find(
+    (item): item is { dataIndex?: number; seriesType?: string } =>
+      typeof item === "object" && item !== null && "seriesType" in item && item.seriesType === "candlestick",
+  );
+  const index = candle?.dataIndex;
+  if (index == null || !bars[index]) return "";
+  const bar = bars[index];
+  const unit = priceUnit(precision);
+  return [
+    `<b>${symbol}</b> <span style="color:#77808f">${labelFor(toTime(bar.time), isIntraday)}</span>`,
+    `O ${formatPrice(bar.open, unit)} &nbsp; H ${formatPrice(bar.high, unit)}`,
+    `L ${formatPrice(bar.low, unit)} &nbsp; C ${formatPrice(bar.close, unit)}`,
+    `VOL ${formatCompact(bar.volume)}`,
+  ].join("<br/>");
+}
+
+function chartOption(
+  bars: Bar[],
+  symbol: string,
+  precision: number,
+  isIntraday: boolean,
+  lastPrice: number | null,
+  lastPriceIsRealtime: boolean,
+): EChartsCoreOption {
+  const unit = priceUnit(precision);
+  const labels = bars.map((bar) => labelFor(toTime(bar.time), isIntraday));
+  const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
+  const lineTitle = lastPriceIsRealtime ? "WS" : "QT";
+  const visibleBars = 180;
+  const start = bars.length > visibleBars ? 100 - (visibleBars / bars.length) * 100 : 0;
+
+  return {
+    animation: false,
+    backgroundColor: "transparent",
+    axisPointer: {
+      link: [{ xAxisIndex: "all" }],
+      label: { backgroundColor: "#c9a86a", color: "#07090c" },
+    },
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "cross" },
+      backgroundColor: "#0b0f14",
+      borderColor: "#28313d",
+      borderWidth: 1,
+      textStyle: {
+        color: "#d5dbe4",
+        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+        fontSize: 10,
+      },
+      formatter: (params: unknown) => tooltipFor(params, bars, symbol, precision, isIntraday),
+    },
+    grid: [
+      { left: 10, right: 64, top: 14, height: "62%" },
+      { left: 10, right: 64, top: "78%", height: "13%" },
+    ],
+    xAxis: [
+      {
+        type: "category",
+        data: labels,
+        boundaryGap: true,
+        axisLine: { lineStyle: { color: "#1b2028" } },
+        axisTick: { show: false },
+        axisLabel: { show: false },
+        splitLine: { show: false },
+        min: "dataMin",
+        max: "dataMax",
+      },
+      {
+        type: "category",
+        gridIndex: 1,
+        data: labels,
+        boundaryGap: true,
+        axisLine: { lineStyle: { color: "#1b2028" } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: "#77808f",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+          fontSize: 9,
+          hideOverlap: true,
+        },
+        splitLine: { show: false },
+        min: "dataMin",
+        max: "dataMax",
+      },
+    ],
+    yAxis: [
+      {
+        scale: true,
+        position: "right",
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: "#11151b" } },
+        axisLabel: {
+          color: "#77808f",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+          fontSize: 9,
+          formatter: (value: number) => formatPrice(value, unit),
+        },
+      },
+      {
+        scale: true,
+        gridIndex: 1,
+        position: "right",
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { show: false },
+        axisLabel: { show: false },
+      },
+    ],
+    dataZoom: [
+      { type: "inside", xAxisIndex: [0, 1], start, end: 100 },
+      {
+        type: "slider",
+        xAxisIndex: [0, 1],
+        start,
+        end: 100,
+        bottom: 2,
+        height: 15,
+        borderColor: "#1b2028",
+        backgroundColor: "#0a0d11",
+        fillerColor: "rgba(201, 168, 106, 0.12)",
+        handleStyle: { color: "#806b45", borderColor: "#c9a86a" },
+        moveHandleStyle: { color: "#806b45" },
+        dataBackground: {
+          lineStyle: { color: "#28313d" },
+          areaStyle: { color: "#121821" },
+        },
+        selectedDataBackground: {
+          lineStyle: { color: "#c9a86a" },
+          areaStyle: { color: "rgba(201, 168, 106, 0.16)" },
+        },
+        textStyle: { color: "#4f5967", fontSize: 8 },
+      },
+    ],
+    series: [
+      {
+        id: "candles",
+        name: symbol,
+        type: "candlestick",
+        data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high]),
+        itemStyle: {
+          color: "#3fbf8f",
+          color0: "#e05a5f",
+          borderColor: "#3fbf8f",
+          borderColor0: "#e05a5f",
+        },
+        markLine: {
+          symbol: "none",
+          silent: true,
+          animation: false,
+          lineStyle: { color: lineColor, type: "dashed", width: 1 },
+          label: {
+            show: lastPrice != null,
+            position: "end",
+            formatter: lastPrice != null ? `${lineTitle} ${formatPrice(lastPrice, unit)}` : "",
+            color: lineColor,
+            fontSize: 9,
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+          },
+          data: lastPrice != null ? [{ yAxis: lastPrice }] : [],
+        },
+      },
+      {
+        name: "Volume",
+        type: "bar",
+        xAxisIndex: 1,
+        yAxisIndex: 1,
+        barWidth: "60%",
+        data: bars.map((bar) => ({
+          value: bar.volume ?? 0,
+          itemStyle: {
+            color: bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
+          },
+        })),
+      },
+    ],
+  };
 }
 
 export default function ChartCanvas({
@@ -76,8 +270,7 @@ export default function ChartCanvas({
   lastPriceIsRealtime = false,
 }: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
-  const priceLineRef = useRef<IPriceLine | null>(null);
+  const chartRef = useRef<EChartsType | null>(null);
   const lastPriceRef = useRef(lastPrice);
   const lastPriceIsRealtimeRef = useRef(lastPriceIsRealtime);
   const [hovered, setHovered] = useState<Bar | null>(null);
@@ -91,154 +284,69 @@ export default function ChartCanvas({
     const container = containerRef.current;
     if (!container || bars.length === 0) return;
 
-    const chart = createChart(container, {
-      autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: "#0a0c0f" },
-        textColor: "#77808f",
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-        fontSize: 10,
-        attributionLogo: true,
-      },
-      grid: {
-        vertLines: { color: "#11151b" },
-        horzLines: { color: "#11151b" },
-      },
-      crosshair: {
-        mode: CrosshairMode.Normal,
-        vertLine: { color: "#3a4250", width: 1, labelBackgroundColor: "#c9a86a" },
-        horzLine: { color: "#3a4250", width: 1, labelBackgroundColor: "#c9a86a" },
-      },
-      rightPriceScale: {
-        borderColor: "#1b2028",
-        scaleMargins: { top: 0.08, bottom: 0.06 },
-        entireTextOnly: true,
-      },
-      timeScale: {
-        borderColor: "#1b2028",
-        timeVisible: isIntraday,
-        secondsVisible: false,
-        rightOffset: 4,
-        barSpacing: 7,
-        minBarSpacing: 2,
-        tickMarkFormatter: (time: Time) => labelFor(time, isIntraday),
-      },
-      localization: {
-        locale: "en-US",
-        priceFormatter: (price: number) =>
-          formatPrice(price, precision === 4 ? "exchange_rate" : undefined),
-        timeFormatter: (time: Time) => labelFor(time, isIntraday),
-      },
-    });
-
-    const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: "#3fbf8f",
-      downColor: "#e05a5f",
-      wickUpColor: "#3fbf8f",
-      wickDownColor: "#e05a5f",
-      borderVisible: false,
-      priceLineColor: "#c9a86a",
-      priceLineWidth: 1,
-      priceFormat: { type: "price", precision, minMove: 1 / 10 ** precision },
-    });
-
-    const volumeSeries = chart.addSeries(
-      HistogramSeries,
-      {
-        priceFormat: { type: "volume" },
-        priceLineVisible: false,
-        lastValueVisible: false,
-      },
-      1,
+    const chart = echarts.init(container, undefined, { renderer: "canvas" });
+    chartRef.current = chart;
+    chart.setOption(
+      chartOption(
+        bars,
+        symbol,
+        precision,
+        isIntraday,
+        lastPriceRef.current,
+        lastPriceIsRealtimeRef.current,
+      ),
     );
-    chart.panes()[1]?.setHeight(76);
 
-    const candleData: CandlestickData<Time>[] = bars.map((bar) => ({
-      time: toTime(bar.time),
-      open: bar.open,
-      high: bar.high,
-      low: bar.low,
-      close: bar.close,
-    }));
-    const volumeData: HistogramData<Time>[] = bars.map((bar) => ({
-      time: toTime(bar.time),
-      value: bar.volume ?? 0,
-      color: bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
-    }));
-
-    candleSeries.setData(candleData);
-    volumeSeries.setData(volumeData);
-    chart.timeScale().fitContent();
-    seriesRef.current = candleSeries;
-    if (lastPriceRef.current != null) {
-      priceLineRef.current = candleSeries.createPriceLine({
-        price: lastPriceRef.current,
-        color: lastPriceIsRealtimeRef.current ? "#3fbf8f" : "#72a7d8",
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: lastPriceIsRealtimeRef.current ? "WS" : "QT",
-      });
-    }
-
-    const handleCrosshairMove = (param: MouseEventParams<Time>) => {
-      if (!param.time) {
-        setHovered(null);
-        return;
-      }
-      const candle = param.seriesData.get(candleSeries) as CandlestickData<Time> | undefined;
-      const volume = param.seriesData.get(volumeSeries) as HistogramData<Time> | undefined;
-      if (!candle || !("open" in candle)) {
-        setHovered(null);
-        return;
-      }
-      const time = candle.time;
-      setHovered({
-        time: toBarTime(time),
-        open: Number(candle.open),
-        high: Number(candle.high),
-        low: Number(candle.low),
-        close: Number(candle.close),
-        adj_close: null,
-        volume: volume?.value ?? null,
-      });
+    const handleShowTip = (event: unknown) => {
+      const index = (event as { dataIndex?: number }).dataIndex;
+      setHovered(typeof index === "number" ? (bars[index] ?? null) : null);
     };
-    chart.subscribeCrosshairMove(handleCrosshairMove);
+    const handleHideTip = () => setHovered(null);
+    chart.on("showTip", handleShowTip);
+    chart.on("hideTip", handleHideTip);
+
+    const observer = new ResizeObserver(() => chart.resize());
+    observer.observe(container);
 
     return () => {
-      chart.unsubscribeCrosshairMove(handleCrosshairMove);
-      chart.remove();
-      seriesRef.current = null;
-      priceLineRef.current = null;
+      observer.disconnect();
+      chart.off("showTip", handleShowTip);
+      chart.off("hideTip", handleHideTip);
+      chart.dispose();
+      chartRef.current = null;
       setHovered(null);
     };
   }, [bars, isIntraday, precision, symbol]);
 
   useEffect(() => {
-    const series = seriesRef.current;
-    if (!series) return;
-    const color = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
-    const title = lastPriceIsRealtime ? "WS" : "QT";
-    if (lastPrice == null) {
-      if (priceLineRef.current) {
-        series.removePriceLine(priceLineRef.current);
-        priceLineRef.current = null;
-      }
-      return;
-    }
-    if (priceLineRef.current) {
-      priceLineRef.current.applyOptions({ price: lastPrice, color, title });
-    } else {
-      priceLineRef.current = series.createPriceLine({
-        price: lastPrice,
-        color,
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title,
-      });
-    }
-  }, [lastPrice, lastPriceIsRealtime]);
+    const chart = chartRef.current;
+    if (!chart) return;
+    const unit = priceUnit(precision);
+    const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
+    const lineTitle = lastPriceIsRealtime ? "WS" : "QT";
+    chart.setOption({
+      series: [
+        {
+          id: "candles",
+          markLine: {
+            symbol: "none",
+            silent: true,
+            animation: false,
+            lineStyle: { color: lineColor, type: "dashed", width: 1 },
+            label: {
+              show: lastPrice != null,
+              position: "end",
+              formatter: lastPrice != null ? `${lineTitle} ${formatPrice(lastPrice, unit)}` : "",
+              color: lineColor,
+              fontSize: 9,
+              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+            },
+            data: lastPrice != null ? [{ yAxis: lastPrice }] : [],
+          },
+        },
+      ],
+    });
+  }, [lastPrice, lastPriceIsRealtime, precision]);
 
   const active = hovered ?? bars[bars.length - 1] ?? null;
 
@@ -249,14 +357,14 @@ export default function ChartCanvas({
         <div className="chart-legend" aria-live="off">
           <span className="legend-symbol">{symbol}</span>
           <span className="legend-label">O</span>
-          <span>{formatPrice(active.open, precision === 4 ? "exchange_rate" : undefined)}</span>
+          <span>{formatPrice(active.open, priceUnit(precision))}</span>
           <span className="legend-label">H</span>
-          <span>{formatPrice(active.high, precision === 4 ? "exchange_rate" : undefined)}</span>
+          <span>{formatPrice(active.high, priceUnit(precision))}</span>
           <span className="legend-label">L</span>
-          <span>{formatPrice(active.low, precision === 4 ? "exchange_rate" : undefined)}</span>
+          <span>{formatPrice(active.low, priceUnit(precision))}</span>
           <span className="legend-label">C</span>
           <span className={active.close >= active.open ? "value-up" : "value-down"}>
-            {formatPrice(active.close, precision === 4 ? "exchange_rate" : undefined)}
+            {formatPrice(active.close, priceUnit(precision))}
           </span>
           <span className="legend-label">VOL</span>
           <span>{formatCompact(active.volume)}</span>

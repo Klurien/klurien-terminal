@@ -2909,19 +2909,6 @@ kbd {
   color: var(--accent);
 }
 
-.lwc-attribution {
-  color: var(--text-muted);
-  text-transform: none;
-  letter-spacing: 0.02em;
-}
-
-.lwc-attribution a {
-  color: var(--text-soft);
-  text-decoration: underline;
-  text-decoration-color: #313a46;
-  text-underline-offset: 2px;
-}
-
 /* ---------------------------------------------------------------- command */
 .command-backdrop {
   position: fixed;
@@ -4543,8 +4530,7 @@ kbd {
   }
 
   .status-api-host,
-  .status-sep,
-  .lwc-attribution {
+  .status-sep {
     display: none;
   }
 }

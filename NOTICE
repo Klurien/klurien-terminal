@@ -5,14 +5,13 @@ This product includes software developed by third parties. The notices below
 are provided for attribution and must be preserved in distributions.
 
 --------------------------------------------------------------------------
-TradingView Lightweight Charts 5.4.0
-Created by TradingView, Inc.
+Apache ECharts 6.1.0
 Licensed under the Apache License, Version 2.0.
-https://www.tradingview.com/lightweight-charts/
-https://github.com/tradingview/lightweight-charts
+https://echarts.apache.org/
+https://github.com/apache/echarts
 
-The user interface displays "Charts by TradingView" with a link to
-https://www.tradingview.com/ as required by the attribution terms.
+ECharts is used as the chart renderer. Apache-2.0 requires preservation of
+the copyright and license notice; it does not require a visible UI badge.
 
 --------------------------------------------------------------------------
 Next.js, React, Tailwind CSS, FastAPI, SQLAlchemy, Pydantic, httpx,

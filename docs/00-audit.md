@@ -9,7 +9,7 @@ memory.
 | --- | --- | --- | --- | --- |
 | OpenBB | 5.0.0 | Apache-2.0 | Open-source financial data platform with a provider abstraction layer and a research workspace | Provider abstraction and multi-source routing ideas. No code embedded in M1. |
 | Fincept Terminal | current HEAD | AGPL-3.0 | C++20/Qt6 desktop terminal with embedded Python analytics | Functional reference for information density and module layout only. No code copied (AGPL obligations avoided). |
-| TradingView Lightweight Charts | 5.4.0 | Apache-2.0 + attribution requirement | Canvas charting library | Used as a dependency for candle/volume rendering with a visible "Charts by TradingView" attribution. |
+| TradingView Lightweight Charts | 5.4.0 | Apache-2.0 + attribution requirement | Canvas charting library | M1 dependency for candle/volume rendering; superseded by Apache ECharts (see note 4). |
 | QuantLib | 1.44 | Modified BSD | Pricing, curves, instruments and risk analytics | Reference for quantitative concepts; not used in M1. |
 | vectorbt | 1.2.2 | Apache-2.0 **with Commons Clause** | Vectorized backtesting and strategy research | Excluded from shipped product: Commons Clause restricts selling. Revisit with a commercial license or an independent implementation. |
 | Riskfolio-Lib | 7.4.1 | BSD-3-Clause | Portfolio optimization and risk measures | Candidate for the portfolio milestone; not used in M1. |
@@ -26,8 +26,10 @@ memory.
 3. **vectorbt's Commons Clause** makes it unsafe to ship in a commercial
    product without a license. It is deliberately absent from the dependency
    tree.
-4. **Lightweight Charts requires attribution.** A NOTICE entry and a public
-   TradingView link are part of the UI, not optional decoration.
+4. **Chart renderer licensing changed after the audit.** M1 used TradingView
+   Lightweight Charts with a required visible attribution. It has since been
+   replaced by Apache ECharts (Apache-2.0), which requires preserving the
+   NOTICE/copyright text but no visible UI badge.
 
 ## Free-data reality (verified during the audit)
 
