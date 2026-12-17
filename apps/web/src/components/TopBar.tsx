@@ -37,19 +37,6 @@ export default function TopBar({
         </span>
       </div>
 
-      <nav className="topnav" aria-label="Modules">
-        <span className="nav-active">MARKETS</span>
-        <span className="nav-pending">
-          ECONOMICS <em>M3</em>
-        </span>
-        <span className="nav-pending">
-          FILINGS <em>M3</em>
-        </span>
-        <span className="nav-pending">
-          RESEARCH <em>M4</em>
-        </span>
-      </nav>
-
       <button
         className="search-trigger"
         onClick={onOpenSearch}
@@ -58,7 +45,7 @@ export default function TopBar({
         <span className="search-glyph" aria-hidden="true">
           ⌕
         </span>
-        <span className="search-trigger-label">Search instruments</span>
+        <span className="search-trigger-label">Search crypto</span>
         <kbd>⌘K</kbd>
       </button>
 

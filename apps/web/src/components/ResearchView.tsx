@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
+import { CRYPTO_SYMBOLS } from "@/lib/hooks";
 import type {
   CompanyReportRunResult,
   QuantLabResult,
@@ -20,6 +21,7 @@ interface ResearchViewProps {
 }
 
 const RANGES = ["1mo", "3mo", "6mo", "1y"];
+const SUPPORTED_CRYPTO = new Set(CRYPTO_SYMBOLS);
 
 function pct(value: number | null | undefined): string {
   return value == null ? "—" : `${(value * 100).toFixed(2)}%`;
@@ -69,7 +71,15 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
     api
       .researchRuns(controller.signal)
       .then((response) => {
-        setRuns(response.data.runs);
+        setRuns(
+          response.data.runs.filter(
+            (run) =>
+              run.kind !== "company_snapshot" &&
+              (run.inputs.symbols ?? []).every((value) =>
+                SUPPORTED_CRYPTO.has(value.toUpperCase()),
+              ),
+          ),
+        );
         setError(null);
       })
       .catch((caught) => {
@@ -93,6 +103,11 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
     ).slice(0, 3);
     if (symbols.length === 0) {
       setError("Enter at least one symbol.");
+      return;
+    }
+    const unsupported = symbols.filter((value) => !SUPPORTED_CRYPTO.has(value));
+    if (unsupported.length > 0) {
+      setError(`Crypto-only: unsupported ${unsupported.join(", ")}.`);
       return;
     }
     setBusy(true);

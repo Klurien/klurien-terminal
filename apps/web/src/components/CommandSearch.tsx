@@ -4,7 +4,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { assetLabel, assetTone } from "@/lib/format";
+import { CRYPTO_SYMBOLS } from "@/lib/hooks";
 import type { SearchHit } from "@/lib/types";
+
+const SUPPORTED_CRYPTO = new Set(CRYPTO_SYMBOLS);
 
 interface CommandSearchProps {
   open: boolean;
@@ -55,16 +58,10 @@ const BASE_COMMANDS: Command[] = [
     keywords: "crypto bitcoin ethereum binance coinbase kraken orderbook depth",
   },
   {
-    id: "company-view",
-    label: "Open company research",
-    hint: "SEC filings and as-reported statements",
-    keywords: "company sec edgar filings fundamentals statements",
-  },
-  {
     id: "market-view",
-    label: "Open market chart",
+    label: "Open crypto charts",
     hint: "quotes and candles",
-    keywords: "market chart price candles",
+    keywords: "market chart price candles crypto",
   },
   {
     id: "quant-view",
@@ -175,7 +172,12 @@ export default function CommandSearch({
       setError(null);
       try {
         const response = await api.search(trimmed, controller.signal);
-        setResults(response.data.results);
+        setResults(
+          response.data.results.filter(
+            (hit) =>
+              hit.asset_class === "crypto" && SUPPORTED_CRYPTO.has(hit.symbol.toUpperCase()),
+          ),
+        );
         setWarnings(response.meta.warnings);
         setActiveIndex(0);
       } catch (caught) {
@@ -297,7 +299,7 @@ export default function CommandSearch({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Ticker, company, command or panel…"
+            placeholder="Crypto pair, command or panel…"
             autoComplete="off"
             spellCheck={false}
             aria-controls="command-results"
@@ -310,7 +312,7 @@ export default function CommandSearch({
           {query.trim().length === 0 && recentSymbols.length === 0 ? (
             <div className="command-empty">
               <p className="command-hint">
-                Search the curated catalog, run a command, or jump to a recent instrument.
+                Search crypto instruments, run a command, or jump to a recent pair.
               </p>
               <div className="quick-symbols">
                 {QUICK_SYMBOLS.map((symbol) => (

@@ -141,10 +141,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
             <div>
               <span className="state-kicker">MULTI-VENUE SPOT OBSERVATORY</span>
               <h2>{symbol}</h2>
-              <p>
-                Three independent public books, shown as they are. No synthetic consolidated
-                price, no hidden venue substitution.
-              </p>
+              <p>Independent public books. No synthetic consolidated price.</p>
             </div>
             <div className="crypto-head-mid">
               <span>MID · {compareCurrency}</span>
@@ -373,22 +370,12 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
             ) : null}
           </div>
 
-          <div className="crypto-side-block">
-            <span className="provider-section-label">MARKET STRUCTURE</span>
-            <p>
-              Crypto has no consolidated tape. Each venue is shown independently; best bid/ask
-              and dispersion use only same-currency observations.
-            </p>
-          </div>
-
-          <div className="crypto-side-block is-warning">
-            <span className="provider-section-label">DATA CONTRACT</span>
-            <p>
-              Public WebSocket market data, not execution quotes. No orders are placed.
-            </p>
-          </div>
         </aside>
       </div>
+      <p className="crypto-desk-footnote">
+        Public exchange WebSocket data. Not execution quotes. No orders are placed. Best bid/ask
+        and dispersion use same-currency venues only.
+      </p>
     </section>
   );
 }

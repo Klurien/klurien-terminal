@@ -11,7 +11,7 @@
   --text: #d5dbe4;
   --text-soft: #a6afbc;
   --text-muted: #778290;
-  --text-dim: #4f5967;
+  --text-dim: #7b8794;
   --accent: #c9a86a;
   --accent-bright: #e3c98f;
   --accent-dim: #806b45;
@@ -5917,6 +5917,15 @@ kbd {
   line-height: 1.55;
 }
 
+.crypto-desk-footnote {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
 .crypto-side {
   min-width: 0;
   padding: 12px;
@@ -6022,4 +6031,24 @@ kbd {
   .crypto-side {
     padding: 8px;
   }
+}
+
+/* A floor for dense terminal chrome: 6px labels are unreadable on normal
+   displays. Decorative tags can stay smaller; information cannot. */
+.workspace-tabs-note,
+.tape-session,
+.statusbar,
+.provider-section-label,
+.panel-kicker,
+.crypto-toolbar-note,
+.crypto-symbol-note,
+.crypto-head-mid span,
+.crypto-head-mid small,
+.crypto-venue-status,
+.crypto-metric,
+.crypto-hyper-grid span,
+.crypto-hyper-note,
+.chart-price-strip,
+.chart-foot {
+  font-size: 8px;
 }

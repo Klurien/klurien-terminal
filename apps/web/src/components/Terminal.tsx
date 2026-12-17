@@ -8,7 +8,6 @@ import ApiKeysPanel from "./ApiKeysPanel";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
-import CompanyView from "./CompanyView";
 import CryptoView from "./CryptoView";
 import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
@@ -16,13 +15,14 @@ import MarketTape from "./MarketTape";
 import ProvenancePanel from "./ProvenancePanel";
 import QuantLabView from "./QuantLabView";
 import ResearchView from "./ResearchView";
-import ScreenerView from "./ScreenerView";
+
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import {
+  CRYPTO_SYMBOLS,
   hasBinanceRealtime,
   useBars,
   useBinanceTickers,
@@ -33,16 +33,21 @@ import {
 } from "@/lib/hooks";
 
 const MAX_WATCHLIST = 12;
+const KNOWN_CRYPTO = new Set(CRYPTO_SYMBOLS);
+
+function isCryptoSymbol(symbol: string): boolean {
+  return KNOWN_CRYPTO.has(symbol);
+}
 
 const DEFAULT_WATCHLIST = [
-  "AAPL",
-  "MSFT",
-  "NVDA",
-  "SPY",
-  "^GSPC",
   "BTC-USD",
-  "EURUSD=X",
-  "GC=F",
+  "ETH-USD",
+  "SOL-USD",
+  "XRP-USD",
+  "ADA-USD",
+  "DOGE-USD",
+  "AVAX-USD",
+  "LINK-USD",
 ];
 
 const SUB_MINUTE_INTERVALS = new Set(["10s", "15s", "45s"]);
@@ -61,7 +66,7 @@ interface SecondaryPanel {
 
 const DEFAULT_SECONDARY: SecondaryPanel = {
   enabled: false,
-  symbol: "SPY",
+  symbol: "ETH-USD",
   interval: "5m",
   range: "1d",
 };
@@ -80,12 +85,12 @@ function normalizeRange(interval: string, range: string): string {
 
 export default function Terminal() {
   const [storedWatchlist, setStoredWatchlist] = usePersistentState<string[]>(
-    "klurien.watchlist.v1",
+    "klurien.watchlist.v2",
     DEFAULT_WATCHLIST,
   );
   const [storedActive, setStoredActive] = usePersistentState<string>(
-    "klurien.activeSymbol.v1",
-    "AAPL",
+    "klurien.activeSymbol.v2",
+    "BTC-USD",
   );
   // Intraday by default: the free equity feeds are delayed, but a 5-minute
   // series still updates through the session instead of showing one frozen
@@ -95,10 +100,6 @@ export default function Terminal() {
   const [storedRecent, setStoredRecent] = usePersistentState<string[]>(
     "klurien.recentSymbols.v1",
     [],
-  );
-  const [cryptoViewSymbol, setCryptoViewSymbol] = usePersistentState<string>(
-    "klurien.cryptoViewSymbol.v1",
-    "BTC-USD",
   );
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchIntent, setSearchIntent] = useState<SearchIntent>("view");
@@ -122,18 +123,14 @@ export default function Terminal() {
     "klurien.workspaceView.v2",
     "crypto",
   );
-  const workspaceView: "crypto" | "market" | "company" | "screener" | "quant" | "research" =
+  const workspaceView: "crypto" | "market" | "quant" | "research" =
     storedView === "market"
       ? "market"
-      : storedView === "company"
-        ? "company"
-        : storedView === "screener"
-          ? "screener"
-          : storedView === "quant"
-            ? "quant"
-            : storedView === "research"
-              ? "research"
-              : "crypto";
+      : storedView === "quant"
+        ? "quant"
+        : storedView === "research"
+          ? "research"
+          : "crypto";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -158,19 +155,26 @@ export default function Terminal() {
       seen.add(symbol);
       sanitized.push(symbol);
     }
-    return sanitized.slice(0, MAX_WATCHLIST);
+    const cryptoOnly = sanitized.filter(isCryptoSymbol);
+    if (sanitized.length > 0 && cryptoOnly.length === 0) return DEFAULT_WATCHLIST;
+    return cryptoOnly.slice(0, MAX_WATCHLIST);
   }, [storedWatchlist]);
 
-  const active = typeof storedActive === "string" && storedActive.trim()
-    ? storedActive.trim().toUpperCase()
-    : "AAPL";
+  const active =
+    typeof storedActive === "string" &&
+    storedActive.trim() &&
+    isCryptoSymbol(storedActive.trim().toUpperCase())
+      ? storedActive.trim().toUpperCase()
+      : "BTC-USD";
 
   const secondary = useMemo<SecondaryPanel>(() => {
     const raw = (storedSecondary ?? {}) as Partial<SecondaryPanel>;
     return {
       enabled: Boolean(raw.enabled),
       symbol:
-        typeof raw.symbol === "string" && raw.symbol.trim()
+        typeof raw.symbol === "string" &&
+        raw.symbol.trim() &&
+        isCryptoSymbol(cleanSymbol(raw.symbol))
           ? cleanSymbol(raw.symbol)
           : DEFAULT_SECONDARY.symbol,
       interval: typeof raw.interval === "string" ? raw.interval : DEFAULT_SECONDARY.interval,
@@ -196,7 +200,7 @@ export default function Terminal() {
     for (const item of storedRecent) {
       if (typeof item !== "string") continue;
       const symbol = cleanSymbol(item);
-      if (!symbol || seen.has(symbol)) continue;
+      if (!symbol || seen.has(symbol) || !isCryptoSymbol(symbol)) continue;
       seen.add(symbol);
       output.push(symbol);
     }
@@ -206,7 +210,7 @@ export default function Terminal() {
   const selectSymbol = useCallback(
     (raw: string) => {
       const symbol = cleanSymbol(raw);
-      if (!symbol) return;
+      if (!symbol || !isCryptoSymbol(symbol)) return;
       const targetIsSecondary = focusedPanel === "secondary" && secondary.enabled;
       if (targetIsSecondary) {
         updateSecondary({ symbol });
@@ -316,9 +320,6 @@ export default function Terminal() {
       case "admin":
         setAdminOpen(true);
         break;
-      case "company-view":
-        setStoredView("company");
-        break;
       case "crypto-view":
         setStoredView("crypto");
         break;
@@ -359,7 +360,7 @@ export default function Terminal() {
   const addToWatchlist = useCallback(
     (raw: string) => {
       const symbol = cleanSymbol(raw);
-      if (!symbol) return;
+      if (!symbol || !isCryptoSymbol(symbol)) return;
       selectSymbol(symbol);
       if (watchlist.includes(symbol)) return;
       if (watchlist.length >= MAX_WATCHLIST) {
@@ -668,23 +669,7 @@ export default function Terminal() {
               className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
               onClick={() => setStoredView("market")}
             >
-              MARKET
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "company"}
-              className={`workspace-tab ${workspaceView === "company" ? "is-active" : ""}`}
-              onClick={() => setStoredView("company")}
-            >
-              COMPANY RESEARCH
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "screener"}
-              className={`workspace-tab ${workspaceView === "screener" ? "is-active" : ""}`}
-              onClick={() => setStoredView("screener")}
-            >
-              SCREENER
+              CHARTS
             </button>
             <button
               role="tab"
@@ -705,34 +690,16 @@ export default function Terminal() {
             <span className="workspace-tabs-note">
               {workspaceView === "crypto"
                 ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
-                : workspaceView === "company"
-                  ? "SEC EDGAR · AS-REPORTED XBRL"
-                  : workspaceView === "screener"
-                    ? "STORED SEC UNIVERSE · NOT SEC-WIDE"
-                    : workspaceView === "quant"
-                      ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
-                      : workspaceView === "research"
-                        ? "REPRODUCIBLE RUNS · HASHES"
-                        : "DELAYED PUBLIC MARKET DATA"}
+                : workspaceView === "quant"
+                  ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
+                  : workspaceView === "research"
+                    ? "REPRODUCIBLE RUNS · HASHES"
+                    : "CRYPTO CHARTS · INTRADAY DELAYED + LIVE VENUE FEEDS"}
             </span>
           </div>
 
           {workspaceView === "crypto" ? (
-            <CryptoView symbol={cryptoViewSymbol} onSymbolChange={setCryptoViewSymbol} />
-          ) : workspaceView === "company" ? (
-            <CompanyView
-              key={focusSymbol}
-              symbol={focusSymbol}
-              signedIn={Boolean(session.user)}
-              onRequestSignIn={() => setAuthOpen(true)}
-            />
-          ) : workspaceView === "screener" ? (
-            <ScreenerView
-              onOpenCompany={(next) => {
-                setStoredActive(next);
-                setStoredView("company");
-              }}
-            />
+            <CryptoView symbol={active} onSymbolChange={selectSymbol} />
           ) : workspaceView === "quant" ? (
             <QuantLabView
               symbol={focusSymbol}

@@ -31,7 +31,7 @@ export default function Watchlist({
     <aside className="watchlist panel" aria-label="Watchlist">
       <div className="panel-head">
         <div>
-          <span className="panel-kicker">MARKETS</span>
+          <span className="panel-kicker">CRYPTO SPOT</span>
           <h2 className="panel-title">Watchlist</h2>
         </div>
         <span className="panel-count">{String(symbols.length).padStart(2, "0")}</span>
@@ -47,7 +47,8 @@ export default function Watchlist({
         {symbols.map((symbol) => {
           const quote = quotes.bySymbol[symbol.toUpperCase()];
           const error = findError(quotes.errors, symbol);
-          const up = (quote?.data.change_pct ?? 0) >= 0;
+          const change = quote?.data.change_pct ?? null;
+          const tone = change == null ? "" : change >= 0 ? "value-up" : "value-down";
           return (
             <div
               key={symbol}
@@ -68,8 +69,8 @@ export default function Watchlist({
                 <span className="watch-price">
                   {quote ? formatPrice(quote.data.price, quote.meta.units) : error ? "ERR" : quotes.loading ? "···" : "—"}
                 </span>
-                <span className={`watch-change ${up ? "value-up" : "value-down"}`}>
-                  {quote ? formatPct(quote.data.change_pct) : error ? "—" : ""}
+                <span className={`watch-change ${tone}`}>
+                  {quote ? formatPct(change) : error ? "—" : ""}
                 </span>
               </button>
               <button
@@ -86,7 +87,7 @@ export default function Watchlist({
 
         {symbols.length === 0 ? (
           <div className="watch-empty">
-            Watchlist is empty. Use <kbd>⌘K</kbd> to find an instrument.
+            Watchlist is empty. Use <kbd>⌘K</kbd> to find a crypto pair.
           </div>
         ) : null}
       </div>
@@ -95,10 +96,10 @@ export default function Watchlist({
         className="watch-add"
         onClick={onAdd}
         disabled={!canAdd}
-        title={canAdd ? "Search for an instrument to add" : "Watchlist limit is 12 instruments"}
+        title={canAdd ? "Search for a crypto pair to add" : "Watchlist limit is 12 pairs"}
       >
         <span aria-hidden="true">{canAdd ? "＋" : "×"}</span>{" "}
-        {canAdd ? "ADD INSTRUMENT" : "WATCHLIST FULL · 12"}
+        {canAdd ? "ADD CRYPTO PAIR" : "WATCHLIST FULL · 12"}
       </button>
 
       <div className="watch-foot">

@@ -3,9 +3,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "KLURIEN TERMINAL — Market Intelligence",
+  title: "KLURIEN TERMINAL — Crypto Intelligence",
   description:
-    "A provenance-first market terminal: quotes, OHLCV charting, instrument search and explicit data lineage.",
+    "A provenance-first crypto terminal: multi-venue spot books, perpetual context, OHLCV charting and reproducible quantitative research.",
   applicationName: "Klurien Terminal",
   authors: [{ name: "Klurien" }],
   robots: { index: false, follow: false },
