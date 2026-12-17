@@ -235,9 +235,11 @@ export default function CompanyView({ symbol, signedIn, onRequestSignIn }: Compa
   const [comparing, setComparing] = useState(false);
   const [trendMetric, setTrendMetric] = useState("revenue");
   const [trendSelection, setTrendSelection] = useState<string | null>(null);
-  const [savedReport, setSavedReport] = useState<{ id: string; resultHash: string } | null>(
-    null,
-  );
+  const [savedReport, setSavedReport] = useState<{
+    id: string;
+    resultHash: string;
+    key: string;
+  } | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const key = `${symbol}|${period}`;
@@ -358,6 +360,7 @@ export default function CompanyView({ symbol, signedIn, onRequestSignIn }: Compa
         setSavedReport({
           id: envelope.data.run.id,
           resultHash: envelope.data.run.result_hash,
+          key,
         }),
       )
       .catch((caught) => {
@@ -540,7 +543,7 @@ export default function CompanyView({ symbol, signedIn, onRequestSignIn }: Compa
             <button className="toolbar-button" onClick={saveReport} disabled={saving}>
               {saving ? "SAVING…" : signedIn ? "SAVE REPORT" : "SIGN IN TO SAVE"}
             </button>
-            {savedReport ? (
+            {savedReport && savedReport.key === key ? (
               <>
                 <button className="toolbar-button" onClick={exportReport}>
                   EXPORT JSON

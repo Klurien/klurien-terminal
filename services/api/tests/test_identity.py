@@ -72,6 +72,15 @@ def test_register_rejects_duplicate_and_weak_credentials(client: TestClient) -> 
     assert bad_email.status_code == 422
     assert bad_email.json()["error"]["code"] == "invalid_email"
 
+    too_long = "x" * 201
+    echoed = client.post(
+        "/api/v1/auth/register",
+        json={"email": unique_email(), "password": too_long, "display_name": "Long"},
+    )
+    assert echoed.status_code == 422
+    assert too_long not in echoed.text
+    assert all("input" not in field for field in echoed.json()["error"]["fields"])
+
 
 def test_login_failure_is_generic(client: TestClient) -> None:
     email = unique_email()

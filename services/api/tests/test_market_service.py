@@ -173,4 +173,8 @@ def test_resolve_rejects_empty_and_overlong_symbols(db_session: Session) -> None
     with pytest.raises(ProviderError) as long:
         service._resolve("X" * 33)
     assert long.value.code == "invalid_symbol"
+    for hostile in ("../../admin", "AAPL?x=1", "AAPL#fragment", "AAPL/../MSFT"):
+        with pytest.raises(ProviderError) as invalid:
+            service._resolve(hostile)
+        assert invalid.value.code == "invalid_symbol"
     assert service._resolve("aapl")[0] == "AAPL"  # catalog hit is case-insensitive

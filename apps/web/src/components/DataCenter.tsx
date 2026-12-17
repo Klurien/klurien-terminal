@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useProviders } from "@/lib/hooks";
 import { formatUtc, relativeAge } from "@/lib/format";
+import Dialog from "./Dialog";
 
 interface DataCenterProps {
   open: boolean;
@@ -26,14 +27,7 @@ export default function DataCenter({ open, onClose }: DataCenterProps) {
   const envelope = providers.envelope;
 
   return (
-    <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="data-center"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Data center"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <Dialog open={open} label="Data center" className="data-center" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">DATA CENTER · PROVIDERS, CAPABILITIES, FRESHNESS</span>
           <div className="data-center-head-actions">
@@ -199,7 +193,6 @@ export default function DataCenter({ open, onClose }: DataCenterProps) {
             </>
           ) : null}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

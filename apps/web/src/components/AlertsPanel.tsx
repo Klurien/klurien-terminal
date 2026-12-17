@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { formatPct, formatPrice, formatUtc, relativeAge } from "@/lib/format";
 import type { AlertEventRecord, AlertKind, AlertRecord } from "@/lib/types";
+import Dialog from "./Dialog";
 
 interface AlertsPanelProps {
   open: boolean;
@@ -107,14 +108,7 @@ export default function AlertsPanel({
   };
 
   return (
-    <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="alerts-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Alerts"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <Dialog open={open} label="Alerts" className="alerts-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">ALERTS · SERVER-SIDE EVALUATION · IN-APP DELIVERY</span>
           <button className="command-close" onClick={onClose} aria-label="Close alerts">
@@ -267,7 +261,6 @@ export default function AlertsPanel({
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

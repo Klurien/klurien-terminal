@@ -392,15 +392,29 @@ class YahooProvider(MarketDataProvider):
         if price is None:
             price = bars[-1].close
             warnings.append("regularMarketPrice missing; using the latest daily close.")
-        previous_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+        # chartPreviousClose belongs to the start of the requested 5-day window,
+        # not the prior session. Prefer Yahoo's explicit previousClose, then the
+        # prior daily bar, and only then the coarser chart value.
+        previous_close = meta.get("previousClose")
         if previous_close is None and len(bars) >= 2:
             previous_close = bars[-2].close
-            warnings.append("Previous close derived from the prior daily bar.")
+            warnings.append("previousClose missing; derived from the prior daily bar.")
+        if previous_close is None:
+            previous_close = meta.get("chartPreviousClose")
+            if previous_close is not None:
+                warnings.append(
+                    "previousClose missing; chartPreviousClose is from the start of the "
+                    "5-day window and the change is approximate."
+                )
 
         price = float(price)
         previous_close = float(previous_close) if previous_close is not None else None
-        change = price - previous_close if previous_close else None
-        change_pct = (change / previous_close * 100) if change is not None and previous_close else None
+        change = price - previous_close if previous_close not in (None, 0) else None
+        change_pct = (
+            (change / previous_close * 100)
+            if change is not None and previous_close not in (None, 0)
+            else None
+        )
 
         market_time = None
         if meta.get("regularMarketTime"):

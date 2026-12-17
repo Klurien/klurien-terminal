@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
 import {
@@ -10,6 +10,7 @@ import {
   useBinanceDepth,
   useCryptoVenues,
   useHyperliquidMarket,
+  useNow,
   type VenueQuote,
   type VenueStatus,
 } from "@/lib/hooks";
@@ -24,26 +25,41 @@ function venueTone(status: VenueStatus): string {
   return "is-warning";
 }
 
+function effectiveVenueStatus(status: VenueStatus, at: number | null, now: number): VenueStatus {
+  return status === "connected" && at != null && now > 0 && now - at > 20_000
+    ? "stale"
+    : status;
+}
+
 function ageLabel(at: number | null): string {
   if (!at) return "NO TIMESTAMP";
   return formatUtc(new Date(at).toISOString());
 }
 
-export default function CryptoView() {
-  const [symbol, setSymbol] = useState("BTC-USD");
+interface CryptoViewProps {
+  symbol: string;
+  onSymbolChange: (symbol: string) => void;
+}
+
+export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) {
   const venues = useCryptoVenues(symbol);
   const book = useBinanceDepth(symbol);
   const hyperliquid = useHyperliquidMarket(symbol);
+  const now = useNow(5_000);
 
   const venueRows = useMemo(
     () =>
-      Object.keys(VENUE_LABELS).map((venue) => ({
-        venue,
-        label: VENUE_LABELS[venue],
-        quote: venues.byVenue[venue] ?? null,
-        status: venues.statuses[venue] ?? "idle",
-      })),
-    [venues.byVenue, venues.statuses],
+      Object.keys(VENUE_LABELS).map((venue) => {
+        const quote = venues.byVenue[venue] ?? null;
+        const status = venues.statuses[venue] ?? "idle";
+        return {
+          venue,
+          label: VENUE_LABELS[venue],
+          quote,
+          status: effectiveVenueStatus(status, quote?.at ?? null, now),
+        };
+      }),
+    [now, venues.byVenue, venues.statuses],
   );
 
   const priced = venueRows.filter((row): row is typeof row & { quote: VenueQuote } =>
@@ -110,7 +126,7 @@ export default function CryptoView() {
           <button
             key={item}
             className={`crypto-symbol ${symbol === item ? "is-active" : ""}`}
-            onClick={() => setSymbol(item)}
+            onClick={() => onSymbolChange(item)}
             aria-pressed={symbol === item}
           >
             {item.replace("-USD", "")}

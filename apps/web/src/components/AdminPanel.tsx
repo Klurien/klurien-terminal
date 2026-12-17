@@ -9,6 +9,7 @@ import type {
   AdminOverviewEnvelope,
   AdminUser,
 } from "@/lib/types";
+import Dialog from "./Dialog";
 
 interface AdminPanelProps {
   open: boolean;
@@ -66,14 +67,7 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
   };
 
   return (
-    <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="admin-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Administration"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <Dialog open={open} label="Administration" className="admin-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">ADMINISTRATION · OPERATIONS</span>
           <button className="command-close" onClick={onClose} aria-label="Close admin center">
@@ -194,7 +188,6 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
             take effect on the next request; an admin cannot demote or disable their own account.
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

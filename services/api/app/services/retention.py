@@ -29,6 +29,9 @@ def prune_intraday_bar_sets(
         raise ValueError("older_than_days must be at least 1")
     cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
     referenced = select(ResearchRunSource.bar_set_id).where(ResearchRunSource.bar_set_id.is_not(None))
+    # Lock the candidate rows first. A concurrent research run takes a KEY
+    # SHARE lock on the bar set it pins, so this FOR UPDATE waits for that
+    # transaction to commit instead of racing past it.
     ids = list(
         db.execute(
             select(BarSet.id)
@@ -39,14 +42,26 @@ def prune_intraday_bar_sets(
             )
             .order_by(BarSet.retrieved_at)
             .limit(max(1, batch_size))
+            .with_for_update(skip_locked=True)
         )
         .scalars()
         .all()
     )
+    pinned: set[int] = set()
+    if ids:
+        # Re-check after acquiring the locks: a run may have pinned one of
+        # these between the first SELECT and the lock acquisition.
+        pinned = set(
+            db.execute(select(ResearchRunSource.bar_set_id).where(ResearchRunSource.bar_set_id.in_(ids)))
+            .scalars()
+            .all()
+        )
+        ids = [bar_set_id for bar_set_id in ids if bar_set_id not in pinned]
     if ids:
         # price_bars has ON DELETE CASCADE; research references are excluded
         # above, so no reproducibility link can be nulled by this delete.
         db.execute(delete(BarSet).where(BarSet.id.in_(ids)))
+    if ids or pinned:
         db.commit()
     return {
         "deleted": len(ids),

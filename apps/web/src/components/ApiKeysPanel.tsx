@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { formatUtc, relativeAge } from "@/lib/format";
 import type { ApiKeyRecord } from "@/lib/types";
+import Dialog from "./Dialog";
 
 interface ApiKeysPanelProps {
   open: boolean;
@@ -81,8 +82,16 @@ export default function ApiKeysPanel({
     }
   };
 
+  const close = () => {
+    setSecret(null);
+    setCopied(false);
+    setError(null);
+    onClose();
+  };
+
   const revoke = async (key: ApiKeyRecord) => {
     if (busy) return;
+    if (!window.confirm(`Revoke ${key.name}? This cannot be undone.`)) return;
     setBusy(true);
     setError(null);
     try {
@@ -107,17 +116,10 @@ export default function ApiKeysPanel({
   };
 
   return (
-    <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="api-keys-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="API keys"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <Dialog open={open} label="API keys" className="api-keys-panel" onClose={close}>
         <div className="command-head">
           <span className="command-kicker">ACCOUNT · API KEYS</span>
-          <button className="command-close" onClick={onClose} aria-label="Close API keys">
+          <button className="command-close" onClick={close} aria-label="Close API keys">
             ESC
           </button>
         </div>
@@ -231,7 +233,6 @@ export default function ApiKeysPanel({
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

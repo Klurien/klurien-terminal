@@ -140,13 +140,24 @@ async def provider_error_handler(_: Request, exc: ProviderError) -> ORJSONRespon
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, exc: RequestValidationError) -> ORJSONResponse:
+    sensitive = {"password", "secret", "token", "api_key", "authorization"}
+    fields = []
+    for error in exc.errors():
+        item = dict(error)
+        location = " ".join(str(part).lower() for part in item.get("loc", ()))
+        if any(word in location for word in sensitive):
+            # Pydantic echoes the rejected value by default; never return a
+            # password or token in a validation response.
+            item.pop("input", None)
+            item.pop("ctx", None)
+        fields.append(item)
     return ORJSONResponse(
         status_code=422,
         content={
             "error": {
                 "code": "validation_error",
                 "message": "Request parameters failed validation.",
-                "fields": exc.errors(),
+                "fields": fields,
             },
             "request_id": request_id_var.get(),
         },

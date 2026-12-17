@@ -233,6 +233,12 @@ def get_write_user(context: AuthContext = Depends(get_auth_context)) -> User:
 def get_admin_user(context: AuthContext = Depends(get_auth_context)) -> User:
     if context.user.role != "admin":
         raise api_error(403, "forbidden", "Administrator role required.")
+    if context.method != "session":
+        raise api_error(
+            403,
+            "insufficient_scope",
+            "Administrator actions require a signed-in session, not an API key.",
+        )
     return context.user
 
 

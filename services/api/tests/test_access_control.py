@@ -119,3 +119,17 @@ def test_admin_center_requires_role_and_protects_self(client: TestClient) -> Non
         assert promoted.status_code == 200
         assert promoted.json()["data"]["user"]["role"] == "admin"
         assert member_client.get("/api/v1/admin/overview").status_code == 200
+
+    # Even an admin's read-only API key cannot mutate users. Admin writes are
+    # session-only because API-key scopes have no admin capability.
+    admin_key = client.post("/api/v1/api-keys", json={"name": "admin read key", "scopes": ["read"]})
+    assert admin_key.status_code == 201
+    admin_secret = admin_key.json()["data"]["secret"]
+    client.cookies.clear()
+    blocked = client.patch(
+        f"/api/v1/admin/users/{member_id}",
+        json={"role": "member"},
+        headers={"Authorization": f"Bearer {admin_secret}"},
+    )
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "insufficient_scope"

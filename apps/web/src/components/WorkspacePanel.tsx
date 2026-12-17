@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
 import type { WorkspaceRecord } from "@/lib/types";
+import Dialog from "./Dialog";
 
 interface WorkspacePanelProps {
   open: boolean;
@@ -79,14 +80,7 @@ export default function WorkspacePanel({
   };
 
   return (
-    <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="workspace-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Saved workspaces"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <Dialog open={open} label="Saved workspaces" className="workspace-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">WORKSPACES · SAVED LAYOUTS</span>
           <button className="command-close" onClick={onClose} aria-label="Close workspaces">
@@ -159,7 +153,6 @@ export default function WorkspacePanel({
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

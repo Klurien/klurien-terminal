@@ -580,7 +580,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         </div>
                       </details>
                     </>
-                  ) : labResult ? null : (
+                  ) : labResult || companyResult ? null : (
                     <p className="command-hint alert-empty">
                       This run has no stored result (list entries are summaries). Open it again to load
                       the full record.

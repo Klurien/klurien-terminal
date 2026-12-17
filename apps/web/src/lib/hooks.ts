@@ -9,6 +9,7 @@ import type {
   ProvidersEnvelope,
   QuoteEnvelope,
   QuoteError,
+  QuotesEnvelope,
   User,
 } from "./types";
 
@@ -16,6 +17,17 @@ function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   if (error instanceof Error) return error.message;
   return "Unknown error";
+}
+
+export function useNow(intervalMs = 5_000): number {
+  // Starts at 0 so prerendering never reads the clock; the first tick enables
+  // freshness comparisons in the browser.
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
 }
 
 export interface QuotesState {
@@ -51,18 +63,42 @@ export function useQuotes(symbols: string[], refreshTick = 0): QuotesState {
         setState((prev) => ({ ...prev, loading: true, error: null }));
       }
       try {
-        const response = await api.quotes(currentSymbols, controller.signal);
-        if (!active) return;
-        const bySymbol: Record<string, QuoteEnvelope> = {};
-        for (const quote of response.data.quotes) {
-          bySymbol[quote.data.symbol.toUpperCase()] = quote;
+        // The quote endpoint accepts at most 12 symbols. The watchlist can hold
+        // 12 while the focused and secondary instruments add two more, so split
+        // into bounded batches instead of silently dropping symbols.
+        const batches: string[][] = [];
+        for (let index = 0; index < currentSymbols.length; index += 12) {
+          batches.push(currentSymbols.slice(index, index + 12));
         }
+        const settled = await Promise.allSettled(
+          batches.map((batch) => api.quotes(batch, controller.signal)),
+        );
+        if (!active) return;
+        const fulfilled = settled.filter(
+          (item): item is PromiseFulfilledResult<QuotesEnvelope> => item.status === "fulfilled",
+        );
+        if (fulfilled.length === 0) {
+          const first = settled[0];
+          throw first?.status === "rejected" ? first.reason : new Error("Quote request failed.");
+        }
+        const bySymbol: Record<string, QuoteEnvelope> = {};
+        const quoteErrors: QuoteError[] = [];
+        let retrievedAt: string | null = null;
+        for (const item of fulfilled) {
+          for (const quote of item.value.data.quotes) {
+            bySymbol[quote.data.symbol.toUpperCase()] = quote;
+          }
+          quoteErrors.push(...item.value.data.errors);
+          const stamp = item.value.meta.retrieved_at;
+          if (stamp && (retrievedAt == null || stamp > retrievedAt)) retrievedAt = stamp;
+        }
+        const failedBatches = settled.length - fulfilled.length;
         setState({
           bySymbol,
-          errors: response.data.errors,
+          errors: quoteErrors,
           loading: false,
-          error: null,
-          retrievedAt: response.meta.retrieved_at,
+          error: failedBatches ? `${failedBatches} quote batch(es) failed.` : null,
+          retrievedAt,
         });
       } catch (error) {
         if (!active || (error instanceof DOMException && error.name === "AbortError")) return;
@@ -272,7 +308,8 @@ export type VenueStatus =
   | "connected"
   | "reconnecting"
   | "unavailable"
-  | "not_listed";
+  | "not_listed"
+  | "stale";
 
 export interface VenueQuote {
   venue: string;
@@ -901,6 +938,7 @@ export function useBars(
   const displayKey = `${symbol}|${interval}|${range}`;
   const [autoTick, setAutoTick] = useState(0);
   const requestKey = `${displayKey}|${refreshTick}|${autoTick}`;
+  const inFlightKey = useRef<string | null>(null);
   const [snapshot, setSnapshot] = useState<BarsSnapshot>({
     requestKey: "",
     displayKey: "",
@@ -911,7 +949,11 @@ export function useBars(
   useEffect(() => {
     if (!symbol || !live) return;
     const id = window.setInterval(() => {
-      if (document.visibilityState === "visible") setAutoTick((tick) => tick + 1);
+      // Never cancel a slow request just to start another one. The next tick
+      // is skipped while the current request is still in flight.
+      if (document.visibilityState === "visible" && !inFlightKey.current) {
+        setAutoTick((tick) => tick + 1);
+      }
     }, barRefreshMs(interval));
     return () => window.clearInterval(id);
   }, [symbol, interval, live]);
@@ -921,6 +963,7 @@ export function useBars(
     const controller = new AbortController();
     const requested = requestKey;
     const shown = displayKey;
+    inFlightKey.current = requested;
     api
       .ohlcv(symbol, interval, range, controller.signal)
       .then((envelope) =>
@@ -936,6 +979,9 @@ export function useBars(
           envelope: previous.displayKey === shown ? previous.envelope : null,
           error: errorMessage(error),
         }));
+      })
+      .finally(() => {
+        if (inFlightKey.current === requested) inFlightKey.current = null;
       });
     return () => controller.abort();
   }, [requestKey, symbol, interval, range, displayKey]);

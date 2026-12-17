@@ -96,6 +96,10 @@ export default function Terminal() {
     "klurien.recentSymbols.v1",
     [],
   );
+  const [cryptoViewSymbol, setCryptoViewSymbol] = usePersistentState<string>(
+    "klurien.cryptoViewSymbol.v1",
+    "BTC-USD",
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchIntent, setSearchIntent] = useState<SearchIntent>("view");
   const [notice, setNotice] = useState<string | null>(null);
@@ -248,7 +252,7 @@ export default function Terminal() {
     if (secondary.enabled) add(secondary.symbol);
     add(active);
     watchlist.forEach(add);
-    return ordered.slice(0, MAX_WATCHLIST);
+    return ordered;
   }, [active, focusSymbol, secondary.enabled, secondary.symbol, watchlist]);
 
   const quotes = useQuotes(quoteSymbols, refreshTick);
@@ -266,6 +270,8 @@ export default function Terminal() {
 
   const activeQuote = quotes.bySymbol[focusSymbol.toUpperCase()];
   const activeRealtime = realtime.bySymbol[focusSymbol.toUpperCase()] ?? null;
+  const panelAQuote = quotes.bySymbol[active.toUpperCase()] ?? null;
+  const panelARealtime = realtime.bySymbol[active.toUpperCase()] ?? null;
   const secondaryQuote = secondary.enabled
     ? (quotes.bySymbol[secondary.symbol.toUpperCase()] ?? null)
     : null;
@@ -273,6 +279,7 @@ export default function Terminal() {
     ? (realtime.bySymbol[secondary.symbol.toUpperCase()] ?? null)
     : null;
   const activeRealtimeStatus = hasBinanceRealtime(focusSymbol) ? realtime.status : "idle";
+  const panelARealtimeStatus = hasBinanceRealtime(active) ? realtime.status : "idle";
   const secondaryRealtimeStatus =
     secondary.enabled && hasBinanceRealtime(secondary.symbol) ? realtime.status : "idle";
   const activeQuoteError = quotes.errors.find(
@@ -632,17 +639,19 @@ export default function Terminal() {
         />
 
         <section className="workspace" aria-label="Market workspace">
-          <InstrumentHeader
-            symbol={focusSymbol}
-            bars={focusBars}
-            quotes={quotes}
-            quoteError={activeQuoteError}
-            realtime={activeRealtime}
-            realtimeStatus={activeRealtimeStatus}
-            inWatchlist={inWatchlist}
-            watchLimitReached={watchLimitReached}
-            onToggleWatch={toggleWatch}
-          />
+          {workspaceView === "crypto" ? null : (
+            <InstrumentHeader
+              symbol={focusSymbol}
+              bars={focusBars}
+              quotes={quotes}
+              quoteError={activeQuoteError}
+              realtime={activeRealtime}
+              realtimeStatus={activeRealtimeStatus}
+              inWatchlist={inWatchlist}
+              watchLimitReached={watchLimitReached}
+              onToggleWatch={toggleWatch}
+            />
+          )}
 
           <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
             <button
@@ -709,9 +718,10 @@ export default function Terminal() {
           </div>
 
           {workspaceView === "crypto" ? (
-            <CryptoView />
+            <CryptoView symbol={cryptoViewSymbol} onSymbolChange={setCryptoViewSymbol} />
           ) : workspaceView === "company" ? (
             <CompanyView
+              key={focusSymbol}
               symbol={focusSymbol}
               signedIn={Boolean(session.user)}
               onRequestSignIn={() => setAuthOpen(true)}
@@ -789,9 +799,9 @@ export default function Terminal() {
               live={live}
               onToggleLive={() => setLive((value) => !value)}
               allowSubMinute={bars.envelope?.meta.provider === "binance"}
-              quote={activeQuote ?? null}
-              realtime={activeRealtime}
-              realtimeStatus={activeRealtimeStatus}
+              quote={panelAQuote}
+              realtime={panelARealtime}
+              realtimeStatus={panelARealtimeStatus}
               panelLabel="PANEL A · PRIMARY"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}

@@ -15,6 +15,7 @@ import {
 } from "@/lib/format";
 import {
   barRefreshMs,
+  useNow,
   type BarsState,
   type RealtimeStatus,
   type RealtimeTicker,
@@ -149,7 +150,11 @@ export default function ChartPanel({
   const refreshSeconds = Math.round(barRefreshMs(interval) / 1000);
   const qualityStatus = meta?.quality?.status ?? "unknown";
   const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
-  const realtimeIsCurrent = realtime !== null && realtimeStatus === "connected";
+  const now = useNow(5_000);
+  const realtimeIsCurrent =
+    realtime !== null &&
+    realtimeStatus === "connected" &&
+    (now === 0 || now - realtime.at < 15_000);
   const lastPrice = realtimeIsCurrent ? realtime.price : (quote?.data.price ?? null);
   const lastPriceAt = realtimeIsCurrent
     ? new Date(realtime.at).toISOString()
@@ -166,7 +171,7 @@ export default function ChartPanel({
       : "NO QUOTE";
   const wsStatusLabel =
     realtimeStatus !== "idle" && !realtimeIsCurrent
-      ? `WS ${realtimeStatus.toUpperCase()}`
+      ? `WS ${realtimeStatus === "connected" ? "STALE" : realtimeStatus.toUpperCase()}`
       : null;
 
   return (

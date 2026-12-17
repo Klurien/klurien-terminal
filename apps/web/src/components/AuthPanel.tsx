@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
+import Dialog from "./Dialog";
 
 interface AuthPanelProps {
   open: boolean;
@@ -46,14 +47,7 @@ export default function AuthPanel({ open, onClose, onSuccess }: AuthPanelProps) 
   };
 
   return (
-    <div className="command-backdrop" role="presentation" onMouseDown={onClose}>
-      <div
-        className="auth-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Sign in to Klurien"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
+    <Dialog open={open} label="Sign in to Klurien" className="auth-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">KLURIEN IDENTITY</span>
           <button className="command-close" onClick={onClose} aria-label="Close sign in">
@@ -137,7 +131,6 @@ export default function AuthPanel({ open, onClose, onSuccess }: AuthPanelProps) 
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Dialog>
   );
 }

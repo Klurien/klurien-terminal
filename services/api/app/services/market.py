@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -22,6 +23,10 @@ from app.services.resilience import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Same contract as watchlists/alerts: canonical instrument symbols only, never
+# path fragments or query delimiters that a provider could interpolate into a URL.
+_SYMBOL_RE = re.compile(r"^[A-Z0-9^=._-]{1,32}$")
 
 BAR_CACHE_TTL_S = {
     "1d": 900,
@@ -62,6 +67,13 @@ class MarketService:
             raise ProviderError(
                 "invalid_symbol",
                 "Symbol is too long.",
+                provider="klurien",
+                status_code=422,
+            )
+        if not _SYMBOL_RE.fullmatch(symbol.upper()):
+            raise ProviderError(
+                "invalid_symbol",
+                f"'{raw_symbol}' is not a valid instrument symbol.",
                 provider="klurien",
                 status_code=422,
             )

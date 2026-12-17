@@ -9,11 +9,12 @@ import {
   formatPrice,
   formatUtc,
 } from "@/lib/format";
-import type {
-  BarsState,
-  QuotesState,
-  RealtimeStatus,
-  RealtimeTicker,
+import {
+  useNow,
+  type BarsState,
+  type QuotesState,
+  type RealtimeStatus,
+  type RealtimeTicker,
 } from "@/lib/hooks";
 import type { QuoteError } from "@/lib/types";
 
@@ -45,7 +46,13 @@ export default function InstrumentHeader({
   const instrument = meta?.instrument;
   const name = instrument?.name ?? symbol;
   const units = meta?.units ?? instrument?.units ?? "price";
-  const realtimeCurrent = realtime !== null && realtimeStatus === "connected" ? realtime : null;
+  const now = useNow(5_000);
+  const realtimeCurrent =
+    realtime !== null &&
+    realtimeStatus === "connected" &&
+    (now === 0 || now - realtime.at < 15_000)
+      ? realtime
+      : null;
   const previousClose = quote?.data.previous_close ?? null;
   const price = realtimeCurrent?.price ?? quote?.data.price ?? null;
   const change =

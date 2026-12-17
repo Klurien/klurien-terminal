@@ -74,6 +74,23 @@ function priceUnit(precision: number): string | undefined {
   return precision === 4 ? "exchange_rate" : undefined;
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
+}
+
 function tooltipFor(
   params: unknown,
   bars: Bar[],
@@ -91,7 +108,7 @@ function tooltipFor(
   const bar = bars[index];
   const unit = priceUnit(precision);
   return [
-    `<b>${symbol}</b> <span style="color:#77808f">${labelFor(toTime(bar.time), isIntraday)}</span>`,
+    `<b>${escapeHtml(symbol)}</b> <span style="color:#77808f">${labelFor(toTime(bar.time), isIntraday)}</span>`,
     `O ${formatPrice(bar.open, unit)} &nbsp; H ${formatPrice(bar.high, unit)}`,
     `L ${formatPrice(bar.low, unit)} &nbsp; C ${formatPrice(bar.close, unit)}`,
     `VOL ${formatCompact(bar.volume)}`,
@@ -245,6 +262,7 @@ function chartOption(
         },
       },
       {
+        id: "volume",
         name: "Volume",
         type: "bar",
         xAxisIndex: 1,
@@ -271,9 +289,14 @@ export default function ChartCanvas({
 }: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
+  const barsRef = useRef(bars);
   const lastPriceRef = useRef(lastPrice);
   const lastPriceIsRealtimeRef = useRef(lastPriceIsRealtime);
   const [hovered, setHovered] = useState<Bar | null>(null);
+
+  useEffect(() => {
+    barsRef.current = bars;
+  }, [bars]);
 
   useEffect(() => {
     lastPriceRef.current = lastPrice;
@@ -282,13 +305,14 @@ export default function ChartCanvas({
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || bars.length === 0) return;
+    const initialBars = barsRef.current;
+    if (!container || initialBars.length === 0) return;
 
     const chart = echarts.init(container, undefined, { renderer: "canvas" });
     chartRef.current = chart;
     chart.setOption(
       chartOption(
-        bars,
+        initialBars,
         symbol,
         precision,
         isIntraday,
@@ -299,7 +323,7 @@ export default function ChartCanvas({
 
     const handleShowTip = (event: unknown) => {
       const index = (event as { dataIndex?: number }).dataIndex;
-      setHovered(typeof index === "number" ? (bars[index] ?? null) : null);
+      setHovered(typeof index === "number" ? (barsRef.current[index] ?? null) : null);
     };
     const handleHideTip = () => setHovered(null);
     chart.on("showTip", handleShowTip);
@@ -316,6 +340,34 @@ export default function ChartCanvas({
       chartRef.current = null;
       setHovered(null);
     };
+  }, [isIntraday, precision, symbol]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const labels = bars.map((bar) => labelFor(toTime(bar.time), isIntraday));
+    chart.setOption({
+      xAxis: [{ data: labels }, { data: labels }],
+      tooltip: {
+        formatter: (params: unknown) => tooltipFor(params, bars, symbol, precision, isIntraday),
+      },
+      series: [
+        {
+          id: "candles",
+          data: bars.map((bar) => [bar.open, bar.close, bar.low, bar.high]),
+        },
+        {
+          id: "volume",
+          data: bars.map((bar) => ({
+            value: bar.volume ?? 0,
+            itemStyle: {
+              color:
+                bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
+            },
+          })),
+        },
+      ],
+    });
   }, [bars, isIntraday, precision, symbol]);
 
   useEffect(() => {
