@@ -9,6 +9,7 @@ import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
 import CompanyView from "./CompanyView";
+import CryptoView from "./CryptoView";
 import DataCenter from "./DataCenter";
 import InstrumentHeader from "./InstrumentHeader";
 import MarketTape from "./MarketTape";
@@ -114,19 +115,21 @@ export default function Terminal() {
   const [splitPct, setSplitPct] = usePersistentState<number>("klurien.splitPct.v1", 50);
   const [linkPanels, setLinkPanels] = usePersistentState<boolean>("klurien.linkPanels.v1", false);
   const [storedView, setStoredView] = usePersistentState<string>(
-    "klurien.workspaceView.v1",
-    "market",
+    "klurien.workspaceView.v2",
+    "crypto",
   );
-  const workspaceView: "market" | "company" | "screener" | "quant" | "research" =
-    storedView === "company"
-      ? "company"
-      : storedView === "screener"
-        ? "screener"
-        : storedView === "quant"
-          ? "quant"
-          : storedView === "research"
-            ? "research"
-            : "market";
+  const workspaceView: "crypto" | "market" | "company" | "screener" | "quant" | "research" =
+    storedView === "market"
+      ? "market"
+      : storedView === "company"
+        ? "company"
+        : storedView === "screener"
+          ? "screener"
+          : storedView === "quant"
+            ? "quant"
+            : storedView === "research"
+              ? "research"
+              : "crypto";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -308,6 +311,9 @@ export default function Terminal() {
         break;
       case "company-view":
         setStoredView("company");
+        break;
+      case "crypto-view":
+        setStoredView("crypto");
         break;
       case "market-view":
         setStoredView("market");
@@ -494,6 +500,7 @@ export default function Terminal() {
         setSplitPct(Math.min(75, Math.max(25, layout.splitPct)));
       }
       if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
+      if (layout.workspaceView === "crypto") setStoredView("crypto");
       if (layout.workspaceView === "company") setStoredView("company");
       if (layout.workspaceView === "screener") setStoredView("screener");
       if (layout.workspaceView === "quant") setStoredView("quant");
@@ -640,6 +647,14 @@ export default function Terminal() {
           <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
             <button
               role="tab"
+              aria-selected={workspaceView === "crypto"}
+              className={`workspace-tab ${workspaceView === "crypto" ? "is-active" : ""}`}
+              onClick={() => setStoredView("crypto")}
+            >
+              CRYPTO DESK
+            </button>
+            <button
+              role="tab"
               aria-selected={workspaceView === "market"}
               className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
               onClick={() => setStoredView("market")}
@@ -679,19 +694,23 @@ export default function Terminal() {
               RESEARCH LOG
             </button>
             <span className="workspace-tabs-note">
-              {workspaceView === "company"
-                ? "SEC EDGAR · AS-REPORTED XBRL"
-                : workspaceView === "screener"
-                  ? "STORED SEC UNIVERSE · NOT SEC-WIDE"
-                  : workspaceView === "quant"
-                    ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
-                    : workspaceView === "research"
-                      ? "REPRODUCIBLE RUNS · HASHES"
-                      : "DELAYED PUBLIC MARKET DATA"}
+              {workspaceView === "crypto"
+                ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
+                : workspaceView === "company"
+                  ? "SEC EDGAR · AS-REPORTED XBRL"
+                  : workspaceView === "screener"
+                    ? "STORED SEC UNIVERSE · NOT SEC-WIDE"
+                    : workspaceView === "quant"
+                      ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
+                      : workspaceView === "research"
+                        ? "REPRODUCIBLE RUNS · HASHES"
+                        : "DELAYED PUBLIC MARKET DATA"}
             </span>
           </div>
 
-          {workspaceView === "company" ? (
+          {workspaceView === "crypto" ? (
+            <CryptoView />
+          ) : workspaceView === "company" ? (
             <CompanyView
               symbol={focusSymbol}
               signedIn={Boolean(session.user)}

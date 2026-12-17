@@ -266,6 +266,597 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
   };
 }
 
+export type VenueStatus =
+  | "idle"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "unavailable"
+  | "not_listed";
+
+export interface VenueQuote {
+  venue: string;
+  label: string;
+  symbol: string;
+  quoteCurrency: string;
+  price: number;
+  bid: number | null;
+  ask: number | null;
+  at: number;
+}
+
+export interface CryptoVenuesState {
+  byVenue: Record<string, VenueQuote>;
+  statuses: Record<string, VenueStatus>;
+  detail: string | null;
+}
+
+export const VENUE_LABELS: Record<string, string> = {
+  binance: "BINANCE",
+  coinbase: "COINBASE",
+  kraken: "KRAKEN",
+};
+
+// USD-quoted spot pairs on public exchange WebSockets. A missing venue means
+// the asset is not offered there and is shown as NOT LISTED, never substituted.
+export const CRYPTO_VENUES: Record<
+  string,
+  { binance?: string; coinbase?: string; kraken?: string }
+> = {
+  "BTC-USD": { binance: "BTCUSDT", coinbase: "BTC-USD", kraken: "BTC/USD" },
+  "ETH-USD": { binance: "ETHUSDT", coinbase: "ETH-USD", kraken: "ETH/USD" },
+  "SOL-USD": { binance: "SOLUSDT", coinbase: "SOL-USD", kraken: "SOL/USD" },
+  "XRP-USD": { binance: "XRPUSDT", coinbase: "XRP-USD", kraken: "XRP/USD" },
+  "ADA-USD": { binance: "ADAUSDT", coinbase: "ADA-USD", kraken: "ADA/USD" },
+  "DOGE-USD": { binance: "DOGEUSDT", coinbase: "DOGE-USD", kraken: "DOGE/USD" },
+  "BNB-USD": { binance: "BNBUSDT" },
+  "AVAX-USD": { binance: "AVAXUSDT", coinbase: "AVAX-USD", kraken: "AVAX/USD" },
+  "LINK-USD": { binance: "LINKUSDT", coinbase: "LINK-USD", kraken: "LINK/USD" },
+  "DOT-USD": { binance: "DOTUSDT", coinbase: "DOT-USD", kraken: "DOT/USD" },
+  "LTC-USD": { binance: "LTCUSDT", coinbase: "LTC-USD", kraken: "LTC/USD" },
+  "BCH-USD": { binance: "BCHUSDT", coinbase: "BCH-USD", kraken: "BCH/USD" },
+};
+
+export const CRYPTO_SYMBOLS = Object.keys(CRYPTO_VENUES);
+
+interface CryptoVenuesInternal extends CryptoVenuesState {
+  key: string;
+}
+
+function venueTimestamp(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return Date.now();
+}
+
+export function useCryptoVenues(symbol: string): CryptoVenuesState {
+  const key = symbol.toUpperCase();
+  const [state, setState] = useState<CryptoVenuesInternal>({
+    key: "",
+    byVenue: {},
+    statuses: {},
+    detail: null,
+  });
+
+  useEffect(() => {
+    const mapping = CRYPTO_VENUES[key];
+    if (!mapping) return;
+
+    let disposed = false;
+    const sockets: Record<string, WebSocket | null> = {};
+    const reconnectTimers: Record<string, number | undefined> = {};
+    const attempts: Record<string, number> = {};
+    const pending: Record<string, VenueQuote> = {};
+    const latest: Record<string, VenueQuote> = {};
+
+    const flush = () => {
+      const entries = Object.entries(pending);
+      if (entries.length === 0) return;
+      for (const [venue, quote] of entries) {
+        latest[venue] = quote;
+        delete pending[venue];
+      }
+      setState((previous) => ({
+        ...previous,
+        key,
+        byVenue: { ...previous.byVenue, ...latest },
+      }));
+    };
+    const flushTimer = window.setInterval(flush, 500);
+
+    const publish = (venue: string, quote: VenueQuote) => {
+      pending[venue] = quote;
+    };
+
+    const setStatus = (venue: string, status: VenueStatus, detail: string | null = null) => {
+      setState((previous) => ({
+        ...previous,
+        key,
+        statuses: { ...previous.statuses, [venue]: status },
+        detail: detail ?? previous.detail,
+      }));
+    };
+
+    const connect = (venue: string) => {
+      if (disposed) return;
+      const venueSymbol = mapping[venue as keyof typeof mapping];
+      if (!venueSymbol) return;
+      let socket: WebSocket;
+      try {
+        if (venue === "binance") {
+          socket = new WebSocket(
+            `wss://stream.binance.com:9443/ws/${venueSymbol.toLowerCase()}@ticker`,
+          );
+        } else if (venue === "coinbase") {
+          socket = new WebSocket("wss://ws-feed.exchange.coinbase.com");
+        } else {
+          socket = new WebSocket("wss://ws.kraken.com/v2");
+        }
+      } catch {
+        setStatus(venue, "unavailable", `${VENUE_LABELS[venue]} WebSocket could not be created.`);
+        return;
+      }
+      sockets[venue] = socket;
+      socket.onopen = () => {
+        if (disposed || sockets[venue] !== socket) return;
+        attempts[venue] = 0;
+        if (venue === "coinbase") {
+          socket.send(
+            JSON.stringify({
+              type: "subscribe",
+              product_ids: [venueSymbol],
+              channels: ["ticker"],
+            }),
+          );
+        } else if (venue === "kraken") {
+          socket.send(
+            JSON.stringify({
+              method: "subscribe",
+              params: { channel: "ticker", symbol: [venueSymbol] },
+            }),
+          );
+        }
+        setStatus(venue, "connected");
+      };
+      socket.onmessage = (event) => {
+        if (disposed || sockets[venue] !== socket) return;
+        try {
+          const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
+          let price: number | null = null;
+          let bid: number | null = null;
+          let ask: number | null = null;
+          let at = Date.now();
+          if (venue === "binance") {
+            price = Number(payload.c);
+            bid = Number(payload.b);
+            ask = Number(payload.a);
+            at = venueTimestamp(payload.E);
+          } else if (venue === "coinbase" && payload.type === "ticker") {
+            price = Number(payload.price);
+            bid = Number(payload.best_bid);
+            ask = Number(payload.best_ask);
+            at = venueTimestamp(payload.time);
+          } else if (venue === "kraken" && payload.channel === "ticker") {
+            const rows = Array.isArray(payload.data) ? payload.data : [];
+            const row = rows[0] as Record<string, unknown> | undefined;
+            if (row) {
+              price = Number(row.last);
+              bid = Number(row.bid);
+              ask = Number(row.ask);
+              at = venueTimestamp(row.timestamp);
+            }
+          }
+          if (price == null || !Number.isFinite(price) || price <= 0) return;
+          publish(venue, {
+            venue,
+            label: VENUE_LABELS[venue] ?? venue.toUpperCase(),
+            symbol: venueSymbol,
+            quoteCurrency: venue === "binance" ? "USDT" : "USD",
+            price,
+            bid: bid != null && Number.isFinite(bid) ? bid : null,
+            ask: ask != null && Number.isFinite(ask) ? ask : null,
+            at,
+          });
+        } catch {
+          // A malformed frame is ignored; the next valid update replaces it.
+        }
+      };
+      socket.onerror = () => {
+        if (disposed || sockets[venue] !== socket) return;
+        setStatus(venue, "unavailable", `${VENUE_LABELS[venue]} stream could not connect.`);
+      };
+      socket.onclose = () => {
+        if (disposed || sockets[venue] !== socket) return;
+        attempts[venue] = (attempts[venue] ?? 0) + 1;
+        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempts[venue], 5));
+        setStatus(venue, "reconnecting", `${VENUE_LABELS[venue]} disconnected; retrying.`);
+        reconnectTimers[venue] = window.setTimeout(() => connect(venue), delay);
+      };
+    };
+
+    for (const venue of Object.keys(VENUE_LABELS)) connect(venue);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(flushTimer);
+      for (const timer of Object.values(reconnectTimers)) {
+        if (timer) window.clearTimeout(timer);
+      }
+      for (const socket of Object.values(sockets)) socket?.close();
+    };
+  }, [key]);
+
+  const mapping = CRYPTO_VENUES[key] ?? {};
+  const statuses: Record<string, VenueStatus> = {};
+  for (const venue of Object.keys(VENUE_LABELS)) {
+    statuses[venue] = mapping[venue as keyof typeof mapping]
+      ? state.key === key
+        ? (state.statuses[venue] ?? "connecting")
+        : "connecting"
+      : "not_listed";
+  }
+  const byVenue = Object.fromEntries(
+    Object.entries(state.byVenue).filter(
+      ([venue, quote]) =>
+        state.key === key && mapping[venue as keyof typeof mapping] === quote.symbol,
+    ),
+  );
+  return {
+    byVenue,
+    statuses,
+    detail: state.key === key ? state.detail : null,
+  };
+}
+
+export interface OrderBookLevel {
+  price: number;
+  size: number;
+  total: number;
+}
+
+export interface OrderBookState {
+  bids: OrderBookLevel[];
+  asks: OrderBookLevel[];
+  at: number | null;
+  status: VenueStatus;
+}
+
+interface OrderBookInternal extends OrderBookState {
+  stream: string;
+}
+
+export function useBinanceDepth(symbol: string): OrderBookState {
+  const key = symbol.toUpperCase();
+  const stream = CRYPTO_VENUES[key]?.binance ?? "";
+  const [state, setState] = useState<OrderBookInternal>({
+    stream: "",
+    bids: [],
+    asks: [],
+    at: null,
+    status: "idle",
+  });
+
+  useEffect(() => {
+    if (!stream) return;
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let attempt = 0;
+    let pending: { bids: OrderBookLevel[]; asks: OrderBookLevel[]; at: number } | null = null;
+
+    const flush = () => {
+      if (!pending) return;
+      const next = pending;
+      pending = null;
+      setState({
+        stream,
+        bids: next.bids,
+        asks: next.asks,
+        at: next.at,
+        status: "connected",
+      });
+    };
+    const flushTimer = window.setInterval(flush, 250);
+
+    const connect = () => {
+      if (disposed) return;
+      socket = new WebSocket(
+        `wss://stream.binance.com:9443/ws/${stream.toLowerCase()}@depth20@100ms`,
+      );
+      socket.onopen = () => {
+        attempt = 0;
+      };
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(String(event.data)) as {
+            bids?: Array<[string, string]>;
+            asks?: Array<[string, string]>;
+          };
+          const rows = (values: Array<[string, string]> | undefined, ascending: boolean) => {
+            const levels: OrderBookLevel[] = [];
+            let total = 0;
+            const sorted = [...(values ?? [])].sort((a, b) =>
+              ascending ? Number(a[0]) - Number(b[0]) : Number(b[0]) - Number(a[0]),
+            );
+            for (const [priceText, sizeText] of sorted) {
+              const price = Number(priceText);
+              const size = Number(sizeText);
+              if (!Number.isFinite(price) || !Number.isFinite(size) || size <= 0) continue;
+              total += size;
+              levels.push({ price, size, total });
+            }
+            return levels;
+          };
+          pending = {
+            bids: rows(payload.bids, false),
+            asks: rows(payload.asks, true),
+            at: Date.now(),
+          };
+        } catch {
+          // Ignore malformed frames.
+        }
+      };
+      socket.onerror = () => {
+        setState((previous) => ({ ...previous, stream, status: "unavailable" }));
+      };
+      socket.onclose = () => {
+        if (disposed) return;
+        attempt += 1;
+        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+        setState((previous) => ({ ...previous, stream, status: "reconnecting" }));
+        reconnectTimer = window.setTimeout(connect, delay);
+      };
+    };
+    connect();
+
+    return () => {
+      disposed = true;
+      window.clearInterval(flushTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [stream]);
+
+  if (!stream) return { bids: [], asks: [], at: null, status: "idle" };
+  if (state.stream !== stream) {
+    return { bids: [], asks: [], at: null, status: "connecting" };
+  }
+  return { bids: state.bids, asks: state.asks, at: state.at, status: state.status };
+}
+
+export const HYPERLIQUID_COINS: Record<string, string> = {
+  "BTC-USD": "BTC",
+  "ETH-USD": "ETH",
+  "SOL-USD": "SOL",
+  "XRP-USD": "XRP",
+  "ADA-USD": "ADA",
+  "DOGE-USD": "DOGE",
+  "AVAX-USD": "AVAX",
+  "LINK-USD": "LINK",
+  "DOT-USD": "DOT",
+  "LTC-USD": "LTC",
+  "BCH-USD": "BCH",
+};
+
+export interface HyperliquidMarketState {
+  coin: string;
+  mid: number | null;
+  mark: number | null;
+  oracle: number | null;
+  funding: number | null;
+  openInterest: number | null;
+  dayVolume: number | null;
+  at: number | null;
+  status: VenueStatus;
+  detail: string | null;
+}
+
+interface HyperliquidInternal extends HyperliquidMarketState {
+  requestCoin: string;
+}
+
+export function useHyperliquidMarket(symbol: string): HyperliquidMarketState {
+  const coin = HYPERLIQUID_COINS[symbol.toUpperCase()] ?? "";
+  const [state, setState] = useState<HyperliquidInternal>({
+    requestCoin: "",
+    coin: "",
+    mid: null,
+    mark: null,
+    oracle: null,
+    funding: null,
+    openInterest: null,
+    dayVolume: null,
+    at: null,
+    status: "idle",
+    detail: null,
+  });
+
+  useEffect(() => {
+    if (!coin) return;
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let attempt = 0;
+
+    const connect = () => {
+      if (disposed) return;
+      socket = new WebSocket("wss://api.hyperliquid.xyz/ws");
+      const current = socket;
+      current.onopen = () => {
+        if (disposed || socket !== current) return;
+        attempt = 0;
+        current.send(
+          JSON.stringify({ method: "subscribe", subscription: { type: "allMids" } }),
+        );
+        setState((previous) => ({
+          ...previous,
+          requestCoin: coin,
+          coin,
+          status: "connected",
+        }));
+      };
+      current.onmessage = (event) => {
+        if (disposed || socket !== current) return;
+        try {
+          const payload = JSON.parse(String(event.data)) as {
+            channel?: string;
+            data?: { mids?: Record<string, string> };
+          };
+          if (payload.channel !== "allMids") return;
+          const value = Number(payload.data?.mids?.[coin]);
+          if (!Number.isFinite(value) || value <= 0) return;
+          setState((previous) => ({
+            ...previous,
+            requestCoin: coin,
+            coin,
+            mid: value,
+            at: Date.now(),
+          }));
+        } catch {
+          // Ignore malformed frames.
+        }
+      };
+      current.onerror = () => {
+        if (disposed || socket !== current) return;
+        setState((previous) => ({
+          ...previous,
+          requestCoin: coin,
+          coin,
+          detail: "Hyperliquid WebSocket could not connect.",
+        }));
+      };
+      current.onclose = () => {
+        if (disposed || socket !== current) return;
+        attempt += 1;
+        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+        setState((previous) => ({
+          ...previous,
+          requestCoin: coin,
+          coin,
+          status: "reconnecting",
+        }));
+        reconnectTimer = window.setTimeout(connect, delay);
+      };
+    };
+    connect();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [coin]);
+
+  useEffect(() => {
+    if (!coin) return;
+    let active = true;
+    let timer: number | undefined;
+    let inFlight = false;
+
+    const load = async () => {
+      if (!active || inFlight) return;
+      if (document.visibilityState !== "visible") {
+        timer = window.setTimeout(load, 30_000);
+        return;
+      }
+      inFlight = true;
+      try {
+        const response = await fetch("https://api.hyperliquid.xyz/info", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "metaAndAssetCtxs" }),
+        });
+        if (!response.ok) throw new Error(`Hyperliquid HTTP ${response.status}`);
+        const payload = (await response.json()) as [
+          { universe?: Array<{ name?: string }> },
+          Array<Record<string, unknown>>,
+        ];
+        if (!active) return;
+        const universe = payload[0]?.universe ?? [];
+        const index = universe.findIndex((asset) => asset.name === coin);
+        const context = index >= 0 ? payload[1]?.[index] : undefined;
+        if (!context) throw new Error(`Hyperliquid has no context for ${coin}`);
+        const number = (value: unknown): number | null => {
+          const parsed = Number(value);
+          return Number.isFinite(parsed) ? parsed : null;
+        };
+        setState((previous) => ({
+          ...previous,
+          requestCoin: coin,
+          coin,
+          mark: number(context.markPx),
+          oracle: number(context.oraclePx),
+          funding: number(context.funding),
+          openInterest: number(context.openInterest),
+          dayVolume: number(context.dayNtlVlm),
+          detail: null,
+        }));
+      } catch (error) {
+        if (!active) return;
+        setState((previous) => ({
+          ...previous,
+          requestCoin: coin,
+          coin,
+          detail: error instanceof Error ? error.message : "Hyperliquid context unavailable.",
+        }));
+      } finally {
+        inFlight = false;
+        if (active) timer = window.setTimeout(load, 30_000);
+      }
+    };
+    void load();
+
+    return () => {
+      active = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [coin]);
+
+  if (!coin) {
+    return {
+      coin: "",
+      mid: null,
+      mark: null,
+      oracle: null,
+      funding: null,
+      openInterest: null,
+      dayVolume: null,
+      at: null,
+      status: "idle",
+      detail: null,
+    };
+  }
+  if (state.requestCoin !== coin) {
+    return {
+      coin,
+      mid: null,
+      mark: null,
+      oracle: null,
+      funding: null,
+      openInterest: null,
+      dayVolume: null,
+      at: null,
+      status: "connecting",
+      detail: null,
+    };
+  }
+  return {
+    coin: state.coin,
+    mid: state.mid,
+    mark: state.mark,
+    oracle: state.oracle,
+    funding: state.funding,
+    openInterest: state.openInterest,
+    dayVolume: state.dayVolume,
+    at: state.at,
+    status: state.status,
+    detail: state.detail,
+  };
+}
+
 export interface BarsState {
   envelope: OhlcvEnvelope | null;
   loading: boolean;

@@ -49,6 +49,12 @@ const BASE_COMMANDS: Command[] = [
     keywords: "login register auth account",
   },
   {
+    id: "crypto-view",
+    label: "Open crypto desk",
+    hint: "multi-venue spot prices and order book",
+    keywords: "crypto bitcoin ethereum binance coinbase kraken orderbook depth",
+  },
+  {
     id: "company-view",
     label: "Open company research",
     hint: "SEC filings and as-reported statements",
