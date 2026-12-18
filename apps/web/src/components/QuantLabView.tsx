@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
-import { CRYPTO_SYMBOLS } from "@/lib/hooks";
 import type {
   QuantLabCapabilities,
   QuantLabResult,
@@ -32,7 +31,9 @@ const ANALYSIS_MODULES: Analysis[] = [
   "risk",
   "backtest",
 ];
-const SUPPORTED_CRYPTO = new Set(CRYPTO_SYMBOLS);
+function isSupportedCrypto(value: string): boolean {
+  return /^[A-Z0-9]{1,20}-USD$/.test(value.toUpperCase());
+}
 
 const MODULES: Array<{ id: LabModule; label: string; note: string }> = [
   { id: "overview", label: "OVERVIEW", note: "what this lab proves" },
@@ -524,9 +525,7 @@ export default function QuantLabView({
             .filter(
               (item) =>
                 item.kind === "quant_lab" &&
-                (item.inputs.symbols ?? []).every((value) =>
-                  SUPPORTED_CRYPTO.has(value.toUpperCase()),
-                ),
+                (item.inputs.symbols ?? []).every((value) => isSupportedCrypto(value)),
             )
             .slice(0, 8),
         );
@@ -556,7 +555,7 @@ export default function QuantLabView({
       setError("Enter at least one symbol.");
       return;
     }
-    const unsupported = symbols.filter((value) => !SUPPORTED_CRYPTO.has(value));
+    const unsupported = symbols.filter((value) => !isSupportedCrypto(value));
     if (unsupported.length > 0) {
       setError(`Crypto-only: unsupported ${unsupported.join(", ")}.`);
       return;

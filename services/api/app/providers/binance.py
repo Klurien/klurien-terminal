@@ -210,6 +210,9 @@ class BinanceProvider(MarketDataProvider):
         symbol = symbol.strip().upper()
         if symbol in CRYPTO_MAP:
             pair = CRYPTO_MAP[symbol]
+        elif re.fullmatch(r"[A-Z0-9]{1,20}-(USD|USDT|USDC|FDUSD)", symbol):
+            base, requested_quote = symbol.rsplit("-", 1)
+            pair = f"{base}{'USDT' if requested_quote == 'USD' else requested_quote}"
         elif re.fullmatch(r"[A-Z0-9]{5,20}", symbol) and any(
             symbol.endswith(quote_asset) for quote_asset in QUOTE_ASSETS
         ):

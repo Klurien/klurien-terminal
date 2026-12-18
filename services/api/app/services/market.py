@@ -83,13 +83,8 @@ class MarketService:
 
     @staticmethod
     def _is_crypto(symbol: str) -> bool:
-        return symbol.upper() in {
-            "BTC-USD",
-            "ETH-USD",
-            "SOL-USD",
-            "XRP-USD",
-            "ADA-USD",
-        } or symbol.upper().endswith("USDT")
+        key = symbol.upper()
+        return key.endswith(("-USD", "-USDT", "-USDC", "-FDUSD")) or key.endswith("USDT")
 
     def _providers_for(
         self,

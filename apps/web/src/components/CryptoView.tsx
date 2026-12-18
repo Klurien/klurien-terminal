@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
 import {
@@ -8,12 +8,14 @@ import {
   CRYPTO_VENUES,
   VENUE_LABELS,
   useBinanceDepth,
+  useCryptoCatalog,
   useCryptoVenues,
   useHyperliquidMarket,
   useNow,
   type VenueQuote,
   type VenueStatus,
 } from "@/lib/hooks";
+import type { CryptoCatalogAsset } from "@/lib/types";
 
 function statusLabel(status: VenueStatus): string {
   return status.replaceAll("_", " ").toUpperCase();
@@ -36,16 +38,75 @@ function ageLabel(at: number | null): string {
   return formatUtc(new Date(at).toISOString());
 }
 
+const PRIORITY_SYMBOLS = [
+  "BTC-USD",
+  "ETH-USD",
+  "SOL-USD",
+  "XRP-USD",
+  "ADA-USD",
+  "DOGE-USD",
+  "BNB-USD",
+  "AVAX-USD",
+  "LINK-USD",
+  "DOT-USD",
+  "LTC-USD",
+  "BCH-USD",
+];
+
+const FALLBACK_ASSETS: CryptoCatalogAsset[] = CRYPTO_SYMBOLS.map((item) => ({
+  symbol: item,
+  base: item.replace("-USD", ""),
+  venues: {},
+}));
+
 interface CryptoViewProps {
   symbol: string;
   onSymbolChange: (symbol: string) => void;
 }
 
 export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) {
-  const venues = useCryptoVenues(symbol);
-  const book = useBinanceDepth(symbol);
-  const hyperliquid = useHyperliquidMarket(symbol);
+  const catalog = useCryptoCatalog();
+  const [query, setQuery] = useState("");
+  const assets = catalog.assets.length > 0 ? catalog.assets : FALLBACK_ASSETS;
+  const selected =
+    assets.find((asset) => asset.symbol === symbol) ??
+    assets.find((asset) => asset.symbol === "BTC-USD") ??
+    null;
+  const venues = useCryptoVenues(
+    symbol,
+    selected?.venues.binance?.symbol,
+    selected?.venues.coinbase?.symbol,
+    selected?.venues.kraken?.symbol,
+  );
+  const book = useBinanceDepth(symbol, selected?.venues.binance?.symbol);
+  const hyperliquid = useHyperliquidMarket(
+    symbol,
+    selected?.venues.hyperliquid?.symbol,
+  );
   const now = useNow(5_000);
+  const quickAssets = useMemo(() => {
+    const priority = PRIORITY_SYMBOLS.map((item) =>
+      assets.find((asset) => asset.symbol === item),
+    ).filter((asset): asset is CryptoCatalogAsset => Boolean(asset));
+    const prioritySet = new Set(priority.map((asset) => asset.symbol));
+    return [...priority, ...assets.filter((asset) => !prioritySet.has(asset.symbol))].slice(
+      0,
+      12,
+    );
+  }, [assets]);
+  const queryText = query.trim().toUpperCase();
+  const matches = useMemo(
+    () =>
+      queryText
+        ? assets
+            .filter(
+              (asset) =>
+                asset.symbol.includes(queryText) || asset.base.includes(queryText),
+            )
+            .slice(0, 12)
+        : [],
+    [assets, queryText],
+  );
 
   const venueRows = useMemo(
     () =>
@@ -122,17 +183,55 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
       </div>
 
       <div className="crypto-symbol-strip" role="group" aria-label="Crypto asset">
-        {CRYPTO_SYMBOLS.map((item) => (
+        {quickAssets.map((item) => (
           <button
-            key={item}
-            className={`crypto-symbol ${symbol === item ? "is-active" : ""}`}
-            onClick={() => onSymbolChange(item)}
-            aria-pressed={symbol === item}
+            key={item.symbol}
+            className={`crypto-symbol ${symbol === item.symbol ? "is-active" : ""}`}
+            onClick={() => onSymbolChange(item.symbol)}
+            aria-pressed={symbol === item.symbol}
           >
-            {item.replace("-USD", "")}
+            {item.base}
           </button>
         ))}
         <span className="crypto-symbol-note">SPOT · USD + USDT</span>
+      </div>
+
+      <div className="crypto-market-search">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value.toUpperCase())}
+          placeholder={`Search ${assets.length} markets`}
+          aria-label="Search all crypto markets"
+          spellCheck={false}
+        />
+        <span>
+          {catalog.loading
+            ? "DISCOVERING VENUES…"
+            : catalog.error
+              ? `CATALOG UNAVAILABLE · ${catalog.error}`
+              : `${assets.length} MARKETS DISCOVERED`}
+        </span>
+        {matches.length > 0 ? (
+          <div className="crypto-market-results" role="listbox" aria-label="Matching markets">
+            {matches.map((asset) => (
+              <button
+                key={asset.symbol}
+                role="option"
+                aria-selected={asset.symbol === symbol}
+                onClick={() => {
+                  onSymbolChange(asset.symbol);
+                  setQuery("");
+                }}
+              >
+                <b>{asset.base}</b>
+                <span>{asset.symbol}</span>
+                <em>{Object.keys(asset.venues).length} venues</em>
+              </button>
+            ))}
+          </div>
+        ) : queryText ? (
+          <div className="crypto-market-results is-empty">No market matches {queryText}.</div>
+        ) : null}
       </div>
 
       <div className="crypto-layout">

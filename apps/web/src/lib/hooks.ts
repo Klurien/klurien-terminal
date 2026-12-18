@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
 import type {
+  CryptoCatalogAsset,
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
@@ -170,8 +171,23 @@ const BINANCE_BY_STREAM: Record<string, string> = Object.fromEntries(
   Object.entries(BINANCE_STREAMS).map(([symbol, stream]) => [stream, symbol]),
 );
 
+function binanceStreamFor(symbol: string): string | undefined {
+  const key = symbol.toUpperCase();
+  return (
+    BINANCE_STREAMS[key] ??
+    (/^[A-Z0-9]{1,20}-USD$/.test(key) ? `${key.slice(0, -4)}USDT` : undefined)
+  );
+}
+
+function symbolForBinanceStream(stream: string): string | undefined {
+  return (
+    BINANCE_BY_STREAM[stream] ??
+    (stream.endsWith("USDT") ? `${stream.slice(0, -4)}-USD` : undefined)
+  );
+}
+
 export function hasBinanceRealtime(symbol: string): boolean {
-  return Boolean(BINANCE_STREAMS[symbol.toUpperCase()]);
+  return Boolean(binanceStreamFor(symbol));
 }
 
 interface RealtimeTickersInternal extends RealtimeTickersState {
@@ -192,7 +208,7 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
   useEffect(() => {
     const requested = key.split(",").filter(Boolean);
     const streams = requested
-      .map((symbol) => ({ symbol, stream: BINANCE_STREAMS[symbol] }))
+      .map((symbol) => ({ symbol, stream: binanceStreamFor(symbol) }))
       .filter((item): item is { symbol: string; stream: string } => Boolean(item.stream));
     if (streams.length === 0) return;
 
@@ -246,7 +262,7 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
             data?: { s?: string; p?: string; T?: number };
           };
           const streamSymbol = payload.data?.s;
-          const symbol = streamSymbol ? BINANCE_BY_STREAM[streamSymbol] : undefined;
+          const symbol = streamSymbol ? symbolForBinanceStream(streamSymbol) : undefined;
           const price = Number(payload.data?.p);
           if (!symbol || !Number.isFinite(price) || price <= 0) return;
           pending[symbol] = {
@@ -369,7 +385,26 @@ function venueTimestamp(value: unknown): number {
   return Date.now();
 }
 
-export function useCryptoVenues(symbol: string): CryptoVenuesState {
+function resolveVenueMapping(
+  key: string,
+  binanceSymbol?: string,
+  coinbaseSymbol?: string,
+  krakenSymbol?: string,
+): { binance?: string; coinbase?: string; kraken?: string } {
+  const known = CRYPTO_VENUES[key] ?? {};
+  return {
+    binance: binanceSymbol ?? known.binance,
+    coinbase: coinbaseSymbol ?? known.coinbase,
+    kraken: krakenSymbol ?? known.kraken,
+  };
+}
+
+export function useCryptoVenues(
+  symbol: string,
+  binanceSymbol?: string,
+  coinbaseSymbol?: string,
+  krakenSymbol?: string,
+): CryptoVenuesState {
   const key = symbol.toUpperCase();
   const [state, setState] = useState<CryptoVenuesInternal>({
     key: "",
@@ -379,8 +414,8 @@ export function useCryptoVenues(symbol: string): CryptoVenuesState {
   });
 
   useEffect(() => {
-    const mapping = CRYPTO_VENUES[key];
-    if (!mapping) return;
+    const mapping = resolveVenueMapping(key, binanceSymbol, coinbaseSymbol, krakenSymbol);
+    if (!mapping.binance && !mapping.coinbase && !mapping.kraken) return;
 
     let disposed = false;
     const sockets: Record<string, WebSocket | null> = {};
@@ -524,9 +559,9 @@ export function useCryptoVenues(symbol: string): CryptoVenuesState {
       }
       for (const socket of Object.values(sockets)) socket?.close();
     };
-  }, [key]);
+  }, [key, binanceSymbol, coinbaseSymbol, krakenSymbol]);
 
-  const mapping = CRYPTO_VENUES[key] ?? {};
+  const mapping = resolveVenueMapping(key, binanceSymbol, coinbaseSymbol, krakenSymbol);
   const statuses: Record<string, VenueStatus> = {};
   for (const venue of Object.keys(VENUE_LABELS)) {
     statuses[venue] = mapping[venue as keyof typeof mapping]
@@ -565,9 +600,9 @@ interface OrderBookInternal extends OrderBookState {
   stream: string;
 }
 
-export function useBinanceDepth(symbol: string): OrderBookState {
+export function useBinanceDepth(symbol: string, binanceSymbol?: string): OrderBookState {
   const key = symbol.toUpperCase();
-  const stream = CRYPTO_VENUES[key]?.binance ?? "";
+  const stream = binanceSymbol ?? CRYPTO_VENUES[key]?.binance ?? "";
   const [state, setState] = useState<OrderBookInternal>({
     stream: "",
     bids: [],
@@ -664,6 +699,34 @@ export function useBinanceDepth(symbol: string): OrderBookState {
   return { bids: state.bids, asks: state.asks, at: state.at, status: state.status };
 }
 
+export interface CryptoCatalogState {
+  assets: CryptoCatalogAsset[];
+  loading: boolean;
+  error: string | null;
+}
+
+export function useCryptoCatalog(): CryptoCatalogState {
+  const [state, setState] = useState<CryptoCatalogState>({
+    assets: [],
+    loading: true,
+    error: null,
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .cryptoCatalog(controller.signal)
+      .then((response) =>
+        setState({ assets: response.data.assets, loading: false, error: null }),
+      )
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setState({ assets: [], loading: false, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, []);
+  return state;
+}
+
 export const HYPERLIQUID_COINS: Record<string, string> = {
   "BTC-USD": "BTC",
   "ETH-USD": "ETH",
@@ -695,8 +758,11 @@ interface HyperliquidInternal extends HyperliquidMarketState {
   requestCoin: string;
 }
 
-export function useHyperliquidMarket(symbol: string): HyperliquidMarketState {
-  const coin = HYPERLIQUID_COINS[symbol.toUpperCase()] ?? "";
+export function useHyperliquidMarket(
+  symbol: string,
+  hyperliquidCoin?: string,
+): HyperliquidMarketState {
+  const coin = hyperliquidCoin ?? HYPERLIQUID_COINS[symbol.toUpperCase()] ?? "";
   const [state, setState] = useState<HyperliquidInternal>({
     requestCoin: "",
     coin: "",

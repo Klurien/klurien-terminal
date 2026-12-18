@@ -496,6 +496,30 @@ export interface QuantResult {
   correlations: Array<{ a: string; b: string; observations: number; correlation: number | null }>;
 }
 
+export interface CryptoCatalogVenue {
+  symbol: string;
+  quote: string;
+}
+
+export interface CryptoCatalogAsset {
+  symbol: string;
+  base: string;
+  venues: Record<string, CryptoCatalogVenue>;
+}
+
+export interface CryptoCatalogEnvelope {
+  data: { assets: CryptoCatalogAsset[] };
+  meta: {
+    count: number;
+    sources: Record<string, { status: string; markets: number }>;
+    retrieved_at: string;
+    cache: string;
+    warnings: string[];
+    license_note: string;
+    [key: string]: unknown;
+  };
+}
+
 export interface QuantLabSummaryItem {
   label: string;
   value: string | number | boolean | null;

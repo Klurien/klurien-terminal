@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.schemas import OHLCVEnvelope, QuoteEnvelope, QuotesEnvelope, SearchEnvelope
+from app.services.crypto_catalog import get_crypto_catalog
 from app.services.market import MarketService
 
 router = APIRouter(prefix="/market", tags=["market"])
@@ -44,6 +45,18 @@ def quotes(
 ) -> dict:
     parsed = [part.strip() for part in symbols.split(",") if part.strip()]
     return MarketService(db).get_quotes(parsed, provider_name=provider)
+
+
+@router.get(
+    "/crypto/catalog",
+    summary="Venue-native crypto market directory",
+    description=(
+        "Discovers listed crypto instruments from public exchange metadata. "
+        "The response contains no prices and does not imply redistribution rights."
+    ),
+)
+def crypto_catalog() -> dict:
+    return get_crypto_catalog()
 
 
 @router.get("/search", response_model=SearchEnvelope, summary="Search the catalog and external instruments")

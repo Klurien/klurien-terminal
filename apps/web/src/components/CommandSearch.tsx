@@ -4,10 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { assetLabel, assetTone } from "@/lib/format";
-import { CRYPTO_SYMBOLS } from "@/lib/hooks";
 import type { SearchHit } from "@/lib/types";
-
-const SUPPORTED_CRYPTO = new Set(CRYPTO_SYMBOLS);
 
 interface CommandSearchProps {
   open: boolean;
@@ -172,12 +169,7 @@ export default function CommandSearch({
       setError(null);
       try {
         const response = await api.search(trimmed, controller.signal);
-        setResults(
-          response.data.results.filter(
-            (hit) =>
-              hit.asset_class === "crypto" && SUPPORTED_CRYPTO.has(hit.symbol.toUpperCase()),
-          ),
-        );
+        setResults(response.data.results.filter((hit) => hit.asset_class === "crypto"));
         setWarnings(response.meta.warnings);
         setActiveIndex(0);
       } catch (caught) {

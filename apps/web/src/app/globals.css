@@ -6359,6 +6359,103 @@ kbd {
   border-top-color: #1d2025;
 }
 
+.crypto-market-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px 8px;
+  border-bottom: 1px solid #1d2025;
+  background: #0e0f11;
+}
+
+.crypto-market-search input {
+  width: min(420px, 100%);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #24272c;
+  border-radius: var(--radius-pill);
+  outline: 0;
+  background: #15171b;
+  color: #ebebeb;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.crypto-market-search input:focus {
+  border-color: var(--mint-line);
+}
+
+.crypto-market-search > span {
+  overflow: hidden;
+  color: #757c8a;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crypto-market-results {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 16px;
+  z-index: 30;
+  width: min(500px, calc(100% - 32px));
+  max-height: 290px;
+  overflow-y: auto;
+  border: 1px solid #2a2e35;
+  border-radius: var(--radius-card);
+  background: #121418;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+
+.crypto-market-results button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 86px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid #1d2025;
+  background: transparent;
+  color: #d5dbe4;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  text-align: left;
+}
+
+.crypto-market-results button:hover,
+.crypto-market-results button[aria-selected="true"] {
+  background: #17191d;
+}
+
+.crypto-market-results b {
+  color: #ebebeb;
+  font-weight: 600;
+}
+
+.crypto-market-results span {
+  overflow: hidden;
+  color: #9aa1ac;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crypto-market-results em {
+  color: #757c8a;
+  font-size: 7px;
+  font-style: normal;
+}
+
+.crypto-market-results.is-empty {
+  padding: 12px;
+  color: #9aa1ac;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
 @media (max-width: 720px) {
   .crypto-main,
   .crypto-side {
@@ -6367,5 +6464,18 @@ kbd {
 
   .workspace-tabs {
     padding: 6px 8px;
+  }
+
+  .crypto-market-search {
+    padding: 0 8px 8px;
+  }
+
+  .crypto-market-search > span {
+    display: none;
+  }
+
+  .crypto-market-results {
+    left: 8px;
+    width: calc(100% - 16px);
   }
 }

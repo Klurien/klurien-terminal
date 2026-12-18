@@ -36,7 +36,7 @@ const MAX_WATCHLIST = 12;
 const KNOWN_CRYPTO = new Set(CRYPTO_SYMBOLS);
 
 function isCryptoSymbol(symbol: string): boolean {
-  return KNOWN_CRYPTO.has(symbol);
+  return KNOWN_CRYPTO.has(symbol) || /^[A-Z0-9]{1,20}-USD$/.test(symbol);
 }
 
 const DEFAULT_WATCHLIST = [

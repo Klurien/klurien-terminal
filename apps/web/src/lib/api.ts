@@ -17,6 +17,7 @@ import type {
   CompanyScreenerEnvelope,
   CompanyFilingsEnvelope,
   CompanyStatementsEnvelope,
+  CryptoCatalogEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
@@ -149,6 +150,10 @@ export const api = {
       params: { symbols: symbols.join(",") },
       signal,
     });
+  },
+
+  cryptoCatalog(signal?: AbortSignal): Promise<CryptoCatalogEnvelope> {
+    return request<CryptoCatalogEnvelope>("GET", "/api/v1/market/crypto/catalog", { signal });
   },
 
   search(query: string, signal?: AbortSignal): Promise<SearchEnvelope> {
