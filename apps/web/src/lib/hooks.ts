@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
+import { fetchBrowserBars } from "./browserBars";
 import { normalizeBinanceCatalog } from "./cryptoCatalog";
 import type {
   CryptoCatalogAsset,
@@ -1128,15 +1129,47 @@ export function useBars(
       .then((envelope) =>
         setSnapshot({ requestKey: requested, displayKey: shown, envelope, error: null }),
       )
-      .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+      .catch(async (error) => {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError"
+        ) {
+          return;
+        }
+        const providerError = errorMessage(error);
+        if (/^[A-Z0-9]{1,20}-USD$/.test(symbol) && !controller.signal.aborted) {
+          try {
+            const envelope = await fetchBrowserBars(
+              symbol,
+              interval,
+              range,
+              controller.signal,
+            );
+            setSnapshot({ requestKey: requested, displayKey: shown, envelope, error: null });
+            return;
+          } catch (fallbackError) {
+            if (
+              fallbackError instanceof DOMException &&
+              fallbackError.name === "AbortError"
+            ) {
+              return;
+            }
+            setSnapshot((previous) => ({
+              requestKey: requested,
+              displayKey: shown,
+              envelope: previous.displayKey === shown ? previous.envelope : null,
+              error: `${providerError} · browser fallback: ${errorMessage(fallbackError)}`,
+            }));
+            return;
+          }
+        }
         setSnapshot((previous) => ({
           requestKey: requested,
           displayKey: shown,
           // Keep the last good series visible when a background refresh fails;
           // the error is still surfaced next to it.
           envelope: previous.displayKey === shown ? previous.envelope : null,
-          error: errorMessage(error),
+          error: providerError,
         }));
       })
       .finally(() => {
