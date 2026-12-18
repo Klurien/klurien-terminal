@@ -6,6 +6,10 @@ import type { User } from "@/lib/types";
 interface TopBarProps {
   user: User | null;
   sessionLoading: boolean;
+  watchlistOpen: boolean;
+  provenanceOpen: boolean;
+  onToggleWatchlist: () => void;
+  onToggleProvenance: () => void;
   onOpenSearch: () => void;
   onOpenAuth: () => void;
   onOpenWorkspaces: () => void;
@@ -16,6 +20,10 @@ interface TopBarProps {
 export default function TopBar({
   user,
   sessionLoading,
+  watchlistOpen,
+  provenanceOpen,
+  onToggleWatchlist,
+  onToggleProvenance,
   onOpenSearch,
   onOpenAuth,
   onOpenWorkspaces,
@@ -50,6 +58,22 @@ export default function TopBar({
       </button>
 
       <div className="topbar-right">
+        <button
+          className={`topbar-action topbar-toggle ${watchlistOpen ? "is-active" : ""}`}
+          onClick={onToggleWatchlist}
+          aria-pressed={watchlistOpen}
+          title="Show or hide the watchlist"
+        >
+          WATCHLIST
+        </button>
+        <button
+          className={`topbar-action topbar-toggle ${provenanceOpen ? "is-active" : ""}`}
+          onClick={onToggleProvenance}
+          aria-pressed={provenanceOpen}
+          title="Show or hide the data lineage panel"
+        >
+          LINEAGE
+        </button>
         <button className="topbar-action" onClick={onOpenAlerts} title="Price and change alerts">
           ALERTS
         </button>

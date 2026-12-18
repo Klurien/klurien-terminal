@@ -106,6 +106,14 @@ export default function Terminal() {
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [live, setLive] = usePersistentState<boolean>("klurien.live.v1", true);
+  const [watchlistOpen, setWatchlistOpen] = usePersistentState<boolean>(
+    "klurien.watchlistPanel.v1",
+    true,
+  );
+  const [provenanceOpen, setProvenanceOpen] = usePersistentState<boolean>(
+    "klurien.provenancePanel.v1",
+    false,
+  );
   const [authOpen, setAuthOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [dataCenterOpen, setDataCenterOpen] = useState(false);
@@ -615,6 +623,10 @@ export default function Terminal() {
       <TopBar
         user={session.user}
         sessionLoading={session.loading}
+        watchlistOpen={watchlistOpen}
+        provenanceOpen={provenanceOpen}
+        onToggleWatchlist={() => setWatchlistOpen((value) => !value)}
+        onToggleProvenance={() => setProvenanceOpen((value) => !value)}
         onOpenSearch={() => openSearch("view")}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenWorkspaces={() => setWorkspaceOpen(true)}
@@ -637,17 +649,23 @@ export default function Terminal() {
         onSelect={selectSymbol}
       />
 
-      <main className="terminal-grid">
-        <Watchlist
-          symbols={watchlist}
-          selected={focusSymbol}
-          quotes={quotes}
-          realtime={realtime.bySymbol}
-          onSelect={selectSymbol}
-          onRemove={removeFromWatchlist}
-          onAdd={() => openSearch("add")}
-          canAdd={watchlist.length < MAX_WATCHLIST}
-        />
+      <main
+        className="terminal-grid"
+        data-watchlist={watchlistOpen}
+        data-provenance={provenanceOpen}
+      >
+        {watchlistOpen ? (
+          <Watchlist
+            symbols={watchlist}
+            selected={focusSymbol}
+            quotes={quotes}
+            realtime={realtime.bySymbol}
+            onSelect={selectSymbol}
+            onRemove={removeFromWatchlist}
+            onAdd={() => openSearch("add")}
+            canAdd={watchlist.length < MAX_WATCHLIST}
+          />
+        ) : null}
 
         <section className="workspace" aria-label="Market workspace">
           {workspaceView === "crypto" ? null : (
@@ -849,7 +867,9 @@ export default function Terminal() {
           )}
         </section>
 
-        <ProvenancePanel symbol={focusSymbol} bars={focusBars} quote={activeQuote} />
+        {provenanceOpen ? (
+          <ProvenancePanel symbol={focusSymbol} bars={focusBars} quote={activeQuote} />
+        ) : null}
       </main>
 
       <StatusBar
