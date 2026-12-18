@@ -1,0 +1,167 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+import { formatCompact, formatPct, formatPrice } from "@/lib/format";
+import type { CryptoMarketRow } from "@/lib/types";
+import Sparkline from "./Sparkline";
+
+type SortKey =
+  | "market_cap_rank"
+  | "current_price"
+  | "price_change_pct_1h"
+  | "price_change_pct_24h"
+  | "price_change_pct_7d"
+  | "price_change_pct_30d"
+  | "market_cap"
+  | "total_volume";
+
+interface CryptoMarketTableProps {
+  rows: CryptoMarketRow[];
+  onSelect: (row: CryptoMarketRow) => void;
+  loading?: boolean;
+  emptyLabel?: string;
+}
+
+const COLUMNS: Array<{ key: SortKey | null; label: string; numeric?: boolean }> = [
+  { key: "market_cap_rank", label: "#" },
+  { key: null, label: "ASSET" },
+  { key: "current_price", label: "PRICE", numeric: true },
+  { key: "price_change_pct_1h", label: "1H", numeric: true },
+  { key: "price_change_pct_24h", label: "24H", numeric: true },
+  { key: "price_change_pct_7d", label: "7D", numeric: true },
+  { key: "price_change_pct_30d", label: "30D", numeric: true },
+  { key: "market_cap", label: "MARKET CAP", numeric: true },
+  { key: "total_volume", label: "VOLUME", numeric: true },
+  { key: null, label: "7D" },
+];
+
+function changeTone(value: number | null): string {
+  if (value == null) return "";
+  return value >= 0 ? "value-up" : "value-down";
+}
+
+export default function CryptoMarketTable({
+  rows,
+  onSelect,
+  loading = false,
+  emptyLabel = "No assets returned by the source.",
+}: CryptoMarketTableProps) {
+  const [sort, setSort] = useState<{ key: SortKey; direction: "asc" | "desc" }>({
+    key: "market_cap_rank",
+    direction: "asc",
+  });
+
+  const sorted = useMemo(() => {
+    const copy = [...rows];
+    copy.sort((left, right) => {
+      const a = left[sort.key];
+      const b = right[sort.key];
+      if (a == null && b == null) return 0;
+      if (a == null) return 1;
+      if (b == null) return -1;
+      const result = Number(a) - Number(b);
+      return sort.direction === "asc" ? result : -result;
+    });
+    return copy;
+  }, [rows, sort]);
+
+  const toggleSort = (key: SortKey | null) => {
+    if (!key) return;
+    setSort((previous) =>
+      previous.key === key
+        ? { key, direction: previous.direction === "asc" ? "desc" : "asc" }
+        : { key, direction: key === "market_cap_rank" ? "asc" : "desc" },
+    );
+  };
+
+  return (
+    <div className="market-table-wrap">
+      <table className="market-table">
+        <thead>
+          <tr>
+            {COLUMNS.map((column, index) => (
+              <th
+                key={`${column.label}-${index}`}
+                scope="col"
+                className={column.numeric ? "is-numeric" : undefined}
+              >
+                {column.key ? (
+                  <button className="market-sort" onClick={() => toggleSort(column.key)}>
+                    {column.label}
+                    {sort.key === column.key ? (
+                      <span aria-hidden="true">{sort.direction === "asc" ? "▲" : "▼"}</span>
+                    ) : null}
+                  </button>
+                ) : (
+                  column.label
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {loading
+            ? Array.from({ length: 8 }).map((_, index) => (
+                <tr className="market-row is-skeleton" key={`skeleton-${index}`}>
+                  <td colSpan={COLUMNS.length}>
+                    <span />
+                  </td>
+                </tr>
+              ))
+            : sorted.map((row) => (
+                <tr
+                  className="market-row"
+                  key={`${row.id}-${row.symbol}`}
+                  onClick={() => onSelect(row)}
+                >
+                  <td className="market-rank">{row.market_cap_rank ?? "—"}</td>
+                  <td>
+                    <button className="market-asset" onClick={() => onSelect(row)}>
+                      <span className="asset-avatar" aria-hidden="true">
+                        {(row.symbol ?? "?").slice(0, 3)}
+                      </span>
+                      <span className="market-asset-ident">
+                        <b>{row.name ?? row.symbol ?? "Unknown"}</b>
+                        <small>{row.symbol ?? "—"}</small>
+                      </span>
+                    </button>
+                  </td>
+                  <td className="is-numeric market-price">
+                    {formatPrice(row.current_price, "price")}
+                  </td>
+                  <td className={`is-numeric ${changeTone(row.price_change_pct_1h)}`}>
+                    {formatPct(row.price_change_pct_1h)}
+                  </td>
+                  <td className={`is-numeric ${changeTone(row.price_change_pct_24h)}`}>
+                    {formatPct(row.price_change_pct_24h)}
+                  </td>
+                  <td className={`is-numeric ${changeTone(row.price_change_pct_7d)}`}>
+                    {formatPct(row.price_change_pct_7d)}
+                  </td>
+                  <td className={`is-numeric ${changeTone(row.price_change_pct_30d)}`}>
+                    {formatPct(row.price_change_pct_30d)}
+                  </td>
+                  <td className="is-numeric">
+                    {row.market_cap != null ? `$${formatCompact(row.market_cap)}` : "—"}
+                  </td>
+                  <td className="is-numeric">
+                    {row.total_volume != null ? `$${formatCompact(row.total_volume)}` : "—"}
+                  </td>
+                  <td className="market-spark">
+                    <Sparkline values={row.sparkline_7d} width={104} height={28} />
+                  </td>
+                </tr>
+              ))}
+          {!loading && sorted.length === 0 ? (
+            <tr>
+              <td className="market-empty" colSpan={COLUMNS.length}>
+                {emptyLabel}
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -520,6 +520,131 @@ export interface CryptoCatalogEnvelope {
   };
 }
 
+export interface CryptoGlobalStats {
+  market_cap_usd: number | null;
+  volume_24h_usd: number | null;
+  market_cap_change_24h_pct: number | null;
+  btc_dominance: number | null;
+  eth_dominance: number | null;
+  active_cryptocurrencies: number | null;
+  markets: number | null;
+  updated_at: number | null;
+}
+
+export interface CryptoMarketRow {
+  id: string | null;
+  symbol: string | null;
+  name: string | null;
+  image: string | null;
+  current_price: number | null;
+  market_cap: number | null;
+  market_cap_rank: number | null;
+  fully_diluted_valuation: number | null;
+  total_volume: number | null;
+  high_24h: number | null;
+  low_24h: number | null;
+  price_change_24h: number | null;
+  price_change_pct_1h: number | null;
+  price_change_pct_24h: number | null;
+  price_change_pct_7d: number | null;
+  price_change_pct_30d: number | null;
+  market_cap_change_pct_24h: number | null;
+  circulating_supply: number | null;
+  total_supply: number | null;
+  max_supply: number | null;
+  ath: number | null;
+  atl: number | null;
+  last_updated: string | null;
+  sparkline_7d: number[];
+}
+
+export interface CryptoTrendingAsset {
+  id: string | null;
+  coin_id: string | null;
+  name: string | null;
+  symbol: string | null;
+  market_cap_rank: number | null;
+  thumb: string | null;
+  small: string | null;
+  large: string | null;
+  slug: string | null;
+  price_btc: number | null;
+  score: number | null;
+}
+
+export interface CryptoOverviewEnvelope {
+  data: {
+    global: CryptoGlobalStats;
+    trending: CryptoTrendingAsset[];
+    markets: CryptoMarketRow[];
+  };
+  meta: ProvenanceMeta;
+}
+
+export interface CryptoMarketsEnvelope {
+  data: {
+    page: number;
+    per_page: number;
+    order: string;
+    markets: CryptoMarketRow[];
+  };
+  meta: ProvenanceMeta;
+}
+
+export interface CryptoCategory {
+  id: string | null;
+  name: string | null;
+  market_cap: number | null;
+  market_cap_change_24h: number | null;
+  volume_24h: number | null;
+  top_3_coins: string[];
+  updated_at: string | null;
+}
+
+export interface CryptoCategoriesEnvelope {
+  data: { categories: CryptoCategory[] };
+  meta: ProvenanceMeta;
+}
+
+export interface CryptoAssetDetail {
+  id: string | null;
+  symbol: string | null;
+  name: string | null;
+  image: string | null;
+  market_cap_rank: number | null;
+  categories: string[];
+  description: string | null;
+  links: {
+    homepage: string | null;
+    whitepaper: string | null;
+    blockchain_site: string | null;
+    subreddit: string | null;
+    twitter: string | null;
+  };
+  market: {
+    current_price: number | null;
+    market_cap: number | null;
+    total_volume: number | null;
+    ath: number | null;
+    atl: number | null;
+    circulating_supply: number | null;
+    total_supply: number | null;
+    max_supply: number | null;
+    price_change_pct_1h: number | null;
+    price_change_pct_24h: number | null;
+    price_change_pct_7d: number | null;
+    price_change_pct_30d: number | null;
+    price_change_pct_1y: number | null;
+    last_updated: string | null;
+  };
+  sparkline_7d: number[];
+}
+
+export interface CryptoAssetEnvelope {
+  data: CryptoAssetDetail;
+  meta: ProvenanceMeta;
+}
+
 export interface QuantLabSummaryItem {
   label: string;
   value: string | number | boolean | null;

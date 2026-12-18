@@ -17,7 +17,11 @@ import type {
   CompanyScreenerEnvelope,
   CompanyFilingsEnvelope,
   CompanyStatementsEnvelope,
+  CryptoAssetEnvelope,
   CryptoCatalogEnvelope,
+  CryptoCategoriesEnvelope,
+  CryptoMarketsEnvelope,
+  CryptoOverviewEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
@@ -154,6 +158,33 @@ export const api = {
 
   cryptoCatalog(signal?: AbortSignal): Promise<CryptoCatalogEnvelope> {
     return request<CryptoCatalogEnvelope>("GET", "/api/v1/market/crypto/catalog", { signal });
+  },
+
+  cryptoOverview(signal?: AbortSignal): Promise<CryptoOverviewEnvelope> {
+    return request<CryptoOverviewEnvelope>("GET", "/api/v1/crypto/overview", { signal });
+  },
+
+  cryptoMarkets(
+    page = 1,
+    perPage = 100,
+    order = "market_cap_desc",
+    category: string | null = null,
+    signal?: AbortSignal,
+  ): Promise<CryptoMarketsEnvelope> {
+    return request<CryptoMarketsEnvelope>("GET", "/api/v1/crypto/markets", {
+      params: { page, per_page: perPage, order, category: category ?? undefined },
+      signal,
+    });
+  },
+
+  cryptoCategories(signal?: AbortSignal): Promise<CryptoCategoriesEnvelope> {
+    return request<CryptoCategoriesEnvelope>("GET", "/api/v1/crypto/categories", { signal });
+  },
+
+  cryptoAsset(id: string, signal?: AbortSignal): Promise<CryptoAssetEnvelope> {
+    return request<CryptoAssetEnvelope>("GET", `/api/v1/crypto/assets/${encodeURIComponent(id)}`, {
+      signal,
+    });
   },
 
   search(query: string, signal?: AbortSignal): Promise<SearchEnvelope> {

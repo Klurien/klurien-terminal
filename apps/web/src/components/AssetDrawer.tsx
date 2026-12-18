@@ -1,0 +1,152 @@
+"use client";
+
+import { formatCompact, formatPct, formatPrice, formatUtc } from "@/lib/format";
+import { useCryptoAsset } from "@/lib/hooks";
+import Dialog from "./Dialog";
+import Sparkline from "./Sparkline";
+
+interface AssetDrawerProps {
+  assetId: string | null;
+  onClose: () => void;
+  onOpenChart: (symbol: string) => void;
+}
+
+function tone(value: number | null | undefined): string {
+  if (value == null) return "";
+  return value >= 0 ? "value-up" : "value-down";
+}
+
+function money(value: number | null | undefined): string {
+  return value == null ? "—" : `$${formatCompact(value)}`;
+}
+
+export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDrawerProps) {
+  const asset = useCryptoAsset(assetId);
+  const data = asset.data?.data;
+  const market = data?.market;
+  const chartSymbol = data?.symbol ? `${data.symbol}-USD` : null;
+
+  return (
+    <Dialog
+      open={Boolean(assetId)}
+      label="Asset detail"
+      className="asset-drawer"
+      onClose={onClose}
+    >
+      <div className="command-head">
+        <span className="command-kicker">ASSET RESEARCH</span>
+        <button className="command-close" onClick={onClose} aria-label="Close asset detail">
+          ESC
+        </button>
+      </div>
+
+      {asset.loading ? (
+        <div className="asset-drawer-loading">
+          <span className="state-kicker">LOADING ASSET</span>
+          <p>Fetching identity, market data and description from the aggregate source.</p>
+        </div>
+      ) : asset.error ? (
+        <div className="overview-error" role="alert">
+          <b>ASSET UNAVAILABLE</b>
+          <span>{asset.error}</span>
+          <button className="workspace-action" onClick={asset.reload}>
+            RETRY
+          </button>
+        </div>
+      ) : data ? (
+        <div className="asset-detail">
+          <header className="asset-detail-head">
+            <span className="asset-avatar is-large">{(data.symbol ?? "?").slice(0, 3)}</span>
+            <div>
+              <span className="state-kicker">
+                {data.market_cap_rank ? `RANK #${data.market_cap_rank}` : "UNRANKED"}
+              </span>
+              <h2>{data.name}</h2>
+              <p>{data.symbol} · {data.categories.slice(0, 3).join(" · ")}</p>
+            </div>
+            <div className="asset-detail-actions">
+              {chartSymbol ? (
+                <button className="workspace-action" onClick={() => onOpenChart(chartSymbol)}>
+                  OPEN CHART
+                </button>
+              ) : null}
+              <a
+                className="workspace-action"
+                href={`https://www.coingecko.com/en/coins/${data.id}`}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                SOURCE
+              </a>
+            </div>
+          </header>
+
+          <div className="asset-detail-price">
+            <b>{formatPrice(market?.current_price, "price")}</b>
+            <span className={tone(market?.price_change_pct_24h)}>
+              {formatPct(market?.price_change_pct_24h)} 24h
+            </span>
+          </div>
+
+          <div className="asset-detail-stats">
+            {[
+              ["1H", formatPct(market?.price_change_pct_1h)],
+              ["7D", formatPct(market?.price_change_pct_7d)],
+              ["30D", formatPct(market?.price_change_pct_30d)],
+              ["1Y", formatPct(market?.price_change_pct_1y)],
+              ["MARKET CAP", money(market?.market_cap)],
+              ["VOLUME 24H", money(market?.total_volume)],
+              ["ATH", formatPrice(market?.ath, "price")],
+              ["ATL", formatPrice(market?.atl, "price")],
+              ["CIRCULATING", market?.circulating_supply != null ? formatCompact(market.circulating_supply) : "—"],
+              ["TOTAL SUPPLY", market?.total_supply != null ? formatCompact(market.total_supply) : "—"],
+              ["MAX SUPPLY", market?.max_supply != null ? formatCompact(market.max_supply) : "—"],
+              ["UPDATED", formatUtc(market?.last_updated)],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <span>{label}</span>
+                <b>{value}</b>
+              </div>
+            ))}
+          </div>
+
+          <div className="asset-detail-spark">
+            <span className="provider-section-label">7-DAY PRICE</span>
+            <Sparkline values={data.sparkline_7d} width={520} height={90} />
+          </div>
+
+          {data.description ? (
+            <section className="asset-detail-about">
+              <span className="provider-section-label">ABOUT</span>
+              <p>{data.description}</p>
+            </section>
+          ) : null}
+
+          <div className="asset-detail-links">
+            {[
+              ["WEBSITE", data.links.homepage],
+              ["WHITEPAPER", data.links.whitepaper],
+              ["EXPLORER", data.links.blockchain_site],
+              ["REDDIT", data.links.subreddit],
+              [
+                "X",
+                data.links.twitter ? `https://x.com/${data.links.twitter}` : null,
+              ],
+            ].map(([label, href]) =>
+              href ? (
+                <a key={label} href={href} target="_blank" rel="noreferrer noopener">
+                  {label} ↗
+                </a>
+              ) : null,
+            )}
+          </div>
+
+          <footer className="overview-attribution">
+            Aggregate market data via CoinGecko. Contract identity and exchange prices are separate
+            concerns; the Crypto Desk shows venue-level books.
+          </footer>
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}

@@ -6,7 +6,11 @@ import { api, ApiError } from "./api";
 import { fetchBrowserBars, fetchHyperliquidBars } from "./browserBars";
 import { normalizeBinanceCatalog } from "./cryptoCatalog";
 import type {
+  CryptoAssetEnvelope,
   CryptoCatalogAsset,
+  CryptoCategoriesEnvelope,
+  CryptoMarketsEnvelope,
+  CryptoOverviewEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
   ProvidersEnvelope,
@@ -807,6 +811,115 @@ export function useCryptoCatalog(): CryptoCatalogState {
     };
   }, []);
   return state;
+}
+
+export interface CryptoResourceState<T> {
+  data: T | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface CryptoAssetState extends CryptoResourceState<CryptoAssetEnvelope> {
+  reload: () => void;
+}
+
+export function useCryptoOverview(): CryptoResourceState<CryptoOverviewEnvelope> {
+  const [state, setState] = useState<CryptoResourceState<CryptoOverviewEnvelope>>({
+    data: null,
+    loading: true,
+    error: null,
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .cryptoOverview(controller.signal)
+      .then((data) => setState({ data, loading: false, error: null }))
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setState({ data: null, loading: false, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, []);
+  return state;
+}
+
+export function useCryptoMarkets(
+  page: number,
+  perPage: number,
+  order: string,
+  category: string | null = null,
+): CryptoResourceState<CryptoMarketsEnvelope> {
+  const requestKey = `${page}|${perPage}|${order}|${category ?? ""}`;
+  const [state, setState] = useState<{
+    key: string;
+    data: CryptoMarketsEnvelope | null;
+    error: string | null;
+  }>({ key: "", data: null, error: null });
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .cryptoMarkets(page, perPage, order, category, controller.signal)
+      .then((data) => setState({ key: requestKey, data, error: null }))
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setState({ key: requestKey, data: null, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, [category, order, page, perPage, requestKey]);
+  return {
+    data: state.key === requestKey ? state.data : null,
+    loading: state.key !== requestKey,
+    error: state.key === requestKey ? state.error : null,
+  };
+}
+
+export function useCryptoCategories(): CryptoResourceState<CryptoCategoriesEnvelope> {
+  const [state, setState] = useState<CryptoResourceState<CryptoCategoriesEnvelope>>({
+    data: null,
+    loading: true,
+    error: null,
+  });
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .cryptoCategories(controller.signal)
+      .then((data) => setState({ data, loading: false, error: null }))
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setState({ data: null, loading: false, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, []);
+  return state;
+}
+
+export function useCryptoAsset(assetId: string | null): CryptoAssetState {
+  const [tick, setTick] = useState(0);
+  const [state, setState] = useState<{
+    key: string;
+    data: CryptoAssetEnvelope | null;
+    error: string | null;
+  }>({ key: "", data: null, error: null });
+  useEffect(() => {
+    if (!assetId) return;
+    const controller = new AbortController();
+    api
+      .cryptoAsset(assetId, controller.signal)
+      .then((data) => setState({ key: assetId, data, error: null }))
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setState({ key: assetId, data: null, error: errorMessage(error) });
+      });
+    return () => controller.abort();
+  }, [assetId, tick]);
+  const reload = () => setTick((value) => value + 1);
+  if (!assetId) return { data: null, loading: false, error: null, reload };
+  return {
+    data: state.key === assetId ? state.data : null,
+    loading: state.key !== assetId,
+    error: state.key === assetId ? state.error : null,
+    reload,
+  };
 }
 
 export const HYPERLIQUID_COINS: Record<string, string> = {

@@ -50,6 +50,18 @@ const BASE_COMMANDS: Command[] = [
     keywords: "login register auth account",
   },
   {
+    id: "overview-view",
+    label: "Open market overview",
+    hint: "global stats, trending and top assets",
+    keywords: "overview home market global cap dominance trending",
+  },
+  {
+    id: "markets-view",
+    label: "Open markets",
+    hint: "ranked crypto universe, filters and pagination",
+    keywords: "markets coins ranking screener all assets",
+  },
+  {
     id: "crypto-view",
     label: "Open crypto desk",
     hint: "multi-venue spot prices and order book",

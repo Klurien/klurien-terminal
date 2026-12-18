@@ -5,11 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AdminPanel from "./AdminPanel";
 import AlertsPanel from "./AlertsPanel";
 import ApiKeysPanel from "./ApiKeysPanel";
+import AssetDrawer from "./AssetDrawer";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
 import CryptoView from "./CryptoView";
 import DataCenter from "./DataCenter";
+import MarketsView from "./MarketsView";
+import OverviewView from "./OverviewView";
 import InstrumentHeader from "./InstrumentHeader";
 import MarketTape from "./MarketTape";
 import ProvenancePanel from "./ProvenancePanel";
@@ -120,6 +123,7 @@ export default function Terminal() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [apiKeysOpen, setApiKeysOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [assetId, setAssetId] = useState<string | null>(null);
 
   const [storedSecondary, setStoredSecondary] = usePersistentState<SecondaryPanel>(
     "klurien.secondaryPanel.v1",
@@ -128,17 +132,21 @@ export default function Terminal() {
   const [splitPct, setSplitPct] = usePersistentState<number>("klurien.splitPct.v1", 50);
   const [linkPanels, setLinkPanels] = usePersistentState<boolean>("klurien.linkPanels.v1", false);
   const [storedView, setStoredView] = usePersistentState<string>(
-    "klurien.workspaceView.v2",
-    "crypto",
+    "klurien.workspaceView.v3",
+    "overview",
   );
-  const workspaceView: "crypto" | "market" | "quant" | "research" =
-    storedView === "market"
-      ? "market"
-      : storedView === "quant"
-        ? "quant"
-        : storedView === "research"
-          ? "research"
-          : "crypto";
+  const workspaceView: "overview" | "markets" | "crypto" | "market" | "quant" | "research" =
+    storedView === "markets"
+      ? "markets"
+      : storedView === "crypto"
+        ? "crypto"
+        : storedView === "market"
+          ? "market"
+          : storedView === "quant"
+            ? "quant"
+            : storedView === "research"
+              ? "research"
+              : "overview";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -272,7 +280,9 @@ export default function Terminal() {
   // The Crypto Desk has no candlestick panel, so do not spend an OHLCV
   // request (or a provider fallback chain) on a hidden chart.
   const bars = useBars(
-    workspaceView === "crypto" ? "" : active,
+    workspaceView === "crypto" || workspaceView === "overview" || workspaceView === "markets"
+      ? ""
+      : active,
     interval,
     effectiveRange,
     refreshTick,
@@ -335,6 +345,12 @@ export default function Terminal() {
         break;
       case "admin":
         setAdminOpen(true);
+        break;
+      case "overview-view":
+        setStoredView("overview");
+        break;
+      case "markets-view":
+        setStoredView("markets");
         break;
       case "crypto-view":
         setStoredView("crypto");
@@ -524,9 +540,9 @@ export default function Terminal() {
         setSplitPct(Math.min(75, Math.max(25, layout.splitPct)));
       }
       if (typeof layout.linkPanels === "boolean") setLinkPanels(layout.linkPanels);
+      if (layout.workspaceView === "overview") setStoredView("overview");
+      if (layout.workspaceView === "markets") setStoredView("markets");
       if (layout.workspaceView === "crypto") setStoredView("crypto");
-      if (layout.workspaceView === "company") setStoredView("company");
-      if (layout.workspaceView === "screener") setStoredView("screener");
       if (layout.workspaceView === "quant") setStoredView("quant");
       if (layout.workspaceView === "research") setStoredView("research");
       if (layout.workspaceView === "market") setStoredView("market");
@@ -668,7 +684,9 @@ export default function Terminal() {
         ) : null}
 
         <section className="workspace" aria-label="Market workspace">
-          {workspaceView === "crypto" ? null : (
+          {workspaceView === "crypto" ||
+          workspaceView === "overview" ||
+          workspaceView === "markets" ? null : (
             <InstrumentHeader
               symbol={focusSymbol}
               bars={focusBars}
@@ -683,6 +701,22 @@ export default function Terminal() {
           )}
 
           <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
+            <button
+              role="tab"
+              aria-selected={workspaceView === "overview"}
+              className={`workspace-tab ${workspaceView === "overview" ? "is-active" : ""}`}
+              onClick={() => setStoredView("overview")}
+            >
+              OVERVIEW
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "markets"}
+              className={`workspace-tab ${workspaceView === "markets" ? "is-active" : ""}`}
+              onClick={() => setStoredView("markets")}
+            >
+              MARKETS
+            </button>
             <button
               role="tab"
               aria-selected={workspaceView === "crypto"}
@@ -716,17 +750,34 @@ export default function Terminal() {
               RESEARCH LOG
             </button>
             <span className="workspace-tabs-note">
-              {workspaceView === "crypto"
-                ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
-                : workspaceView === "quant"
-                  ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
-                  : workspaceView === "research"
-                    ? "REPRODUCIBLE RUNS · HASHES"
-                    : "CRYPTO CHARTS · INTRADAY DELAYED + LIVE VENUE FEEDS"}
+              {workspaceView === "overview"
+                ? "AGGREGATED MARKET INTELLIGENCE · ATTRIBUTED SOURCE"
+                : workspaceView === "markets"
+                  ? "DISCOVERY · FILTERS · PAGINATION · EXPORT"
+                  : workspaceView === "crypto"
+                    ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
+                    : workspaceView === "quant"
+                      ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
+                      : workspaceView === "research"
+                        ? "REPRODUCIBLE RUNS · HASHES"
+                        : "CRYPTO CHARTS · INTRADAY DELAYED + LIVE VENUE FEEDS"}
             </span>
           </div>
 
-          {workspaceView === "crypto" ? (
+          {workspaceView === "overview" ? (
+            <OverviewView
+              onOpenAsset={(row) => {
+                if (row.id) setAssetId(row.id);
+              }}
+              onOpenMarkets={() => setStoredView("markets")}
+            />
+          ) : workspaceView === "markets" ? (
+            <MarketsView
+              onOpenAsset={(row) => {
+                if (row.id) setAssetId(row.id);
+              }}
+            />
+          ) : workspaceView === "crypto" ? (
             <CryptoView symbol={active} onSymbolChange={selectSymbol} />
           ) : workspaceView === "quant" ? (
             <QuantLabView
@@ -894,6 +945,16 @@ export default function Terminal() {
           }
         }}
         onCommand={runCommand}
+      />
+
+      <AssetDrawer
+        assetId={assetId}
+        onClose={() => setAssetId(null)}
+        onOpenChart={(symbol) => {
+          selectSymbol(symbol);
+          setStoredView("market");
+          setAssetId(null);
+        }}
       />
 
       <AuthPanel

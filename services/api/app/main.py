@@ -17,6 +17,7 @@ from app.api.routes import (
     api_keys,
     auth,
     companies,
+    crypto,
     health,
     instruments,
     internal,
@@ -200,6 +201,7 @@ app.include_router(internal.router, prefix=settings.api_prefix)
 app.include_router(research.router, prefix=settings.api_prefix)
 app.include_router(companies.router, prefix=settings.api_prefix)
 app.include_router(instruments.router, prefix=settings.api_prefix)
+app.include_router(crypto.router, prefix=settings.api_prefix)
 app.include_router(market.router, prefix=settings.api_prefix)
 app.include_router(meta.router, prefix=settings.api_prefix)
 
