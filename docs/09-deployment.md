@@ -34,6 +34,19 @@ Re-verified in production (2026-12-18, P1 execution commit `7e621a8`):
   **zero console/page errors and zero failed requests** (details in
   [12-execution-architecture.md](12-execution-architecture.md)).
 
+Re-verified in production (2026-12-18, P0 auth hardening `86838db`):
+
+- `012_auth_hardening` applied to Neon before deploy (`sessions.csrf_token`,
+  `admin_audit_events` plus its no-mutation/no-truncate triggers).
+- Sign-in sets the readable `klurien_csrf` cookie alongside the httpOnly
+  session cookie. A workspace `POST` without `X-CSRF-Token` → `403 csrf_failed`;
+  with an untrusted `Origin` → `403 csrf_origin_rejected`; with both → `201`,
+  and the follow-up `DELETE` → `200`.
+- Browser E2E on the production domain (wallet link, 9/9 testnet preview,
+  mismatch preflight, unsigned-intent cancel, two-step revoke, sign-out):
+  **0 console errors, 0 page errors, 0 unexpected API responses, 0 failed
+  requests**.
+
 ## How it is structured
 
 `vercel.json` at the repository root:

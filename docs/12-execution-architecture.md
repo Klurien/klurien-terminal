@@ -476,6 +476,11 @@ admin audit log with its admin-center viewer.
   - sign-out clears the CSRF cookie; **0 console errors, 0 page errors, 0
     unexpected API responses, 0 failed requests** (expected `403` probe excluded;
     client-aborted requests from unmounting effects are not failures).
+- Production (2026-12-18): `012_auth_hardening` applied to Neon before deploy;
+  API checks confirmed `403 csrf_failed` without the header,
+  `403 csrf_origin_rejected` for an untrusted origin, and `201`/`200` for
+  create/delete with the session token. The browser E2E above repeated against
+  the production domain with the same zero-error result.
 
 ---
 
