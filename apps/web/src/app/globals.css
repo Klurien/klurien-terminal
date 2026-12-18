@@ -6386,6 +6386,27 @@ kbd {
   border-color: var(--mint-line);
 }
 
+.crypto-market-sync {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #24272c;
+  border-radius: var(--radius-pill);
+  background: #15171b;
+  color: #9aa1ac;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.crypto-market-sync:hover:not(:disabled) {
+  border-color: var(--mint-line);
+  color: var(--mint);
+}
+
+.crypto-market-sync:disabled {
+  opacity: 0.65;
+}
+
 .crypto-market-search > span {
   overflow: hidden;
   color: #757c8a;

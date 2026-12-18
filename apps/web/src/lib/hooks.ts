@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
+import { normalizeBinanceCatalog } from "./cryptoCatalog";
 import type {
   CryptoCatalogAsset,
   HealthEnvelope,
@@ -703,6 +704,57 @@ export interface CryptoCatalogState {
   assets: CryptoCatalogAsset[];
   loading: boolean;
   error: string | null;
+}
+
+let binanceCatalogMemory: CryptoCatalogAsset[] | null = null;
+
+export interface BinanceCatalogState extends CryptoCatalogState {
+  loaded: boolean;
+  retry: () => void;
+}
+
+/** Binance's directory is fetched by the browser, not the API, because the
+ * deployment region is blocked by Binance. This is an on-demand sync. */
+export function useBinanceCatalog(enabled: boolean): BinanceCatalogState {
+  const [result, setResult] = useState<{
+    assets: CryptoCatalogAsset[];
+    error: string | null;
+  } | null>(() =>
+    binanceCatalogMemory ? { assets: binanceCatalogMemory, error: null } : null,
+  );
+
+  useEffect(() => {
+    if (!enabled || result) return;
+    let active = true;
+    fetch("https://api.binance.com/api/v3/exchangeInfo")
+      .then((response) => {
+        if (!response.ok) throw new Error(`Binance HTTP ${response.status}`);
+        return response.json() as Promise<unknown>;
+      })
+      .then((payload) => {
+        const assets = normalizeBinanceCatalog(payload);
+        binanceCatalogMemory = assets;
+        if (active) setResult({ assets, error: null });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setResult({
+          assets: [],
+          error: error instanceof Error ? error.message : "Binance catalog unavailable",
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [enabled, result]);
+
+  return {
+    assets: result?.assets ?? [],
+    loading: enabled && !result,
+    error: result?.error ?? null,
+    loaded: Boolean(result),
+    retry: () => setResult(null),
+  };
 }
 
 export function useCryptoCatalog(): CryptoCatalogState {

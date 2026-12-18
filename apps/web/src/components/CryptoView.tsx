@@ -2,11 +2,14 @@
 
 import { useMemo, useState } from "react";
 
+import { mergeCatalogs } from "@/lib/cryptoCatalog";
+
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
 import {
   CRYPTO_SYMBOLS,
   CRYPTO_VENUES,
   VENUE_LABELS,
+  useBinanceCatalog,
   useBinanceDepth,
   useCryptoCatalog,
   useCryptoVenues,
@@ -67,7 +70,16 @@ interface CryptoViewProps {
 export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) {
   const catalog = useCryptoCatalog();
   const [query, setQuery] = useState("");
-  const assets = catalog.assets.length > 0 ? catalog.assets : FALLBACK_ASSETS;
+  const [binanceSync, setBinanceSync] = useState(false);
+  const binanceCatalog = useBinanceCatalog(binanceSync);
+  const assets = useMemo(
+    () =>
+      mergeCatalogs(
+        catalog.assets.length > 0 ? catalog.assets : FALLBACK_ASSETS,
+        binanceCatalog.assets,
+      ),
+    [catalog.assets, binanceCatalog.assets],
+  );
   const selected =
     assets.find((asset) => asset.symbol === symbol) ??
     assets.find((asset) => asset.symbol === "BTC-USD") ??
@@ -204,6 +216,24 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
           aria-label="Search all crypto markets"
           spellCheck={false}
         />
+        <button
+          type="button"
+          className="crypto-market-sync"
+          onClick={() => {
+            if (binanceCatalog.error) binanceCatalog.retry();
+            setBinanceSync(true);
+          }}
+          disabled={binanceCatalog.loading || binanceCatalog.assets.length > 0}
+          title="Fetch Binance's public market directory in this browser; the Vercel region cannot reach it."
+        >
+          {binanceCatalog.loading
+            ? "SYNCING BINANCE…"
+            : binanceCatalog.error
+              ? "BINANCE SYNC FAILED · RETRY"
+              : binanceCatalog.assets.length > 0
+                ? `${binanceCatalog.assets.length} BINANCE MARKETS`
+                : "SYNC BINANCE MARKETS"}
+        </button>
         <span>
           {catalog.loading
             ? "DISCOVERING VENUES…"

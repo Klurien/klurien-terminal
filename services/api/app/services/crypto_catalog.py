@@ -75,7 +75,7 @@ FIAT_BASES = {
     "AED",
     "SAR",
 }
-LEVERAGED_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "2L", "2S", "3L", "3S", "5L", "5S")
+LEVERAGED_SUFFIXES = ("2L", "2S", "3L", "3S", "5L", "5S")
 BASE_ALIASES = {
     "XBT": "BTC",
     "XXBT": "BTC",

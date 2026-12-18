@@ -28,8 +28,8 @@ BINANCE = {
             "isSpotTradingAllowed": True,
         },
         {
-            "symbol": "ABCUPUSDT",
-            "baseAsset": "ABCUP",
+            "symbol": "ABC3LUSDT",
+            "baseAsset": "ABC3L",
             "quoteAsset": "USDT",
             "status": "TRADING",
             "isSpotTradingAllowed": True,
