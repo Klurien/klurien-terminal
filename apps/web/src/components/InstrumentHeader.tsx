@@ -50,7 +50,7 @@ export default function InstrumentHeader({
   const realtimeCurrent =
     realtime !== null &&
     realtimeStatus === "connected" &&
-    (now === 0 || now - realtime.at < 15_000)
+    (now === 0 || now - realtime.at < 30_000)
       ? realtime
       : null;
   const previousClose = quote?.data.previous_close ?? null;

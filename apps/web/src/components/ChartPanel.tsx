@@ -154,21 +154,28 @@ export default function ChartPanel({
   const realtimeIsCurrent =
     realtime !== null &&
     realtimeStatus === "connected" &&
-    (now === 0 || now - realtime.at < 15_000);
-  const lastPrice = realtimeIsCurrent ? realtime.price : (quote?.data.price ?? null);
+    (now === 0 || now - realtime.at < 30_000);
+  const lastBar = rows[rows.length - 1] ?? null;
+  const lastPrice = realtimeIsCurrent
+    ? realtime.price
+    : (quote?.data.price ?? lastBar?.close ?? null);
   const lastPriceAt = realtimeIsCurrent
     ? new Date(realtime.at).toISOString()
-    : (quote?.meta.retrieved_at ?? null);
+    : (quote?.meta.retrieved_at ?? meta?.observation_end ?? null);
   const lastPriceSource = realtimeIsCurrent
     ? "BINANCE WS"
     : quote
       ? quote.meta.provider.toUpperCase()
-      : null;
+      : lastBar
+        ? "CHART"
+        : null;
   const lastPriceState = realtimeIsCurrent
     ? "REAL-TIME"
     : quote
       ? delayLabel(quote.meta.delay)
-      : "NO QUOTE";
+      : lastBar
+        ? delayLabel(meta?.delay)
+        : "NO QUOTE";
   const wsStatusLabel =
     realtimeStatus !== "idle" && !realtimeIsCurrent
       ? `WS ${realtimeStatus === "connected" ? "STALE" : realtimeStatus.toUpperCase()}`
@@ -275,11 +282,6 @@ export default function ChartPanel({
         ) : null}
         {wsStatusLabel ? (
           <span className={`chart-ws-status is-${realtimeStatus}`}>{wsStatusLabel}</span>
-        ) : null}
-        {!realtimeIsCurrent ? (
-          <span className="chart-price-note" title="The free public equity endpoints are delayed; a licensed feed is required for true real-time equity prices.">
-            NO FREE REAL-TIME EQUITY FEED
-          </span>
         ) : null}
       </div>
 
