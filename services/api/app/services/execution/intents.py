@@ -1,0 +1,718 @@
+"""Order-intent lifecycle: preview, risk checks, user-wallet submission and reconciliation.
+
+The server never signs and never submits an order. It freezes what the user
+previewed (immutable intent), applies deterministic risk checks, stores the
+browser-reported venue response, and optionally reconciles that claim against
+the venue's public info endpoint. Provenance distinguishes reported results
+from venue-confirmed results.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_DOWN, Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import OrderIntent, OrderIntentEvent, User, WalletLink
+from app.services.auth import api_error
+from app.services.execution.contracts import VenueAdapter, VenueAdapterError
+from app.services.execution.guard import assert_execution_allowed
+from app.services.execution.risk import (
+    OrderRiskInput,
+    decimal_to_wire,
+    evaluate_order_risk,
+)
+from app.services.provenance import iso_utc
+
+CLOID_RE = re.compile(r"^0x[0-9a-f]{32}$")
+MAX_VENUE_RESPONSE_BYTES = 32_768
+RECONCILABLE_STATUSES = {
+    "submitted",
+    "submission_unknown",
+    "confirmed_open",
+    "confirmed_filled",
+    "confirmed_closed",
+    "venue_rejected",
+}
+FINAL_STATUSES = {"confirmed_filled", "confirmed_closed", "venue_rejected"}
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _parse_uuid(raw: str, code: str, message: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(raw)
+    except (ValueError, AttributeError) as exc:
+        raise api_error(404, code, message) from exc
+
+
+def _event(
+    db: Session,
+    intent_id: uuid.UUID,
+    event_type: str,
+    actor_user_id: uuid.UUID | None,
+    payload: dict[str, Any],
+) -> None:
+    db.add(
+        OrderIntentEvent(
+            intent_id=intent_id,
+            event_type=event_type,
+            actor_user_id=actor_user_id,
+            payload=payload,
+        )
+    )
+
+
+def _normalize_cloid(raw: str | None) -> str:
+    if raw is None or not raw.strip():
+        return "0x" + secrets.token_hex(16)
+    cloid = raw.strip().lower()
+    if not CLOID_RE.match(cloid):
+        raise api_error(
+            422,
+            "invalid_client_order_id",
+            "client_order_id must be a 0x-prefixed 32-hex-character client order id.",
+        )
+    return cloid
+
+
+def _active_wallet(db: Session, user: User, wallet_link_id: str) -> WalletLink:
+    identifier = _parse_uuid(wallet_link_id, "wallet_not_found", "Wallet link not found.")
+    link = db.execute(
+        select(WalletLink).where(WalletLink.id == identifier, WalletLink.user_id == user.id)
+    ).scalar_one_or_none()
+    if link is None:
+        raise api_error(404, "wallet_not_found", "Wallet link not found.")
+    if link.revoked_at is not None:
+        raise api_error(409, "wallet_revoked", "This wallet link has been revoked. Link the wallet again.")
+    return link
+
+
+def _get_owned_intent(db: Session, user: User, intent_id: str, *, for_update: bool = False) -> OrderIntent:
+    identifier = _parse_uuid(intent_id, "intent_not_found", "Order intent not found.")
+    statement = select(OrderIntent).where(OrderIntent.id == identifier, OrderIntent.user_id == user.id)
+    if for_update:
+        statement = statement.with_for_update()
+    intent = db.execute(statement).scalar_one_or_none()
+    if intent is None:
+        raise api_error(404, "intent_not_found", "Order intent not found.")
+    return intent
+
+
+def expire_if_stale(db: Session, intent: OrderIntent) -> bool:
+    """Move an unsigned, expired intent to the terminal ``expired`` state."""
+    if intent.status != "awaiting_signature":
+        return False
+    expires_at = _aware(intent.expires_at)
+    if expires_at > _now():
+        return False
+    intent.status = "expired"
+    _event(
+        db,
+        intent.id,
+        "expired",
+        intent.user_id,
+        {"expired_at": iso_utc(expires_at)},
+    )
+    db.commit()
+    db.refresh(intent)
+    return True
+
+
+def create_order_intent(
+    db: Session,
+    user: User,
+    *,
+    adapter: VenueAdapter,
+    venue: str,
+    network: str,
+    wallet_link_id: str,
+    symbol: str,
+    side: str,
+    order_type: str,
+    time_in_force: str,
+    size: Decimal | None,
+    notional_usd: Decimal | None,
+    limit_price: Decimal,
+    reduce_only: bool,
+    leverage: Decimal | None,
+    client_order_id: str | None,
+) -> OrderIntent:
+    assert_execution_allowed(venue, network)
+    wallet = _active_wallet(db, user, wallet_link_id)
+    cloid = _normalize_cloid(client_order_id)
+    duplicate = db.execute(
+        select(OrderIntent.id).where(
+            OrderIntent.wallet_address == wallet.address,
+            OrderIntent.cloid == cloid,
+        )
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise api_error(409, "duplicate_client_order_id", "That client order id has already been used.")
+
+    now = _now()
+    asset = None
+    asset_error: str | None = None
+    venue_metadata: dict[str, Any] = {"venue": venue, "network": network}
+    try:
+        meta = adapter.perp_asset(symbol)
+    except VenueAdapterError as exc:
+        if exc.code != "asset_not_listed":
+            raise api_error(exc.status_code, exc.code, exc.message) from exc
+        asset_error = exc.message
+        venue_metadata.update(
+            {
+                "error": exc.message,
+                "error_code": exc.code,
+                "endpoint": getattr(adapter, "base_url", None),
+            }
+        )
+    else:
+        asset = meta.asset
+        venue_metadata.update(
+            {
+                "asset": {
+                    "name": asset.name,
+                    "index": asset.index,
+                    "sz_decimals": asset.sz_decimals,
+                    "max_leverage": asset.max_leverage,
+                    "margin_table_id": asset.margin_table_id,
+                },
+                "raw_entry": meta.raw_entry,
+                "retrieved_at": iso_utc(meta.retrieved_at),
+                "endpoint": meta.endpoint,
+                "info_endpoint": f"{meta.endpoint}/info",
+                "source": meta.source,
+                "universe_size": meta.universe_size,
+            }
+        )
+
+    effective_size: Decimal | None = None
+    if size is not None:
+        effective_size = size
+    elif asset is not None and notional_usd is not None:
+        quantum = Decimal(1).scaleb(-asset.sz_decimals)
+        effective_size = (notional_usd / limit_price).quantize(quantum, rounding=ROUND_DOWN)
+
+    notional: Decimal | None = None
+    if effective_size is not None:
+        notional = (effective_size * limit_price).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+
+    max_notional = Decimal(str(settings.execution_testnet_max_notional_usd))
+    report = evaluate_order_risk(
+        OrderRiskInput(
+            asset=asset,
+            size=effective_size,
+            limit_price=limit_price,
+            notional_usd=notional,
+            leverage=leverage,
+            max_notional_usd=max_notional,
+            wallet_verified=wallet.revoked_at is None and wallet.verified_at is not None,
+            network_allowed=True,
+            asset_error=asset_error,
+        )
+    )
+    status = "awaiting_signature" if report.passed else "rejected"
+    expires_at = now + timedelta(seconds=settings.execution_intent_ttl_s)
+
+    action_preview: dict[str, Any]
+    if asset is not None and effective_size is not None:
+        wire_price = decimal_to_wire(limit_price)
+        wire_size = decimal_to_wire(effective_size)
+        request = {
+            "a": asset.index,
+            "b": side == "buy",
+            "p": wire_price,
+            "s": wire_size,
+            "r": reduce_only,
+            "t": {"limit": {"tif": time_in_force}},
+            "c": cloid,
+        }
+        action_preview = {
+            "available": True,
+            "venue": venue,
+            "network": network,
+            "action": {"type": "order", "orders": [request], "grouping": "na"},
+            "request": request,
+            "cloid": cloid,
+            "signing": {
+                "owner": "user_browser_wallet",
+                "address": wallet.address,
+                "scheme": "Hyperliquid L1 action (EIP-712 typed data)",
+                "typed_data_primary_type": "Agent",
+                "typed_data_domain": {
+                    "name": "Exchange",
+                    "version": "1",
+                    "chainId": 1337,
+                    "verifyingContract": "0x0000000000000000000000000000000000000000",
+                },
+                "is_testnet": True,
+                "sdk": "@nktkas/hyperliquid",
+                "server_can_sign": False,
+                "signature_storage": "not_stored",
+            },
+            "notes": [
+                "The user's wallet signs EIP-712 typed data; Klurien never sees private keys.",
+                "Klurien does not relay or submit the order; the browser sends it directly to the venue.",
+                "Requested leverage is a margin-preview input only; venue account leverage is unchanged "
+                "by this order action.",
+                "Testnet only: no real-money funds can move with this intent.",
+            ],
+        }
+    else:
+        action_preview = {
+            "available": False,
+            "reason": asset_error or "Asset metadata or size is unavailable.",
+            "venue": venue,
+            "network": network,
+        }
+
+    intent = OrderIntent(
+        user_id=user.id,
+        wallet_link_id=wallet.id,
+        venue=venue,
+        network=network,
+        wallet_address=wallet.address,
+        symbol=symbol.strip(),
+        venue_asset=asset.name if asset else None,
+        asset_index=asset.index if asset else None,
+        side=side,
+        order_type=order_type,
+        time_in_force=time_in_force,
+        size=effective_size,
+        limit_price=limit_price,
+        requested_notional_usd=notional_usd,
+        notional_usd=notional,
+        leverage=leverage,
+        reduce_only=reduce_only,
+        cloid=cloid,
+        status=status,
+        risk_passed=report.passed,
+        risk_checks=report.as_dicts(),
+        rejection_code=report.rejection_code,
+        rejection_message=report.rejection_message,
+        venue_metadata=venue_metadata,
+        action_preview=action_preview,
+        expires_at=expires_at,
+    )
+    db.add(intent)
+    db.flush()
+    _event(
+        db,
+        intent.id,
+        "intent_created",
+        user.id,
+        {
+            "venue": venue,
+            "network": network,
+            "symbol": intent.symbol,
+            "side": side,
+            "order_type": order_type,
+            "time_in_force": time_in_force,
+            "size": decimal_to_wire(effective_size) if effective_size is not None else None,
+            "limit_price": decimal_to_wire(limit_price),
+            "cloid": cloid,
+            "risk_passed": report.passed,
+            "status": status,
+        },
+    )
+    if report.passed:
+        _event(
+            db,
+            intent.id,
+            "risk_passed",
+            user.id,
+            {"check_count": len(report.checks)},
+        )
+    else:
+        _event(
+            db,
+            intent.id,
+            "risk_rejected",
+            user.id,
+            {"code": report.rejection_code, "message": report.rejection_message},
+        )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise api_error(
+            409, "duplicate_client_order_id", "That client order id has already been used."
+        ) from exc
+    db.refresh(intent)
+    return intent
+
+
+def get_order_intent(db: Session, user: User, intent_id: str, *, expire: bool = True) -> OrderIntent:
+    intent = _get_owned_intent(db, user, intent_id)
+    if expire:
+        expire_if_stale(db, intent)
+    return intent
+
+
+def list_order_intents(db: Session, user: User, *, limit: int = 25) -> list[OrderIntent]:
+    rows = list(
+        db.execute(
+            select(OrderIntent)
+            .where(OrderIntent.user_id == user.id)
+            .order_by(OrderIntent.created_at.desc())
+            .limit(limit)
+        )
+        .scalars()
+        .all()
+    )
+    for row in rows:
+        expire_if_stale(db, row)
+    return rows
+
+
+def cancel_order_intent(db: Session, user: User, intent_id: str) -> OrderIntent:
+    # Lock the row so a concurrent submission and cancel cannot both win.
+    intent = _get_owned_intent(db, user, intent_id, for_update=True)
+    if expire_if_stale(db, intent):
+        raise api_error(409, "intent_expired", "This order intent has expired.")
+    if intent.status != "awaiting_signature":
+        raise api_error(
+            409,
+            "intent_not_cancellable",
+            f"Intent is '{intent.status}' and can no longer be cancelled before signing.",
+        )
+    intent.status = "cancelled"
+    _event(db, intent.id, "cancelled", user.id, {})
+    db.commit()
+    db.refresh(intent)
+    return intent
+
+
+def _extract_statuses(venue_response: dict[str, Any]) -> list[Any]:
+    response = venue_response.get("response")
+    data = response.get("data") if isinstance(response, dict) else None
+    statuses = data.get("statuses") if isinstance(data, dict) else None
+    return statuses if isinstance(statuses, list) else []
+
+
+def _extract_oid(statuses: list[Any]) -> int | None:
+    for item in statuses:
+        if not isinstance(item, dict):
+            continue
+        for key in ("resting", "filled"):
+            nested = item.get(key)
+            if isinstance(nested, dict) and isinstance(nested.get("oid"), int):
+                return nested["oid"]
+    return None
+
+
+def _error_messages(venue_response: dict[str, Any], statuses: list[Any]) -> list[str]:
+    errors: list[str] = []
+    for item in statuses:
+        if isinstance(item, dict) and isinstance(item.get("error"), str):
+            errors.append(item["error"])
+    for key in ("error", "message", "detail", "response"):
+        value = venue_response.get(key)
+        if isinstance(value, str) and value and value not in errors:
+            errors.append(value)
+    return errors
+
+
+def _interpret_venue_response(outcome: str, venue_response: dict[str, Any]) -> tuple[bool, str, int | None]:
+    statuses = _extract_statuses(venue_response)
+    errors = _error_messages(venue_response, statuses)
+    top_status = venue_response.get("status")
+    oid = _extract_oid(statuses)
+    if outcome != "ok":
+        message = errors[0] if errors else "Wallet or venue reported that the submission failed."
+        return False, message, oid
+    if top_status != "ok":
+        message = errors[0] if errors else f"Venue response status was '{top_status or 'missing'}'."
+        return False, message, oid
+    if errors:
+        return False, "; ".join(errors[:3]), oid
+    return True, "Venue accepted the order submission.", oid
+
+
+def record_submission(
+    db: Session,
+    user: User,
+    intent_id: str,
+    *,
+    outcome: str,
+    venue_response: dict[str, Any],
+    adapter: VenueAdapter,
+) -> OrderIntent:
+    # Lock the intent row before validating status so parallel submissions
+    # cannot both pass the awaiting_signature check.
+    intent = _get_owned_intent(db, user, intent_id, for_update=True)
+    expire_if_stale(db, intent)
+    if intent.status == "expired":
+        raise api_error(
+            409,
+            "intent_expired",
+            "This order intent has expired. Create and preview a new one.",
+        )
+    if intent.status == "rejected":
+        raise api_error(409, "intent_rejected", "This intent failed risk checks and cannot be signed.")
+    if intent.status != "awaiting_signature":
+        raise api_error(
+            409,
+            "intent_not_awaiting_signature",
+            f"Intent is '{intent.status}' and cannot accept a new submission.",
+        )
+    wallet = db.get(WalletLink, intent.wallet_link_id)
+    if wallet is None or wallet.revoked_at is not None:
+        raise api_error(409, "wallet_revoked", "The wallet link was revoked before submission.")
+
+    try:
+        encoded = json.dumps(venue_response, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        raise api_error(422, "invalid_venue_response", "venue_response must be a JSON object.") from exc
+    if len(encoded.encode("utf-8")) > MAX_VENUE_RESPONSE_BYTES:
+        raise api_error(413, "venue_response_too_large", "venue_response exceeds the 32 KB audit limit.")
+
+    accepted, message, oid = _interpret_venue_response(outcome, venue_response)
+    now = _now()
+    intent.venue_response = venue_response
+    intent.submitted_at = now
+    if oid is not None:
+        intent.venue_oid = oid
+    if outcome == "unknown":
+        # The signed action left the browser, but no venue response arrived
+        # (transport timeout/abort). Neither accepted nor rejected is known;
+        # the intent stays reconcilable by its cloid so the venue decides.
+        intent.status = "submission_unknown"
+        intent.rejection_code = None
+        intent.rejection_message = None
+        _event(
+            db,
+            intent.id,
+            "submission_unknown",
+            user.id,
+            {
+                "message": message,
+                "venue_response_received": bool(venue_response),
+                "server_verified": False,
+            },
+        )
+        db.commit()
+        db.refresh(intent)
+        return intent
+    if accepted:
+        intent.status = "submitted"
+        _event(
+            db,
+            intent.id,
+            "submission_reported",
+            user.id,
+            {"outcome": "ok", "oid": oid, "server_verified": False},
+        )
+        db.commit()
+        db.refresh(intent)
+        return reconcile_intent(db, user, str(intent.id), adapter=adapter, _intent=intent)
+
+    intent.status = "submit_failed"
+    intent.rejection_code = (
+        "venue_rejected" if venue_response.get("status") == "ok" else "submission_rejected"
+    )
+    intent.rejection_message = message
+    _event(
+        db,
+        intent.id,
+        "submission_failed",
+        user.id,
+        {"outcome": outcome, "message": message},
+    )
+    db.commit()
+    db.refresh(intent)
+    return intent
+
+
+def reconcile_intent(
+    db: Session,
+    user: User,
+    intent_id: str,
+    *,
+    adapter: VenueAdapter,
+    _intent: OrderIntent | None = None,
+) -> OrderIntent:
+    intent = _intent or get_order_intent(db, user, intent_id)
+    if intent.status not in RECONCILABLE_STATUSES:
+        raise api_error(
+            409,
+            "intent_not_submitted",
+            f"Intent is '{intent.status}' and has no accepted submission to reconcile.",
+        )
+    now = _now()
+    try:
+        venue_status = adapter.order_status(intent.wallet_address, intent.cloid, intent.venue_oid)
+    except VenueAdapterError as exc:
+        intent.reconciliation = {
+            "status": "unavailable",
+            "error_code": exc.code,
+            "message": exc.message,
+            "checked_at": iso_utc(now),
+        }
+        intent.reconciled_at = now
+        _event(
+            db,
+            intent.id,
+            "reconcile_unavailable",
+            user.id,
+            {"code": exc.code, "message": exc.message},
+        )
+        db.commit()
+        db.refresh(intent)
+        return intent
+
+    previous = intent.status
+    venue_state = venue_status.status
+    reported_cloid = venue_status.cloid
+    # A confirmation must prove it belongs to this intent: the venue response
+    # has to carry the same cloid. Omitting it is not a match.
+    cloid_matches = reported_cloid is not None and reported_cloid.lower() == intent.cloid.lower()
+    if venue_state == "unknownOid":
+        reconciliation_status = "not_found"
+        new_status = previous
+    elif not cloid_matches:
+        # Never confirm a status returned for a different order than the intent.
+        reconciliation_status = "cloid_mismatch"
+        new_status = previous
+    elif venue_state == "open":
+        reconciliation_status = "found"
+        new_status = "confirmed_open"
+    elif venue_state == "filled":
+        reconciliation_status = "found"
+        new_status = "confirmed_filled"
+    elif venue_state == "rejected" or venue_state.endswith("Rejected"):
+        reconciliation_status = "found"
+        new_status = "venue_rejected"
+    elif venue_state in {"canceled", "scheduledCancel"} or venue_state.endswith("Canceled"):
+        reconciliation_status = "found"
+        new_status = "confirmed_closed"
+    else:
+        reconciliation_status = "found_unknown_status"
+        new_status = previous
+
+    # Once an order is confirmed final at the venue, reconciliation never
+    # downgrades it based on stale or inconsistent info responses.
+    if previous in FINAL_STATUSES:
+        new_status = previous
+
+    intent.status = new_status
+    if venue_status.oid is not None:
+        intent.venue_oid = venue_status.oid
+    intent.reconciliation = {
+        "status": reconciliation_status,
+        "venue_status": venue_state,
+        "found": venue_state != "unknownOid" and cloid_matches,
+        "cloid_matches": cloid_matches,
+        "reported_cloid": reported_cloid,
+        "oid": venue_status.oid,
+        "checked_at": iso_utc(venue_status.retrieved_at),
+        "source": venue_status.source,
+        "raw": venue_status.raw,
+    }
+    intent.reconciled_at = now
+    _event(
+        db,
+        intent.id,
+        "reconciled",
+        user.id,
+        {
+            "venue_status": venue_state,
+            "previous_status": previous,
+            "status": new_status,
+            "oid": venue_status.oid,
+            "reported_cloid": reported_cloid,
+            "cloid_matches": cloid_matches,
+        },
+    )
+    db.commit()
+    db.refresh(intent)
+    return intent
+
+
+def list_intent_events(db: Session, intent_id: uuid.UUID) -> list[OrderIntentEvent]:
+    return list(
+        db.execute(
+            select(OrderIntentEvent)
+            .where(OrderIntentEvent.intent_id == intent_id)
+            .order_by(OrderIntentEvent.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+
+def _decimal_out(value: Decimal | None) -> str | None:
+    return decimal_to_wire(value) if value is not None else None
+
+
+def intent_out(intent: OrderIntent, events: list[OrderIntentEvent] | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": str(intent.id),
+        "venue": intent.venue,
+        "network": intent.network,
+        "status": intent.status,
+        "wallet": {
+            "link_id": str(intent.wallet_link_id),
+            "address": intent.wallet_address,
+        },
+        "symbol": intent.symbol,
+        "venue_asset": intent.venue_asset,
+        "asset_index": intent.asset_index,
+        "side": intent.side,
+        "order_type": intent.order_type,
+        "time_in_force": intent.time_in_force,
+        "size": _decimal_out(intent.size),
+        "limit_price": _decimal_out(intent.limit_price),
+        "requested_notional_usd": _decimal_out(intent.requested_notional_usd),
+        "notional_usd": _decimal_out(intent.notional_usd),
+        "leverage": _decimal_out(intent.leverage),
+        "reduce_only": intent.reduce_only,
+        "cloid": intent.cloid,
+        "risk_passed": intent.risk_passed,
+        "risk_checks": intent.risk_checks,
+        "rejection_code": intent.rejection_code,
+        "rejection_message": intent.rejection_message,
+        "venue_metadata": intent.venue_metadata,
+        "action_preview": intent.action_preview,
+        "expires_at": iso_utc(intent.expires_at),
+        "venue_oid": intent.venue_oid,
+        "venue_response": intent.venue_response,
+        "reconciliation": intent.reconciliation,
+        "reconciled_at": iso_utc(intent.reconciled_at),
+        "submitted_at": iso_utc(intent.submitted_at),
+        "created_at": iso_utc(intent.created_at),
+        "execution_path": {
+            "signing": "user_browser_wallet_only",
+            "submission": "browser_direct_to_venue",
+            "server_role": "intent_risk_audit_reconciliation",
+            "server_can_sign": False,
+            "signature_stored": False,
+        },
+    }
+    if events is not None:
+        payload["events"] = [
+            {
+                "id": event.id,
+                "type": event.event_type,
+                "payload": event.payload,
+                "created_at": iso_utc(event.created_at),
+            }
+            for event in events
+        ]
+    return payload

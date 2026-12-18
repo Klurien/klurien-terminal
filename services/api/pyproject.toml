@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.8",
     "redis>=6.0",
     "orjson>=3.10",
+    "eth-account>=0.13",
 ]
 
 [dependency-groups]

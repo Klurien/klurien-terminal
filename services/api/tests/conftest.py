@@ -43,6 +43,28 @@ def reset_provider_circuit() -> Iterator[None]:
     provider_circuit.reset()
 
 
+def _clear_request_limiters() -> None:
+    """Keep one test's request count from exhausting another test's budget."""
+    from app.ratelimit import RateLimitMiddleware
+    from app.services.auth import _auth_limiter
+
+    _auth_limiter.clear()
+    node = getattr(app, "middleware_stack", None)
+    seen = 0
+    while node is not None and seen < 50:
+        if isinstance(node, RateLimitMiddleware):
+            node.clear()
+        node = getattr(node, "app", None)
+        seen += 1
+
+
+@pytest.fixture(autouse=True)
+def reset_request_limiters() -> Iterator[None]:
+    _clear_request_limiters()
+    yield
+    _clear_request_limiters()
+
+
 @pytest.fixture()
 def db_session() -> Iterator[Session]:
     with SessionLocal() as session:

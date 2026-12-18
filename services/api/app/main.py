@@ -18,12 +18,14 @@ from app.api.routes import (
     auth,
     companies,
     crypto,
+    execution,
     health,
     instruments,
     internal,
     market,
     meta,
     research,
+    wallets,
     watchlists,
     workspaces,
 )
@@ -146,6 +148,14 @@ async def validation_error_handler(_: Request, exc: RequestValidationError) -> O
     for error in exc.errors():
         item = dict(error)
         location = " ".join(str(part).lower() for part in item.get("loc", ()))
+        # Pydantic's error context can hold live exception objects (for example a
+        # ValueError from a model validator) that JSON serializers cannot encode.
+        ctx = item.get("ctx")
+        if isinstance(ctx, dict):
+            item["ctx"] = {
+                key: value if isinstance(value, (str, int, float, bool, type(None))) else str(value)
+                for key, value in ctx.items()
+            }
         if any(word in location for word in sensitive):
             # Pydantic echoes the rejected value by default; never return a
             # password or token in a validation response.
@@ -197,6 +207,8 @@ app.include_router(admin.router, prefix=settings.api_prefix)
 app.include_router(watchlists.router, prefix=settings.api_prefix)
 app.include_router(workspaces.router, prefix=settings.api_prefix)
 app.include_router(alerts.router, prefix=settings.api_prefix)
+app.include_router(wallets.router, prefix=settings.api_prefix)
+app.include_router(execution.router, prefix=settings.api_prefix)
 app.include_router(internal.router, prefix=settings.api_prefix)
 app.include_router(research.router, prefix=settings.api_prefix)
 app.include_router(companies.router, prefix=settings.api_prefix)

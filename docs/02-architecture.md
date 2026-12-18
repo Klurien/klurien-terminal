@@ -22,6 +22,13 @@
 │                    /api/v1/instruments[/{symbol}]                   │
 │                    /api/v1/market/{ohlcv,quote,quotes,search}       │
 │                    /api/v1/meta/providers                           │
+│                    /api/v1/wallets[/challenges]                     │
+│                    /api/v1/execution/{capabilities,order-intents}   │
+│                                                                     │
+│  Execution         wallet-link ownership proof (EIP-191), immutable │
+│                    order intents, risk checks, reconciliation       │
+│                    (see 12-execution-architecture.md); no signing   │
+│                    or submission on the server; mainnet locked      │
 │                                                                     │
 │  Identity          scrypt password hashes, SHA-256 session tokens,  │
 │                    httpOnly cookies, owner-scoped queries           │
@@ -106,6 +113,31 @@ processes cannot double-fire), fetches one real quote per distinct symbol, and
 appends `alert_events` when a threshold is crossed outside its cooldown. The
 browser only creates rules and reads history; closing the tab does not stop
 evaluation. Delivery is in-app only until an email/webhook transport exists.
+
+## Non-custodial execution (P1)
+
+Wallet connectivity, authentication, transaction authorization, execution
+infrastructure, account intelligence and the execution interface are six
+separate systems (detail in
+[12-execution-architecture.md](12-execution-architecture.md)).
+
+- Wallet links prove control of a public EVM address with a single-use EIP-191
+  challenge (`eth_account` recovery). No signature, seed phrase or private key
+  is stored; only the public address and link metadata/audit events are kept.
+- Sessions authenticate the Klurien user; API keys are rejected on wallet and
+  execution routes (`get_session_user`).
+- Order intents freeze a previewed limit order with deterministic risk checks
+  and a server-generated cloid. They are immutable except for lifecycle and
+  reconciliation fields.
+- The browser wallet is the only signer. The frontend uses
+  `@nktkas/hyperliquid` to request EIP-712 typed data and submit a **testnet**
+  limit order directly to Hyperliquid; the API never signs or submits.
+- The API records the browser-reported outcome (`ok`/`error`/`unknown`) and
+  reconciles by cloid against Hyperliquid's public `orderStatus` read. Reported
+  and venue-confirmed states are labelled separately.
+- Mainnet/real-money execution is hard-locked in `services/execution/guard.py`
+  (`MAINNET_EXECUTION_APPROVED = False`) and by the `order_intents.network =
+  'testnet'` database constraint; no setting can unlock it.
 
 ## Failure behaviour
 

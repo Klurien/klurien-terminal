@@ -791,12 +791,12 @@ export default function Terminal() {
                   : workspaceView === "crypto"
                     ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
                     : workspaceView === "wallet"
-                      ? "READ-ONLY ACCOUNT · SELF-CUSTODY · NO SIGNING"
+                      ? "NON-CUSTODIAL WALLET LINKS · READ-ONLY ACCOUNT INSPECTOR"
                       : workspaceView === "quant"
                         ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
                         : workspaceView === "research"
                           ? "REPRODUCIBLE RUNS · HASHES"
-                          : "TRADE · CHART + LOCKED POSITION CALCULATOR"}
+                          : "HYPERLIQUID TESTNET TICKET · SIGN IN YOUR OWN WALLET · MAINNET LOCKED"}
             </span>
           </div>
 
@@ -816,7 +816,10 @@ export default function Terminal() {
           ) : workspaceView === "crypto" ? (
             <CryptoView symbol={active} onSymbolChange={selectSymbol} />
           ) : workspaceView === "wallet" ? (
-            <WalletView />
+            <WalletView
+              signedIn={Boolean(session.user)}
+              onRequestSignIn={() => setAuthOpen(true)}
+            />
           ) : workspaceView === "quant" ? (
             <QuantLabView
               symbol={focusSymbol}
@@ -837,6 +840,8 @@ export default function Terminal() {
                 price={tradePrice}
                 priceSource={tradePriceSource}
                 at={tradeAt}
+                signedIn={Boolean(session.user)}
+                onRequestSignIn={() => setAuthOpen(true)}
                 onOpenWallet={() => setStoredView("wallet")}
               />
               <div className="trade-chart-area">

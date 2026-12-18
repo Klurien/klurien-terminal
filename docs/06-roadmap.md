@@ -43,10 +43,43 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
       resizable split and layout persistence.
 - [ ] Tabs, dockable/draggable panels, more than two panels.
 - [x] API keys with scopes and an admin center (role-gated).
+- [x] Non-custodial wallet links: single-use EIP-191 ownership proof, active
+      address uniqueness, audit events and two-step revocation.
+- [x] Immutable order intents with deterministic risk checks (venue metadata,
+      size/price precision, notional minimum/cap, leverage bound).
+- [x] Browser-wallet signed Hyperliquid **testnet** limit orders via
+      `@nktkas/hyperliquid` EIP-712 typed data; the API never signs or submits.
+- [x] Browser-reported vs venue-confirmed provenance and reconciliation by
+      cloid (`POST /info {type: "orderStatus"}`), including ambiguous
+      `submission_unknown` transport outcomes.
+- [x] Public capability/gate endpoint and hard mainnet lock in code plus the
+      `order_intents.network = 'testnet'` database constraint; testnet mid
+      reference proxied through the API with provenance.
+- [ ] Legal/regulatory perimeter review, independent security audit,
+      transaction-authorization review, operational readiness and venue
+      commercial terms before any mainnet unlock (see
+      [12-execution-architecture.md](12-execution-architecture.md)).
+- [ ] Funded testnet acceptance demo (requires a user-funded testnet account;
+      Klurien cannot fund or custody accounts).
+- [ ] EIP-1271 smart-contract wallet verification (disclosed unsupported).
 - [ ] Organizations and team-level RBAC enforcement, admin audit log.
 - [ ] Email verification, password reset, CSRF tokens.
 - [ ] CI, browser E2E suite in the repository, dependency scanning, backups.
 - [ ] Licensed production market-data feed (external commercial dependency).
+
+## P1 priority sequence (current)
+
+P0 security hardening (done: role/session gate for admin writes and
+`get_session_user` rejecting API keys on interactive routes; pending: admin
+audit log, CSRF tokens, email verification/password reset, organization RBAC)
+→ P1 wallet connectivity, execution abstractions and testnet workflow (landed;
+see [12-execution-architecture.md](12-execution-architecture.md)) → P2 trading
+workspace UI and expanded intelligence (Categories, Screener modes, Heatmaps,
+Exchanges, DeFi, News, multi-list Watchlist) → P3 production execution
+readiness and regulatory review (gates in section 9 of the execution
+architecture doc). Mainnet/real-money execution remains disabled until those
+gates exist; preview/testnet execution is a development stage, not the product
+end-state.
 
 ## M3 — Financial intelligence
 

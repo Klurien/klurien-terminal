@@ -1,0 +1,877 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from eth_account import Account
+from eth_account.messages import encode_defunct
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from app.config import settings
+from app.db import SessionLocal
+from app.models import OrderIntent, User, WalletLink, WalletLinkChallenge
+from app.services.execution.contracts import (
+    PerpAsset,
+    VenueAdapterError,
+    VenueAssetMetadata,
+    VenueMid,
+    VenueOrderStatus,
+)
+from app.services.execution.guard import assert_execution_allowed
+from app.services.execution.hyperliquid import resolve_mid, resolve_perp_asset
+from app.services.execution.risk import decimal_places, significant_figures
+from tests.test_identity import register, unique_email
+
+
+class FakeAdapter:
+    venue = "hyperliquid"
+    network = "testnet"
+    base_url = "https://api.hyperliquid-testnet.xyz"
+
+    def __init__(self) -> None:
+        self.statuses: list[str] = []
+        self.status_error: VenueAdapterError | None = None
+        self.calls: list[str] = []
+        self.cloid_override: str | None = None
+        self.omit_cloid = False
+        self.mid = "44989.5"
+        self.mid_error: VenueAdapterError | None = None
+
+    def testnet_mid(self, symbol: str) -> VenueMid:
+        self.calls.append(f"testnet_mid:{symbol}")
+        if self.mid_error is not None:
+            raise self.mid_error
+        if "BTC" in symbol.upper():
+            return VenueMid(
+                asset="BTC",
+                mid=self.mid,
+                retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
+            )
+        raise VenueAdapterError(
+            "asset_not_listed",
+            f"Hyperliquid testnet reported no mid for '{symbol}'.",
+            422,
+        )
+
+    def perp_asset(self, symbol: str) -> VenueAssetMetadata:
+        self.calls.append(f"perp_asset:{symbol}")
+        upper = symbol.upper()
+        if "ETH" in upper:
+            asset = PerpAsset(name="ETH", index=4, sz_decimals=4, max_leverage=25, margin_table_id=53)
+        elif "BTC" in upper:
+            asset = PerpAsset(name="BTC", index=3, sz_decimals=5, max_leverage=40, margin_table_id=1)
+        else:
+            raise VenueAdapterError(
+                "asset_not_listed",
+                f"Hyperliquid testnet does not list '{symbol}' as a perpetual market.",
+                422,
+            )
+        return VenueAssetMetadata(
+            asset=asset,
+            raw_entry={
+                "name": asset.name,
+                "szDecimals": asset.sz_decimals,
+                "maxLeverage": asset.max_leverage,
+            },
+            retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
+            endpoint=self.base_url,
+            universe_size=213,
+        )
+
+    def order_status(self, wallet_address: str, cloid: str, oid: int | None = None) -> VenueOrderStatus:
+        self.calls.append(f"order_status:{cloid}")
+        if self.status_error is not None:
+            raise self.status_error
+        status = self.statuses.pop(0) if self.statuses else "open"
+        resolved_oid = oid if oid is not None else 777
+        raw = {
+            "status": "order" if status != "unknownOid" else "unknownOid",
+            "order": {
+                "order": {"oid": resolved_oid, "cloid": cloid},
+                "status": status,
+            },
+        }
+        return VenueOrderStatus(
+            status=status,
+            oid=resolved_oid if status != "unknownOid" else None,
+            raw=raw,
+            retrieved_at=datetime.now(UTC),
+            cloid=(
+                None
+                if status == "unknownOid" or self.omit_cloid
+                else (self.cloid_override if self.cloid_override is not None else cloid)
+            ),
+        )
+
+
+@pytest.fixture()
+def fake_adapter(monkeypatch: pytest.MonkeyPatch) -> FakeAdapter:
+    adapter = FakeAdapter()
+    monkeypatch.setattr("app.api.routes.execution.resolve_adapter", lambda venue, network: adapter)
+    return adapter
+
+
+def _sign_message(account: Account, message: str) -> str:
+    signed = Account.sign_message(encode_defunct(text=message), private_key=account.key)
+    return "0x" + bytes(signed.signature).hex()
+
+
+def link_wallet(
+    client: TestClient, *, label: str = "Test wallet", chain_id: int = 421614
+) -> tuple[Account, dict]:
+    account = Account.create()
+    challenge_response = client.post(
+        "/api/v1/wallets/challenges",
+        json={"address": account.address, "chain_id": chain_id},
+    )
+    assert challenge_response.status_code == 201, challenge_response.text
+    challenge = challenge_response.json()["data"]["challenge"]
+    signature = _sign_message(account, challenge["message"])
+    response = client.post(
+        "/api/v1/wallets",
+        json={
+            "challenge_id": challenge["challenge_id"],
+            "address": account.address,
+            "signature": signature,
+            "label": label,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return account, response.json()["data"]["wallet"]
+
+
+def _intent_payload(wallet_id: str, **overrides: object) -> dict:
+    payload: dict[str, object] = {
+        "venue": "hyperliquid",
+        "network": "testnet",
+        "wallet_link_id": wallet_id,
+        "symbol": "ETH-USD",
+        "side": "buy",
+        "order_type": "limit",
+        "time_in_force": "Gtc",
+        "notional_usd": "1000",
+        "limit_price": "2500",
+        "leverage": 2,
+        "reduce_only": False,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _create_intent(client: TestClient, wallet_id: str, **overrides: object) -> tuple[int, dict]:
+    response = client.post("/api/v1/execution/order-intents", json=_intent_payload(wallet_id, **overrides))
+    return response.status_code, response.json()
+
+
+def test_execution_capabilities_report_testnet_enabled_and_mainnet_locked(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/v1/execution/capabilities")
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["custody"] == "non_custodial"
+    assert data["stores_private_keys"] is False
+    assert data["server_can_sign"] is False
+    networks = {item["id"]: item for item in data["networks"]}
+    assert networks["testnet"]["enabled"] is True
+    assert networks["mainnet"]["enabled"] is False
+    assert networks["mainnet"]["venues"] == []
+    assert len(networks["mainnet"]["gates"]) >= 4
+    assert all(gate["status"] == "pending" for gate in networks["mainnet"]["gates"])
+    assert data["guard"]["mainnet_approved"] is False
+    assert data["guard"]["config_can_unlock_mainnet"] is False
+    venue = data["venues"][0]
+    assert venue["id"] == "hyperliquid"
+    assert venue["networks"]["testnet"]["enabled"] is True
+    assert venue["networks"]["testnet"]["signing_mode"] == "direct_wallet_l1_action"
+    assert venue["networks"]["mainnet"]["enabled"] is False
+    assert venue["networks"]["mainnet"]["wired"] is False
+    assert any("never asks for seed phrases" in item for item in data["disclosures"])
+
+
+def test_testnet_mid_reference_endpoint_reports_provenance(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    response = client.get("/api/v1/execution/venues/hyperliquid/testnet/mid", params={"symbol": "BTC-USD"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["data"] == {
+        "venue": "hyperliquid",
+        "network": "testnet",
+        "symbol": "BTC-USD",
+        "asset": "BTC",
+        "mid": "44989.5",
+        "source": 'Hyperliquid testnet POST /info {type: "allMids"}',
+        "retrieved_at": "2026-12-18T12:00:00Z",
+        "funds": "mock",
+    }
+    assert body["meta"]["reference_only"] is True
+    assert body["meta"]["server_can_sign"] is False
+    assert fake_adapter.calls[-1] == "testnet_mid:BTC-USD"
+
+    missing = client.get("/api/v1/execution/venues/hyperliquid/testnet/mid", params={"symbol": "NOPE-USD"})
+    assert missing.status_code == 422
+    assert missing.json()["error"]["code"] == "asset_not_listed"
+
+    fake_adapter.mid_error = VenueAdapterError(
+        "venue_unreachable", "Hyperliquid testnet info request failed (TimeoutException).", 502
+    )
+    unreachable = client.get("/api/v1/execution/venues/hyperliquid/testnet/mid", params={"symbol": "BTC-USD"})
+    assert unreachable.status_code == 502
+    assert unreachable.json()["error"]["code"] == "venue_unreachable"
+
+
+def test_resolve_mid_prefers_exact_names_and_rejects_bad_values() -> None:
+    mids = {"BTC": "44989.5", "kPEPE": "0.012345", "ETH": "2500.25", "BAD": "not-a-number", "ZERO": "0"}
+    assert resolve_mid("BTC-USD", mids) == ("BTC", "44989.5")
+    assert resolve_mid("kPEPE", mids) == ("kPEPE", "0.012345")
+    assert resolve_mid("KPEPE-USD", mids) == ("kPEPE", "0.012345")
+    assert resolve_mid("ETH", mids) == ("ETH", "2500.25")
+    for symbol in ("BAD-USD", "ZERO-USD", "MISSING-USD", ""):
+        with pytest.raises(VenueAdapterError) as exc:
+            resolve_mid(symbol, mids)
+        assert exc.value.status_code == 422
+        assert exc.value.code == "asset_not_listed"
+
+
+def test_testnet_mid_respects_execution_kill_switch(
+    client: TestClient, fake_adapter: FakeAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "execution_testnet_enabled", False)
+    response = client.get("/api/v1/execution/venues/hyperliquid/testnet/mid", params={"symbol": "BTC-USD"})
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "testnet_execution_disabled"
+    assert not any(call.startswith("testnet_mid:") for call in fake_adapter.calls)
+
+
+def test_mainnet_guard_cannot_be_unlocked_by_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    for flag in (True, False):
+        monkeypatch.setattr(settings, "execution_testnet_enabled", flag)
+        with pytest.raises(HTTPException) as exc:
+            assert_execution_allowed("hyperliquid", "mainnet")
+        assert exc.value.status_code == 403
+        assert exc.value.detail["error"]["code"] == "mainnet_execution_locked"
+
+    monkeypatch.setattr(settings, "execution_testnet_enabled", False)
+    with pytest.raises(HTTPException) as testnet_exc:
+        assert_execution_allowed("hyperliquid", "testnet")
+    assert testnet_exc.value.status_code == 403
+    assert testnet_exc.value.detail["error"]["code"] == "testnet_execution_disabled"
+
+    with pytest.raises(HTTPException) as venue_exc:
+        assert_execution_allowed("unknown-venue", "testnet")
+    assert venue_exc.value.status_code == 422
+    assert venue_exc.value.detail["error"]["code"] == "unsupported_venue"
+
+
+def test_mainnet_intent_is_blocked_before_adapter_resolution(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    email = unique_email("mainnet")
+    register(client, email)
+    _, wallet = link_wallet(client)
+
+    def forbidden_adapter(venue: str, network: str) -> FakeAdapter:
+        raise AssertionError("mainnet must not reach adapter resolution")
+
+    monkeypatch.setattr("app.api.routes.execution.resolve_adapter", forbidden_adapter)
+    status, body = _create_intent(client, wallet["id"], network="mainnet")
+    assert status == 403
+    assert body["error"]["code"] == "mainnet_execution_locked"
+
+
+def test_wallet_link_requires_session_and_proves_address_ownership(client: TestClient) -> None:
+    account = Account.create()
+    challenge_payload = {"address": account.address, "chain_id": 421614}
+
+    assert client.post("/api/v1/wallets/challenges", json=challenge_payload).status_code == 401
+
+    email = unique_email("wallet")
+    register(client, email)
+    key_response = client.post("/api/v1/api-keys", json={"name": "write key", "scopes": ["write"]})
+    assert key_response.status_code == 201
+    secret = key_response.json()["data"]["secret"]
+
+    # A write-scoped API key is still not an interactive wallet-owning session.
+    client.cookies.clear()
+    via_key = client.post(
+        "/api/v1/wallets/challenges",
+        json=challenge_payload,
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    assert via_key.status_code == 403
+    assert via_key.json()["error"]["code"] == "session_required"
+
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "correct-horse-battery"}
+        ).status_code
+        == 200
+    )
+
+    challenge_response = client.post("/api/v1/wallets/challenges", json=challenge_payload)
+    assert challenge_response.status_code == 201, challenge_response.text
+    challenge = challenge_response.json()["data"]["challenge"]
+    assert challenge["address"] == account.address.lower()
+    assert challenge["message"].startswith("testserver wants you to sign in")
+    assert "does not authorize any transaction" in challenge["message"]
+    assert "EOA ECDSA" in challenge["signing"]["verification"]
+
+    wrong_account = Account.create()
+    wrong_sig = _sign_message(wrong_account, challenge["message"])
+    rejected = client.post(
+        "/api/v1/wallets",
+        json={
+            "challenge_id": challenge["challenge_id"],
+            "address": account.address,
+            "signature": wrong_sig,
+        },
+    )
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "signature_mismatch"
+
+    signature = _sign_message(account, challenge["message"])
+    linked_response = client.post(
+        "/api/v1/wallets",
+        json={
+            "challenge_id": challenge["challenge_id"],
+            "address": account.address,
+            "signature": signature,
+            "label": "Primary",
+        },
+    )
+    assert linked_response.status_code == 201, linked_response.text
+    linked = linked_response.json()["data"]["wallet"]
+    assert linked["address"] == account.address.lower()
+    assert linked["label"] == "Primary"
+    assert linked["revoked_at"] is None
+    assert linked["verification"]["private_key_stored"] is False
+    assert linked["verification"]["signature_stored"] is False
+    assert linked["verification"]["method"].startswith("EIP-191")
+
+    replay = client.post(
+        "/api/v1/wallets",
+        json={
+            "challenge_id": challenge["challenge_id"],
+            "address": account.address,
+            "signature": signature,
+        },
+    )
+    assert replay.status_code == 409
+    assert replay.json()["error"]["code"] == "challenge_used"
+
+    with SessionLocal() as db:
+        stored = db.execute(
+            select(WalletLink).where(WalletLink.address == account.address.lower())
+        ).scalar_one()
+        assert stored.metadata_["verification"] == "eip191_personal_sign"
+        assert len(stored.metadata_["message_hash"]) == 64
+        # No signature or private key material is persisted on the link.
+        assert "signature" not in stored.metadata_
+        assert "private_key" not in stored.metadata_
+
+    listing = client.get("/api/v1/wallets")
+    assert listing.status_code == 200
+    assert len(listing.json()["data"]["wallets"]) == 1
+
+    revoked = client.delete(f"/api/v1/wallets/{linked['id']}")
+    assert revoked.status_code == 200
+    assert revoked.json()["data"]["wallet"]["revoked_at"] is not None
+    assert client.get("/api/v1/wallets").json()["data"]["wallets"] == []
+
+
+def test_wallet_challenge_expiry_and_unique_active_address(client: TestClient) -> None:
+    email = unique_email("conflict")
+    register(client, email)
+    account, _ = link_wallet(client)
+
+    # A second user cannot link an address already actively linked elsewhere,
+    # even with a valid proof signature.
+    with TestClient(client.app) as second:
+        register(second, unique_email("second"))
+        challenge = second.post(
+            "/api/v1/wallets/challenges",
+            json={"address": account.address, "chain_id": 1},
+        ).json()["data"]["challenge"]
+        conflict = second.post(
+            "/api/v1/wallets",
+            json={
+                "challenge_id": challenge["challenge_id"],
+                "address": account.address,
+                "signature": _sign_message(account, challenge["message"]),
+            },
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["error"]["code"] == "wallet_already_linked"
+
+        expired_challenge = second.post(
+            "/api/v1/wallets/challenges",
+            json={"address": Account.create().address, "chain_id": 1},
+        ).json()["data"]["challenge"]
+        with SessionLocal() as db:
+            row = db.execute(
+                select(WalletLinkChallenge).where(WalletLinkChallenge.id == expired_challenge["challenge_id"])
+            ).scalar_one()
+            row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            db.commit()
+        expired = second.post(
+            "/api/v1/wallets",
+            json={
+                "challenge_id": expired_challenge["challenge_id"],
+                "address": expired_challenge["address"],
+                "signature": _sign_message(Account.create(), expired_challenge["message"]),
+            },
+        )
+        assert expired.status_code == 409
+        assert expired.json()["error"]["code"] == "challenge_expired"
+
+
+def test_order_intent_auth_and_validation(client: TestClient, fake_adapter: FakeAdapter) -> None:
+    email = unique_email("intents")
+    register(client, email)
+    account, wallet = link_wallet(client)
+
+    # API keys cannot create order intents.
+    key_response = client.post("/api/v1/api-keys", json={"name": "writer", "scopes": ["write"]})
+    secret = key_response.json()["data"]["secret"]
+    client.cookies.clear()
+    via_key = client.post(
+        "/api/v1/execution/order-intents",
+        json=_intent_payload(wallet["id"]),
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    assert via_key.status_code == 403
+    assert via_key.json()["error"]["code"] == "session_required"
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "correct-horse-battery"}
+        ).status_code
+        == 200
+    )
+
+    # Unknown venue / malformed payloads are rejected before risk evaluation.
+    invalid_cloid = client.post(
+        "/api/v1/execution/order-intents",
+        json=_intent_payload(wallet["id"], client_order_id="not-a-cloid"),
+    )
+    assert invalid_cloid.status_code == 422
+    assert invalid_cloid.json()["error"]["code"] == "invalid_client_order_id"
+
+    both_inputs = client.post(
+        "/api/v1/execution/order-intents",
+        json=_intent_payload(wallet["id"], size="0.1", notional_usd="100"),
+    )
+    assert both_inputs.status_code == 422
+
+    # Another user cannot reference this wallet link.
+    with TestClient(client.app) as other:
+        register(other, unique_email("other"))
+        other.post(
+            "/api/v1/auth/login", json={"email": other_email(other), "password": "correct-horse-battery"}
+        )
+        foreign = other.post("/api/v1/execution/order-intents", json=_intent_payload(wallet["id"]))
+        assert foreign.status_code == 404
+        assert foreign.json()["error"]["code"] == "wallet_not_found"
+
+    status, body = _create_intent(client, wallet["id"], symbol="DOGE-USD")
+    assert status == 201
+    intent = body["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["risk_passed"] is False
+    assert intent["rejection_code"] == "asset_listed"
+    assert "does not list" in intent["rejection_message"]
+    assert intent["venue_metadata"]["error_code"] == "asset_not_listed"
+    assert intent["action_preview"]["available"] is False
+
+    status, body = _create_intent(client, wallet["id"], size="0.1", notional_usd=None, limit_price="1234.56")
+    assert status == 201
+    intent = body["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "price_precision"
+    checks = {item["code"]: item for item in intent["risk_checks"]}
+    assert checks["price_precision"]["passed"] is False
+    assert "non-integer perp prices allow at most 5" in checks["price_precision"]["detail"]
+
+    status, body = _create_intent(client, wallet["id"], size="0.1", notional_usd=None, limit_price="2500.123")
+    assert status == 201
+    assert body["data"]["intent"]["rejection_code"] == "price_precision"
+    checks = {item["code"]: item for item in body["data"]["intent"]["risk_checks"]}
+    assert "decimal place" in checks["price_precision"]["detail"]
+
+    status, body = _create_intent(client, wallet["id"], notional_usd="5")
+    assert status == 201
+    intent = body["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "min_notional"
+    assert intent["size"] == "0.002"
+
+    status, body = _create_intent(client, wallet["id"], notional_usd="20000")
+    assert status == 201
+    assert body["data"]["intent"]["rejection_code"] == "notional_cap"
+
+    status, body = _create_intent(client, wallet["id"], leverage=30)
+    assert status == 201
+    intent = body["data"]["intent"]
+    assert intent["status"] == "rejected"
+    codes = {item["code"]: item for item in intent["risk_checks"]}
+    assert codes["leverage_within_venue"]["passed"] is False
+    assert intent["rejection_code"] == "leverage_within_venue"
+
+    # A valid notional-based intent computes exact size and signing request.
+    status, body = _create_intent(client, wallet["id"])
+    assert status == 201, body
+    intent = body["data"]["intent"]
+    assert intent["status"] == "awaiting_signature"
+    assert intent["risk_passed"] is True
+    assert intent["size"] == "0.4"
+    assert intent["limit_price"] == "2500"
+    assert intent["notional_usd"] == "1000"
+    assert intent["wallet"]["address"] == account.address.lower()
+    request = intent["action_preview"]["request"]
+    assert request["a"] == 4
+    assert request["b"] is True
+    assert request["p"] == "2500"
+    assert request["s"] == "0.4"
+    assert request["c"] == intent["cloid"]
+    assert request["t"] == {"limit": {"tif": "Gtc"}}
+    assert intent["action_preview"]["signing"]["server_can_sign"] is False
+    assert intent["execution_path"]["signature_stored"] is False
+    event_types = [event["type"] for event in intent["events"]]
+    assert event_types == ["intent_created", "risk_passed"]
+
+    duplicate = client.post(
+        "/api/v1/execution/order-intents",
+        json=_intent_payload(wallet["id"], client_order_id=intent["cloid"]),
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "duplicate_client_order_id"
+
+
+def other_email(client: TestClient) -> str:
+    """Read the signed-in user's email from /auth/me (helper for isolated clients)."""
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    return response.json()["data"]["user"]["email"]
+
+
+def test_order_intent_submission_reconciliation_and_failure_paths(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client, unique_email("flow"))
+    _, wallet = link_wallet(client)
+
+    status, body = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)
+    assert status == 201
+    intent = body["data"]["intent"]
+    cloid = intent["cloid"]
+    assert intent["size"] == "0.1"
+
+    before = client.post(f"/api/v1/execution/order-intents/{intent['id']}/reconcile")
+    assert before.status_code == 409
+    assert before.json()["error"]["code"] == "intent_not_submitted"
+
+    fake_adapter.statuses = ["open", "filled"]
+    venue_response = {
+        "status": "ok",
+        "response": {"type": "order", "data": {"statuses": [{"resting": {"oid": 777, "cloid": cloid}}]}},
+    }
+    submitted = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
+    )
+    assert submitted.status_code == 200, submitted.text
+    confirmed = submitted.json()["data"]["intent"]
+    assert confirmed["status"] == "confirmed_open"
+    assert confirmed["venue_oid"] == 777
+    assert confirmed["reconciliation"]["status"] == "found"
+    assert confirmed["reconciliation"]["venue_status"] == "open"
+    event_types = [event["type"] for event in confirmed["events"]]
+    assert "submission_reported" in event_types
+    assert "reconciled" in event_types
+
+    resubmit = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
+    )
+    assert resubmit.status_code == 409
+    assert resubmit.json()["error"]["code"] == "intent_not_awaiting_signature"
+
+    filled = client.post(f"/api/v1/execution/order-intents/{intent['id']}/reconcile")
+    assert filled.status_code == 200
+    filled_intent = filled.json()["data"]["intent"]
+    assert filled_intent["status"] == "confirmed_filled"
+    assert filled_intent["reconciliation"]["venue_status"] == "filled"
+
+    # A venue-level order error arrives inside HTTP 200; it must not be called accepted.
+    error_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+    error_response = {
+        "status": "ok",
+        "response": {
+            "type": "order",
+            "data": {"statuses": [{"error": "Order must have minimum value of $10."}]},
+        },
+    }
+    failed = client.post(
+        f"/api/v1/execution/order-intents/{error_intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": error_response},
+    )
+    assert failed.status_code == 200
+    failed_intent = failed.json()["data"]["intent"]
+    assert failed_intent["status"] == "submit_failed"
+    assert failed_intent["rejection_code"] == "venue_rejected"
+    assert "minimum value of $10" in failed_intent["rejection_message"]
+
+    # Browser-reported rejection path.
+    wallet_rejected_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"][
+        "intent"
+    ]
+    rejected = client.post(
+        f"/api/v1/execution/order-intents/{wallet_rejected_intent['id']}/submission",
+        json={"outcome": "error", "venue_response": {"message": "User rejected the request."}},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["data"]["intent"]["status"] == "submit_failed"
+
+    # Submission accepted but reconciliation unavailable keeps an honest reported status.
+    fake_adapter.status_error = VenueAdapterError("venue_unreachable", "testnet info timed out", 502)
+    unreconciled_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"][
+        "intent"
+    ]
+    unreconciled = client.post(
+        f"/api/v1/execution/order-intents/{unreconciled_intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
+    )
+    assert unreconciled.status_code == 200
+    unreconciled_data = unreconciled.json()["data"]["intent"]
+    assert unreconciled_data["status"] == "submitted"
+    assert unreconciled_data["reconciliation"]["status"] == "unavailable"
+    assert unreconciled_data["reconciliation"]["error_code"] == "venue_unreachable"
+
+    # Transport ambiguity is recorded as unknown, never as failure or success,
+    # and remains reconcilable by cloid.
+    fake_adapter.status_error = None
+    unknown_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+    unknown = client.post(
+        f"/api/v1/execution/order-intents/{unknown_intent['id']}/submission",
+        json={
+            "outcome": "unknown",
+            "venue_response": {"error": "Request timed out after 15000 ms", "stage": "transport"},
+        },
+    )
+    assert unknown.status_code == 200, unknown.text
+    unknown_data = unknown.json()["data"]["intent"]
+    assert unknown_data["status"] == "submission_unknown"
+    assert unknown_data["rejection_code"] is None
+    assert unknown_data["reconciliation"] is None
+    fake_adapter.statuses = ["open"]
+    resolved_unknown = client.post(f"/api/v1/execution/order-intents/{unknown_intent['id']}/reconcile")
+    assert resolved_unknown.status_code == 200, resolved_unknown.text
+    assert resolved_unknown.json()["data"]["intent"]["status"] == "confirmed_open"
+    assert resolved_unknown.json()["data"]["intent"]["reconciliation"]["status"] == "found"
+
+    fake_adapter.statuses = ["unknownOid"]
+    missing_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+    missing_unknown = client.post(
+        f"/api/v1/execution/order-intents/{missing_intent['id']}/submission",
+        json={"outcome": "unknown", "venue_response": {"error": "Request timed out"}},
+    )
+    assert missing_unknown.status_code == 200
+    still_missing = client.post(f"/api/v1/execution/order-intents/{missing_intent['id']}/reconcile")
+    assert still_missing.status_code == 200
+    assert still_missing.json()["data"]["intent"]["status"] == "submission_unknown"
+    assert still_missing.json()["data"]["intent"]["reconciliation"]["status"] == "not_found"
+
+    # Intent expiry and cancellation are explicit terminal transitions.
+    fake_adapter.status_error = None
+    expiring = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+    with SessionLocal() as db:
+        row = db.execute(select(OrderIntent).where(OrderIntent.id == expiring["id"])).scalar_one()
+        row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.commit()
+    expired_submission = client.post(
+        f"/api/v1/execution/order-intents/{expiring['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
+    )
+    assert expired_submission.status_code == 409
+    assert expired_submission.json()["error"]["code"] == "intent_expired"
+    assert (
+        client.get(f"/api/v1/execution/order-intents/{expiring['id']}").json()["data"]["intent"]["status"]
+        == "expired"
+    )
+
+    cancellable = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+    cancelled = client.post(f"/api/v1/execution/order-intents/{cancellable['id']}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["data"]["intent"]["status"] == "cancelled"
+    assert (
+        client.post(
+            f"/api/v1/execution/order-intents/{cancellable['id']}/submission",
+            json={"outcome": "ok", "venue_response": venue_response},
+        ).status_code
+        == 409
+    )
+
+    # A user only sees their own intents.
+    with TestClient(client.app) as other:
+        register(other, unique_email("other2"))
+        assert other.get(f"/api/v1/execution/order-intents/{intent['id']}").status_code == 404
+        assert other.get("/api/v1/execution/order-intents").json()["data"]["intents"] == []
+
+    # Reconcile never confirms a different order's status for this intent.
+    mismatch_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+    fake_adapter.statuses = ["open"]
+    fake_adapter.cloid_override = "0x" + "ab" * 16
+    mismatched = client.post(
+        f"/api/v1/execution/order-intents/{mismatch_intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
+    )
+    assert mismatched.status_code == 200, mismatched.text
+    mismatch_body = mismatched.json()["data"]["intent"]
+    assert mismatch_body["status"] == "submitted"
+    assert mismatch_body["reconciliation"]["status"] == "cloid_mismatch"
+    assert mismatch_body["reconciliation"]["cloid_matches"] is False
+    fake_adapter.cloid_override = None
+
+    # A status payload without a cloid cannot be confirmed for this intent.
+    missing_cloid_intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"][
+        "intent"
+    ]
+    fake_adapter.statuses = ["open"]
+    fake_adapter.omit_cloid = True
+    missing_cloid = client.post(
+        f"/api/v1/execution/order-intents/{missing_cloid_intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
+    )
+    assert missing_cloid.status_code == 200, missing_cloid.text
+    missing_cloid_body = missing_cloid.json()["data"]["intent"]
+    assert missing_cloid_body["status"] == "submitted"
+    assert missing_cloid_body["reconciliation"]["status"] == "cloid_mismatch"
+    fake_adapter.omit_cloid = False
+
+    # Non-finite decimals are rejected at validation, never written to SQL.
+    raw_body = json.dumps(
+        {
+            **_intent_payload(wallet["id"], size="0.1", notional_usd=None),
+            "limit_price": float("inf"),
+        }
+    ).replace("Infinity", "Infinity")
+    invalid_number = client.post(
+        "/api/v1/execution/order-intents",
+        content=raw_body,
+        headers={"Content-Type": "application/json"},
+    )
+    # json.dumps emits non-standard Infinity; if the JSON parser rejects it the
+    # result is still a client validation error, never a 500.
+    assert invalid_number.status_code == 422, invalid_number.text
+
+
+def test_submission_rejects_revoked_wallet_link(client: TestClient, fake_adapter: FakeAdapter) -> None:
+    register(client, unique_email("revoked-submit"))
+    _, wallet = link_wallet(client)
+    status_code, body = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)
+    assert status_code == 201, body
+    intent = body["data"]["intent"]
+    assert intent["status"] == "awaiting_signature"
+
+    revoked = client.delete(f"/api/v1/wallets/{wallet['id']}")
+    assert revoked.status_code == 200, revoked.text
+    submitted = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={"outcome": "ok", "venue_response": {"status": "ok", "response": {"type": "order"}}},
+    )
+    assert submitted.status_code == 409
+    assert submitted.json()["error"]["code"] == "wallet_revoked"
+    # The unsigned intent is not mutated into a submitted state.
+    fetched = client.get(f"/api/v1/execution/order-intents/{intent['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["data"]["intent"]["status"] == "awaiting_signature"
+    assert fetched.json()["data"]["intent"]["venue_response"] is None
+
+
+def test_client_order_id_is_scoped_per_wallet(client: TestClient, fake_adapter: FakeAdapter) -> None:
+    register(client, unique_email("scope-a"))
+    _, wallet_a = link_wallet(client)
+    status, body = _create_intent(client, wallet_a["id"], size="0.1", notional_usd=None)
+    assert status == 201
+    cloid = body["data"]["intent"]["cloid"]
+
+    with TestClient(client.app) as second:
+        register(second, unique_email("scope-b"))
+        _, wallet_b = link_wallet(second)
+        created = second.post(
+            "/api/v1/execution/order-intents",
+            json=_intent_payload(wallet_b["id"], size="0.1", notional_usd=None, client_order_id=cloid),
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["data"]["intent"]["cloid"] == cloid
+
+        # Same wallet + same cloid still conflicts.
+        duplicate = second.post(
+            "/api/v1/execution/order-intents",
+            json=_intent_payload(wallet_b["id"], size="0.1", notional_usd=None, client_order_id=cloid),
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["error"]["code"] == "duplicate_client_order_id"
+
+
+def test_risk_helpers_follow_hyperliquid_tick_lot_rules() -> None:
+    assert decimal_places(Decimal("2500.00")) == 0
+    assert decimal_places(Decimal("0.0012300")) == 5
+    assert significant_figures(Decimal("1234.5")) == 5
+    assert significant_figures(Decimal("0.001234")) == 4
+    assert significant_figures(Decimal("123456")) == 6
+
+    meta = {
+        "universe": [
+            {"name": "SOL", "szDecimals": 2, "maxLeverage": 10},
+            {"name": "kPEPE", "szDecimals": 0, "maxLeverage": 10},
+        ]
+    }
+    asset, entry = resolve_perp_asset("kPEPE-USD", meta)
+    assert asset.name == "kPEPE"
+    assert asset.index == 1
+    assert entry["szDecimals"] == 0
+    assert resolve_perp_asset("kpepe", meta)[0].name == "kPEPE"
+    assert resolve_perp_asset("SOL", meta)[0].index == 0
+    with pytest.raises(VenueAdapterError) as exc:
+        resolve_perp_asset("PEPE", meta)
+    assert exc.value.code == "asset_not_listed"
+
+    # Integer prices are valid regardless of significant figures; non-integer
+    # prices must respect both significant figures and decimal limits.
+    from app.services.execution.risk import OrderRiskInput, evaluate_order_risk
+
+    eth = PerpAsset(name="ETH", index=4, sz_decimals=4, max_leverage=25)
+
+    def report(price: str, size: str = "0.1") -> object:
+        price_dec = Decimal(price)
+        size_dec = Decimal(size)
+        return evaluate_order_risk(
+            OrderRiskInput(
+                asset=eth,
+                size=size_dec,
+                limit_price=price_dec,
+                notional_usd=size_dec * price_dec,
+                leverage=Decimal("2"),
+                max_notional_usd=Decimal("1000000"),
+                wallet_verified=True,
+                network_allowed=True,
+            )
+        )
+
+    assert report("123456").passed is True
+    assert report("2500.1").passed is True
+    assert report("2500.12").rejection_code == "price_precision"
+    assert report("1234.56").rejection_code == "price_precision"
+    assert report("2500.123").rejection_code == "price_precision"
+    assert report("2500", size="0.12345").rejection_code == "size_precision"
+
+
+def _unused_user_lookup(email: str) -> User | None:
+    # Kept only to make the test module's model imports explicit for type checkers.
+    with SessionLocal() as db:
+        return db.execute(select(User).where(User.email == email)).scalar_one_or_none()

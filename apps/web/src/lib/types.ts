@@ -1030,3 +1030,299 @@ export interface ProvidersEnvelope {
     note: string;
   };
 }
+
+/* --------------------------------------------------- wallet connectivity */
+
+export interface WalletVerificationInfo {
+  method: string;
+  message_hash: string | null;
+  custody: string;
+  private_key_stored: boolean;
+  signature_stored: boolean;
+}
+
+export interface WalletLink {
+  id: string;
+  address: string;
+  chain_id: number;
+  label: string | null;
+  source: string;
+  verified_at: string;
+  revoked_at: string | null;
+  created_at: string;
+  verification: WalletVerificationInfo;
+}
+
+export interface WalletChallenge {
+  challenge_id: string;
+  address: string;
+  chain_id: number;
+  nonce: string;
+  message: string;
+  issued_at: string;
+  expires_at: string;
+  signing: {
+    standard: string;
+    method: string;
+    verification: string;
+    smart_contract_wallets: string;
+  };
+  disclosure: string;
+}
+
+export interface WalletChallengeEnvelope {
+  data: { challenge: WalletChallenge };
+  meta: Record<string, unknown> & { expires_in_s?: number };
+}
+
+export interface WalletEnvelope {
+  data: { wallet: WalletLink };
+  meta: Record<string, unknown>;
+}
+
+export interface WalletsEnvelope {
+  data: { wallets: WalletLink[] };
+  meta: Record<string, unknown> & { count?: number; include_revoked?: boolean };
+}
+
+/* --------------------------------------------------- execution workflow */
+
+export interface ExecutionGate {
+  id: string;
+  status: string;
+  label: string;
+  detail: string;
+}
+
+export interface ExecutionNetworkCapability {
+  id: "testnet" | "mainnet";
+  label: string;
+  enabled: boolean;
+  reason: string | null;
+  venues: string[];
+  gates?: ExecutionGate[];
+}
+
+export interface ExecutionVenueNetwork {
+  enabled: boolean;
+  endpoint?: string | null;
+  participant?: string;
+  account_requirement?: string;
+  faucet_url?: string;
+  signing_mode?: string;
+  sdk?: string;
+  wired?: boolean;
+}
+
+export interface ExecutionVenueCapability {
+  id: string;
+  name: string;
+  venue_type: string;
+  custody_note: string;
+  networks: {
+    testnet: ExecutionVenueNetwork;
+    mainnet: ExecutionVenueNetwork;
+  };
+}
+
+export interface ExecutionCapabilities {
+  custody: string;
+  stores_private_keys: boolean;
+  server_can_sign: boolean;
+  signing: {
+    model: string;
+    standard: string;
+    agent_keys: string;
+  };
+  networks: ExecutionNetworkCapability[];
+  venues: ExecutionVenueCapability[];
+  order_types: string[];
+  time_in_force: string[];
+  risk_limits: {
+    testnet_max_notional_usd: number;
+    min_notional_usd: number;
+    intent_ttl_s: number;
+    leverage_note: string;
+  };
+  guard: {
+    mainnet_approved: boolean;
+    config_can_unlock_mainnet: boolean;
+    database_constraint: string;
+    reference: string;
+  };
+  disclosures: string[];
+}
+
+export interface ExecutionCapabilitiesEnvelope {
+  data: ExecutionCapabilities;
+  meta: Record<string, unknown>;
+}
+
+export interface TestnetMid {
+  venue: "hyperliquid";
+  network: "testnet";
+  symbol: string;
+  asset: string;
+  mid: string;
+  source: string;
+  retrieved_at: string;
+  funds: "mock";
+}
+
+export interface TestnetMidEnvelope {
+  data: TestnetMid;
+  meta: Record<string, unknown>;
+}
+
+export type OrderIntentStatus =
+  | "awaiting_signature"
+  | "rejected"
+  | "cancelled"
+  | "expired"
+  | "submitted"
+  | "submission_unknown"
+  | "confirmed_open"
+  | "confirmed_filled"
+  | "confirmed_closed"
+  | "venue_rejected"
+  | "submit_failed";
+
+export type OrderSide = "buy" | "sell";
+export type TimeInForce = "Gtc" | "Ioc" | "Alo";
+
+export interface RiskCheckRecord {
+  code: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface OrderIntentEventRecord {
+  id: number;
+  type: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface HyperliquidOrderRequest {
+  a: number;
+  b: boolean;
+  p: string;
+  s: string;
+  r: boolean;
+  t: { limit: { tif: TimeInForce } };
+  c: string;
+}
+
+export interface OrderActionPreview {
+  available: boolean;
+  reason?: string;
+  venue?: string;
+  network?: string;
+  action?: {
+    type: "order";
+    orders: HyperliquidOrderRequest[];
+    grouping: "na";
+  };
+  request?: HyperliquidOrderRequest;
+  cloid?: string;
+  signing?: {
+    owner: string;
+    address: string;
+    scheme: string;
+    typed_data_primary_type: string;
+    typed_data_domain: {
+      name: string;
+      version: string;
+      chainId: number;
+      verifyingContract: string;
+    };
+    is_testnet: boolean;
+    sdk: string;
+    server_can_sign: boolean;
+    signature_storage: string;
+  };
+  notes?: string[];
+}
+
+export interface OrderReconciliation {
+  status: string;
+  venue_status?: string;
+  found?: boolean;
+  cloid_matches?: boolean;
+  reported_cloid?: string | null;
+  oid?: number | null;
+  checked_at?: string;
+  source?: string;
+  raw?: Record<string, unknown>;
+  error_code?: string;
+  message?: string;
+}
+
+export interface OrderIntent {
+  id: string;
+  venue: string;
+  network: "testnet" | "mainnet";
+  status: OrderIntentStatus;
+  wallet: { link_id: string; address: string };
+  symbol: string;
+  venue_asset: string | null;
+  asset_index: number | null;
+  side: OrderSide;
+  order_type: "limit";
+  time_in_force: TimeInForce;
+  size: string | null;
+  limit_price: string;
+  requested_notional_usd: string | null;
+  notional_usd: string | null;
+  leverage: string | null;
+  reduce_only: boolean;
+  cloid: string;
+  risk_passed: boolean;
+  risk_checks: RiskCheckRecord[];
+  rejection_code: string | null;
+  rejection_message: string | null;
+  venue_metadata: Record<string, unknown>;
+  action_preview: OrderActionPreview;
+  expires_at: string;
+  venue_oid: number | null;
+  venue_response: Record<string, unknown> | null;
+  reconciliation: OrderReconciliation | null;
+  reconciled_at: string | null;
+  submitted_at: string | null;
+  created_at: string;
+  execution_path: {
+    signing: string;
+    submission: string;
+    server_role: string;
+    server_can_sign: boolean;
+    signature_stored: boolean;
+  };
+  events?: OrderIntentEventRecord[];
+}
+
+export interface CreateOrderIntentRequest {
+  venue: "hyperliquid";
+  network: "testnet" | "mainnet";
+  wallet_link_id: string;
+  symbol: string;
+  side: OrderSide;
+  order_type?: "limit";
+  time_in_force?: TimeInForce;
+  size?: string;
+  notional_usd?: string;
+  limit_price: string;
+  reduce_only?: boolean;
+  leverage?: number;
+  client_order_id?: string;
+}
+
+export interface OrderIntentEnvelope {
+  data: { intent: OrderIntent };
+  meta: Record<string, unknown>;
+}
+
+export interface OrderIntentsEnvelope {
+  data: { intents: OrderIntent[] };
+  meta: Record<string, unknown> & { count?: number; limit?: number };
+}

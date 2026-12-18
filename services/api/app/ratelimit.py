@@ -39,6 +39,11 @@ class FixedWindowLimiter:
         with self._lock:
             self._hits.pop(key, None)
 
+    def clear(self) -> None:
+        """Drop all counters (used by tests to isolate request budgets)."""
+        with self._lock:
+            self._hits.clear()
+
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Fixed-window per-client limiter for a single API process.
@@ -52,6 +57,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.limit = limit_per_minute
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+
+    def clear(self) -> None:
+        """Drop all per-client windows (used by tests to isolate request budgets)."""
+        with self._lock:
+            self._hits.clear()
 
     async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
         if request.method == "OPTIONS" or request.url.path in {"/health", "/api/v1/health"}:

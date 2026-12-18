@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class InstrumentOut(BaseModel):
@@ -404,5 +405,79 @@ class AlertsEnvelope(BaseModel):
 
 
 class AlertEventsEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
+# --------------------------------------------------------------------- execution
+class WalletChallengeRequest(BaseModel):
+    address: str = Field(
+        min_length=42, max_length=42, examples=["0x0000000000000000000000000000000000000000"]
+    )
+    chain_id: int = Field(ge=1, le=2_147_483_647, examples=[1])
+
+
+class WalletLinkCreate(BaseModel):
+    challenge_id: str = Field(min_length=8, max_length=64)
+    address: str = Field(min_length=42, max_length=42)
+    signature: str = Field(min_length=132, max_length=132, description="0x-prefixed 65-byte ECDSA signature")
+    label: str | None = Field(default=None, max_length=60)
+
+
+class OrderIntentCreate(BaseModel):
+    venue: Literal["hyperliquid"] = "hyperliquid"
+    # Mainnet is accepted here only so the guard can return an explicit 403
+    # mainnet_execution_locked instead of a generic validation error.
+    network: Literal["testnet", "mainnet"] = "testnet"
+    wallet_link_id: str = Field(min_length=8, max_length=64)
+    symbol: str = Field(min_length=1, max_length=32, examples=["ETH-USD"])
+    side: Literal["buy", "sell"]
+    order_type: Literal["limit"] = "limit"
+    time_in_force: Literal["Gtc", "Ioc", "Alo"] = "Gtc"
+    size: Decimal | None = Field(
+        default=None,
+        gt=0,
+        le=Decimal("1000000"),
+        description="Base-asset quantity; exclusive with notional_usd",
+    )
+    notional_usd: Decimal | None = Field(
+        default=None,
+        gt=0,
+        le=Decimal("1000000000"),
+        description="Requested USD notional; rounded down to size",
+    )
+    limit_price: Decimal = Field(gt=0, ge=Decimal("0.000001"), le=Decimal("1000000000"))
+    reduce_only: bool = False
+    leverage: Decimal | None = Field(default=None, ge=1, le=100)
+    client_order_id: str | None = Field(default=None, max_length=66)
+
+    @field_validator("size", "notional_usd", "limit_price", "leverage")
+    @classmethod
+    def _finite_decimal(cls, value: Decimal | None) -> Decimal | None:
+        # Reject NaN/Infinity before they can reach SQL numeric columns.
+        if value is not None and not value.is_finite():
+            raise ValueError("Must be a finite decimal.")
+        return value
+
+    @model_validator(mode="after")
+    def _exactly_one_size_input(self) -> OrderIntentCreate:
+        if (self.size is None) == (self.notional_usd is None):
+            raise ValueError("Provide exactly one of size or notional_usd.")
+        return self
+
+
+class OrderIntentSubmission(BaseModel):
+    # "unknown" means the signed request left the browser but no venue response
+    # was observed (timeout/network failure), so reconciliation must decide.
+    outcome: Literal["ok", "error", "unknown"]
+    venue_response: dict[str, Any] = Field(default_factory=dict)
+
+
+class WalletEnvelope(BaseModel):
+    data: dict[str, Any]
+    meta: dict[str, Any]
+
+
+class ExecutionEnvelope(BaseModel):
     data: dict[str, Any]
     meta: dict[str, Any]

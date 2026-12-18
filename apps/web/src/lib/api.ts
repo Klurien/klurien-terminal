@@ -17,13 +17,17 @@ import type {
   CompanyScreenerEnvelope,
   CompanyFilingsEnvelope,
   CompanyStatementsEnvelope,
+  CreateOrderIntentRequest,
   CryptoAssetEnvelope,
   CryptoCatalogEnvelope,
   CryptoCategoriesEnvelope,
   CryptoMarketsEnvelope,
   CryptoOverviewEnvelope,
+  ExecutionCapabilitiesEnvelope,
   HealthEnvelope,
   OhlcvEnvelope,
+  OrderIntentEnvelope,
+  OrderIntentsEnvelope,
   ProvidersEnvelope,
   QuantLabCapabilitiesEnvelope,
   QuantLabRequest,
@@ -33,6 +37,10 @@ import type {
   QuotesEnvelope,
   QuoteEnvelope,
   SearchEnvelope,
+  TestnetMidEnvelope,
+  WalletChallengeEnvelope,
+  WalletEnvelope,
+  WalletsEnvelope,
   WatchlistEnvelope,
   WatchlistsEnvelope,
   WorkspaceEnvelope,
@@ -462,6 +470,103 @@ export const api = {
 
   deleteWorkspace(id: string): Promise<WorkspacesEnvelope> {
     return request<WorkspacesEnvelope>("DELETE", `/api/v1/workspaces/${id}`);
+  },
+
+  /* --------------------------------------------------- wallet connectivity */
+
+  createWalletChallenge(address: string, chainId: number): Promise<WalletChallengeEnvelope> {
+    return request<WalletChallengeEnvelope>("POST", "/api/v1/wallets/challenges", {
+      body: { address, chain_id: chainId },
+    });
+  },
+
+  linkWallet(
+    challengeId: string,
+    address: string,
+    signature: string,
+    label: string | null,
+  ): Promise<WalletEnvelope> {
+    return request<WalletEnvelope>("POST", "/api/v1/wallets", {
+      body: {
+        challenge_id: challengeId,
+        address,
+        signature,
+        ...(label ? { label } : {}),
+      },
+    });
+  },
+
+  wallets(includeRevoked = false, signal?: AbortSignal): Promise<WalletsEnvelope> {
+    return request<WalletsEnvelope>("GET", "/api/v1/wallets", {
+      params: { include_revoked: String(includeRevoked) },
+      signal,
+    });
+  },
+
+  revokeWallet(id: string): Promise<WalletEnvelope> {
+    return request<WalletEnvelope>("DELETE", `/api/v1/wallets/${id}`);
+  },
+
+  /* ------------------------------------------------------------- execution */
+
+  executionCapabilities(signal?: AbortSignal): Promise<ExecutionCapabilitiesEnvelope> {
+    return request<ExecutionCapabilitiesEnvelope>("GET", "/api/v1/execution/capabilities", {
+      signal,
+    });
+  },
+
+  testnetMid(symbol: string, signal?: AbortSignal): Promise<TestnetMidEnvelope> {
+    return request<TestnetMidEnvelope>("GET", "/api/v1/execution/venues/hyperliquid/testnet/mid", {
+      params: { symbol },
+      signal,
+    });
+  },
+
+  createOrderIntent(payload: CreateOrderIntentRequest): Promise<OrderIntentEnvelope> {
+    return request<OrderIntentEnvelope>("POST", "/api/v1/execution/order-intents", {
+      body: payload,
+    });
+  },
+
+  orderIntents(limit = 25, signal?: AbortSignal): Promise<OrderIntentsEnvelope> {
+    return request<OrderIntentsEnvelope>("GET", "/api/v1/execution/order-intents", {
+      params: { limit },
+      signal,
+    });
+  },
+
+  orderIntent(id: string, signal?: AbortSignal): Promise<OrderIntentEnvelope> {
+    return request<OrderIntentEnvelope>(
+      "GET",
+      `/api/v1/execution/order-intents/${encodeURIComponent(id)}`,
+      { signal },
+    );
+  },
+
+  submitOrderIntent(
+    id: string,
+    outcome: "ok" | "error" | "unknown",
+    venueResponse: Record<string, unknown>,
+  ): Promise<OrderIntentEnvelope> {
+    return request<OrderIntentEnvelope>(
+      "POST",
+      `/api/v1/execution/order-intents/${encodeURIComponent(id)}/submission`,
+      { body: { outcome, venue_response: venueResponse } },
+    );
+  },
+
+  cancelOrderIntent(id: string): Promise<OrderIntentEnvelope> {
+    return request<OrderIntentEnvelope>(
+      "POST",
+      `/api/v1/execution/order-intents/${encodeURIComponent(id)}/cancel`,
+    );
+  },
+
+  reconcileOrderIntent(id: string): Promise<OrderIntentEnvelope> {
+    return request<OrderIntentEnvelope>(
+      "POST",
+      `/api/v1/execution/order-intents/${encodeURIComponent(id)}/reconcile`,
+    );
   },
 };
 

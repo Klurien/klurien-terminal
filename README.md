@@ -5,11 +5,11 @@ history, instrument search and an explicit data-lineage rail. Built as an
 original project after auditing the open-source financial stack; no project was
 copied wholesale and every dataset names its provider.
 
-Current milestone: **M3 — Financial intelligence** (M2 institutional foundation is working).
+Current milestone: **M3 — Financial intelligence** (M2 institutional foundation is working), plus the P1 non-custodial wallet-link and testnet execution foundation. Mainnet/real-money execution is hard-locked pending review gates.
 
 **Live:** https://klurien-terminal.vercel.app · **Repo:** private (`Klurien/klurien-terminal`)
-See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the audit, scope and
-verified status.
+See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope and
+[docs/12-execution-architecture.md](docs/12-execution-architecture.md) for the execution architecture, custody invariants, testnet workflow and mainnet review gates.
 
 ## What is actually implemented
 
@@ -24,6 +24,9 @@ verified status.
 | API keys + admin center | Working | Scoped `klk_` keys (hashed at rest), role-gated operational admin panel |
 | Saved workspaces | Working | Per-user layout JSON (symbol, interval, range, watchlist, panels, split) |
 | Multi-panel workspace | Working | Two focused/linked chart panels with a resizable split |
+| Non-custodial wallet links | Working | Single-use EIP-191 ownership proof (`eth_account` recovery), active-address uniqueness, two-step revocation; no keys/signatures stored, EIP-1271 disclosed unsupported |
+| Testnet order execution | Working (testnet only) | Immutable risk-checked order intents; user's browser wallet signs EIP-712 orders via `@nktkas/hyperliquid`; API records browser-reported outcome and reconciles by cloid against Hyperliquid testnet; reported vs venue-confirmed states separated; mainnet hard-locked pending review gates |
+| Wallet/account inspector | Working | Public read-only Hyperliquid account state for any pasted address (mainnet/testnet toggle), no signature |
 | Company research | Working | SEC EDGAR profile, filings, as-reported XBRL statements and traceable financial ratios |
 | Research reproducibility | Working | Pinned point-in-time snapshots, deterministic replay, live-drift checks, versioned quant engines and full run provenance |
 | Alerts | Working | Server-evaluated price and %-change rules, cooldown, trigger history; in-app delivery only |
@@ -31,7 +34,7 @@ verified status.
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 125 backend tests (parsers, provenance, market service, resilience, retention, identity, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, API smoke) |
+| Tests | Working | 163 backend tests (parsers, provenance, market service, resilience, retention, identity, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, execution/wallet links/risk/reconciliation/mainnet lock, API smoke); browser E2E run locally with Playwright |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.
@@ -39,8 +42,10 @@ shows the failure and the API returns a structured error.
 ## Stack
 
 - **Web:** Next.js 16.5.1 (App Router, Turbopack), React 19.3.1, TypeScript 5,
-  Tailwind CSS 4.3.3, TradingView Lightweight Charts 5.4.0.
-- **API:** Python 3.12, FastAPI, SQLAlchemy 2, Pydantic Settings, httpx.
+  Tailwind CSS 4.3.3, TradingView Lightweight Charts 5.4.0, ECharts 6,
+  `@nktkas/hyperliquid` 0.33.3 for browser-wallet testnet signing.
+- **API:** Python 3.12, FastAPI, SQLAlchemy 2, Pydantic Settings, httpx,
+  `eth-account` for wallet ownership-proof recovery.
 - **Data:** PostgreSQL 18 (TimescaleDB-ready hypertable created when the
   extension exists), optional Redis (in-process TTL cache otherwise).
 - **Tooling:** `uv` for Python, npm for the web app, pytest, ruff, eslint.
@@ -127,3 +132,5 @@ This is not investment advice and not a production trading system.
 - [08 — Company intelligence (SEC EDGAR)](docs/08-company-intelligence.md)
 - [09 — Deployment](docs/09-deployment.md)
 - [10 — Research Reproducibility Engine](docs/10-research-reproducibility.md)
+- [11 — Quant Lab](docs/11-quant-lab.md)
+- [12 — Execution architecture](docs/12-execution-architecture.md)

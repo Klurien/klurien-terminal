@@ -179,11 +179,56 @@ in-app only in M2.
 | `008_research_runs` | Reproducible research runs and their dataset sources. |
 | `009_research_snapshots` | Pins research sources to immutable bar sets and stores full verification detail. |
 | `010_quant_lab` | Extends the research-run kind check forward-only to include `quant_lab`. |
+| `011_execution` | Wallet-link challenges/links/events, immutable testnet order intents and their audit events (`order_intents.network = 'testnet'`). |
+
+## Non-custodial execution (P1)
+
+Forward-only workflow for previewing, risk-checking and signing testnet limit
+orders from the user's own wallet. Mainnet/real-money execution is hard-locked
+until the legal/regulatory, independent security audit, transaction
+authorization, operational readiness and venue/commercial-terms gates are met
+(see [12-execution-architecture.md](12-execution-architecture.md)).
+
+### `wallet_link_challenges`
+
+`id uuid PK`, `user_id FK → users`, `address` (20-byte hex, lower-case),
+`chain_id`, `nonce UNIQUE`, `message`, `expires_at`, `consumed_at`, `created_at`.
+Single-use EIP-191 ownership proof; no signature is stored.
+
+### `wallet_links`
+
+`id uuid PK`, `user_id FK`, `address`, `chain_id`, `label`, `source`,
+`verified_at`, `revoked_at`, `metadata jsonb` (verification method and message
+hash), timestamps. Partial unique index on active `address`. EIP-1271
+smart-contract wallets are disclosed as not yet supported.
+
+### `wallet_link_events`
+
+Append-only audit of challenge creation, link verification/re-verification and
+revocation.
+
+### `order_intents`
+
+Immutable previewed order request: `id uuid PK`, `user_id`, `wallet_link_id`,
+`venue`, `network` (CHECK `network = 'testnet'`), `wallet_address`, `symbol`,
+`venue_asset`, `asset_index`, `side`, `order_type`, `time_in_force`, `size`,
+`limit_price`, `requested_notional_usd`, `notional_usd`, `leverage`,
+`reduce_only`, `cloid`, `status`, `risk_passed`, `risk_checks jsonb`,
+`rejection_code`, `rejection_message`, `venue_metadata`, `action_preview`,
+`venue_response`, `reconciliation`, `expires_at`, `submitted_at`,
+`reconciled_at`, `venue_oid`, timestamps. Unique `(wallet_address, cloid)`.
+
+### `order_intent_events`
+
+Append-only lifecycle audit (`intent_created`, risk outcome, submission
+reported/unknown/failed, reconcile outcomes, cancel/expire).
 
 ## Deliberately deferred
 
-- Organizations, team workspaces, enforced RBAC and API keys (M6).
-- Economic series, company fundamentals, filings, news (M3).
-- Portfolio and orders (M8); backtests are delivered by Quant Lab (M6).
+- Organizations, team workspaces, enforced RBAC (M6). Admin audit log, CSRF
+  tokens, email verification and password reset are pending P0 hardening.
+- Mainnet/real-money execution, portfolio routing and venue commercial terms
+  (hard-locked pending review gates; see 12-execution-architecture.md).
+- Economic series, estimates, news and fixed income (M3).
 - Embeddings and AI artifacts (M9).
-- Alerts, scheduled automation and WebSocket streams (M6).
+- WebSocket streams and scheduled automation beyond advisory-locked alerts (M6).

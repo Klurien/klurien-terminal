@@ -50,6 +50,17 @@ class Settings(BaseSettings):
     # Unset means the route refuses to run.
     cron_secret: str | None = None
 
+    # Non-custodial execution workflow. Testnet is enabled; real-money/mainnet
+    # execution stays hard-locked in app/services/execution/guard.py until the
+    # legal, security and operational review gates exist. No setting can
+    # unlock mainnet.
+    execution_testnet_enabled: bool = True
+    execution_hyperliquid_testnet_url: str = "https://api.hyperliquid-testnet.xyz"
+    execution_http_timeout_s: float = 10.0
+    execution_intent_ttl_s: int = 300
+    execution_testnet_max_notional_usd: float = 10_000.0
+    wallet_challenge_ttl_s: int = 600
+
     # Optional providers are reported as not_configured when these are absent.
     fred_api_key: str | None = None
     sec_user_agent: str = "Klurien Terminal research contact@example.com"

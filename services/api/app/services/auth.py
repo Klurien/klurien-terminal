@@ -230,6 +230,22 @@ def get_write_user(context: AuthContext = Depends(get_auth_context)) -> User:
     return context.user
 
 
+def get_session_user(context: AuthContext = Depends(get_auth_context)) -> User:
+    """Require an interactive signed-in session, never an API key.
+
+    Wallet linking and transaction authorization depend on a present human
+    approving something in a wallet; long-lived API keys are not acceptable
+    for these actions.
+    """
+    if context.method != "session":
+        raise api_error(
+            403,
+            "session_required",
+            "This action requires an interactive signed-in session, not an API key.",
+        )
+    return context.user
+
+
 def get_admin_user(context: AuthContext = Depends(get_auth_context)) -> User:
     if context.user.role != "admin":
         raise api_error(403, "forbidden", "Administrator role required.")

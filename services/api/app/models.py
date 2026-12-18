@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
+    UniqueConstraint,
     Uuid,
     text,
 )
@@ -389,3 +390,131 @@ class ProviderFetch(Base):
     error_code: Mapped[str | None] = mapped_column(Text)
     error_detail: Mapped[str | None] = mapped_column(Text)
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class WalletLinkChallenge(Base):
+    __tablename__ = "wallet_link_challenges"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    address: Mapped[str] = mapped_column(Text, nullable=False)
+    chain_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    nonce: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+
+
+class WalletLink(Base):
+    __tablename__ = "wallet_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    address: Mapped[str] = mapped_column(Text, nullable=False)
+    chain_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    label: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text, nullable=False, default="browser_wallet")
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class WalletLinkEvent(Base):
+    __tablename__ = "wallet_link_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    wallet_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("wallet_links.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+
+
+class OrderIntent(Base):
+    __tablename__ = "order_intents"
+    __table_args__ = (
+        UniqueConstraint("wallet_address", "cloid", name="order_intents_wallet_address_cloid_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    wallet_link_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("wallet_links.id", ondelete="RESTRICT"), nullable=False
+    )
+    venue: Mapped[str] = mapped_column(Text, nullable=False)
+    network: Mapped[str] = mapped_column(Text, nullable=False)
+    wallet_address: Mapped[str] = mapped_column(Text, nullable=False)
+    symbol: Mapped[str] = mapped_column(Text, nullable=False)
+    venue_asset: Mapped[str | None] = mapped_column(Text)
+    asset_index: Mapped[int | None] = mapped_column(Integer)
+    side: Mapped[str] = mapped_column(Text, nullable=False)
+    order_type: Mapped[str] = mapped_column(Text, nullable=False, default="limit")
+    time_in_force: Mapped[str] = mapped_column(Text, nullable=False, default="Gtc")
+    size: Mapped[Decimal | None] = mapped_column(Numeric(28, 10))
+    limit_price: Mapped[Decimal] = mapped_column(Numeric(28, 10), nullable=False)
+    requested_notional_usd: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    notional_usd: Mapped[Decimal | None] = mapped_column(Numeric(24, 8))
+    leverage: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    reduce_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cloid: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    risk_passed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    risk_checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    rejection_code: Mapped[str | None] = mapped_column(Text)
+    rejection_message: Mapped[str | None] = mapped_column(Text)
+    venue_metadata: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    action_preview: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    venue_oid: Mapped[int | None] = mapped_column(BigInteger)
+    venue_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    reconciliation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class OrderIntentEvent(Base):
+    __tablename__ = "order_intent_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    intent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("order_intents.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )

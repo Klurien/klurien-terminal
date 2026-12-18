@@ -62,6 +62,23 @@ Set on the Vercel project (Neon injects the database ones):
 | `ALLOW_OPEN_REGISTRATION` | `true` (current) | Set `false` for invite-only deployments |
 | `CRON_SECRET` | random 16+ char secret | Guards `GET/POST /api/v1/internal/alerts/evaluate`; unset disables it |
 
+Non-custodial execution defaults (testnet only; no setting unlocks mainnet):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `EXECUTION_TESTNET_ENABLED` | `true` | Kill switch for creating/submitting testnet intents and venue reads |
+| `EXECUTION_HYPERLIQUID_TESTNET_URL` | `https://api.hyperliquid-testnet.xyz` | Hyperliquid testnet `/info` base URL |
+| `EXECUTION_HTTP_TIMEOUT_S` | `10` | Venue read timeout |
+| `EXECUTION_INTENT_TTL_S` | `300` | Unsigned order-intent lifetime |
+| `EXECUTION_TESTNET_MAX_NOTIONAL_USD` | `10000` | Testnet safety cap |
+| `WALLET_CHALLENGE_TTL_S` | `600` | Wallet ownership challenge lifetime |
+
+The `@nktkas/hyperliquid` SDK is bundled only in the browser bundle and talks to
+Hyperliquid testnet directly when the user signs; the API never signs or
+submits. Mainnet/real-money execution is hard-locked in code and the database
+and requires legal, security and operational review gates before any change (see
+[12-execution-architecture.md](12-execution-architecture.md)).
+
 No provider secret is exposed to the browser: all provider calls happen in the
 FastAPI service.
 
@@ -97,6 +114,32 @@ serves traffic. With `AUTO_MIGRATE=false`, a deployed endpoint that queries a
 table from an unapplied migration returns a 500 (observed once with
 `research_runs`). The verification step after every deploy is therefore:
 apply migrations, then smoke-test the new endpoint against production.
+
+Current P1 migration check: `011_execution.sql` (wallet links, order intents).
+Apply it from an operator machine with the unpooled URL before deploying the
+API code that serves `/api/v1/wallets` and `/api/v1/execution`:
+
+```bash
+cd services/api
+DATABASE_URL="<unpooled url>" AUTO_MIGRATE=true .venv/bin/python -m app.seed
+# then confirm:
+psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version = '011_execution'"
+```
+
+Then verify in production:
+
+```bash
+curl -fsS https://klurien-terminal.vercel.app/api/v1/execution/capabilities
+curl -fsS "https://klurien-terminal.vercel.app/api/v1/execution/venues/hyperliquid/testnet/mid?symbol=BTC-USD"
+```
+
+`capabilities` must report `custody: non_custodial`, `server_can_sign: false`,
+a `testnet` network entry with `enabled: true`, and a `mainnet` entry with
+`enabled: false` plus the five `pending` review gates
+(`guard.mainnet_approved: false`); no setting can unlock mainnet. Browser
+verification must cover the signed-out Wallet/Trade gates, wallet link/challenge
+flow (with a real EIP-1193 wallet), testnet ticket preview and errors, and zero
+console errors.
 
 Administrative bootstrap:
 
@@ -138,3 +181,16 @@ is a separate gap.
   fallback and the failure is visible in `/health`.
 - There is no automated browser E2E in CI yet; `scripts/verify.sh` covers lint,
   types, tests and build.
+- **Testnet execution:** live funded testnet order acceptance has not been
+  demonstrated because the faucet requires a mainnet deposit from the same
+  address; Klurien cannot fund or custody accounts. Submission/reconciliation
+  paths against the real venue are exercised with an unfunded address (where the
+  venue returns a structured rejection). Mainnet/real-money execution is
+  hard-locked in code and the database; unlock requires legal/regulatory,
+  independent-audit, authorization, operational-readiness and venue-terms gates
+  (see [12-execution-architecture.md](12-execution-architecture.md)).
+- **Wallet support:** EOA ownership proof (EIP-191) and browser-wallet EIP-712
+  signing only; EIP-1271 smart-contract wallets are disclosed as not yet
+  supported. No private key, seed phrase or signature is stored.
+- **Background jobs:** research/auth rate limits and the in-process venue
+  metadata cache are per-function-instance; Redis is not configured.
