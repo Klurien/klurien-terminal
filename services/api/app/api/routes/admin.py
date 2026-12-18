@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import (
+    AdminAuditEvent,
     Alert,
     AlertEvent,
     ApiKey,
@@ -22,6 +23,7 @@ from app.models import (
     Watchlist,
 )
 from app.schemas import AdminEnvelope, AdminUserPatch
+from app.services.admin_audit import audit_event_out, record_admin_event
 from app.services.auth import api_error, get_admin_user
 from app.services.provenance import iso_utc
 
@@ -88,6 +90,9 @@ def overview(_: User = Depends(get_admin_user), db: Session = Depends(get_db)) -
                     "error": fetch_counts.get("error", 0),
                 },
             },
+            "audit": {
+                "events": count(AdminAuditEvent),
+            },
             "database_size_bytes": db_size,
         },
         "meta": {
@@ -144,16 +149,80 @@ def update_user(
             raise api_error(409, "cannot_deactivate_self", "You cannot deactivate your own account.")
         if payload.role == "member":
             raise api_error(409, "cannot_demote_self", "You cannot remove your own admin role.")
-    if payload.role is not None:
+    role_change = payload.role is not None and payload.role != target.role
+    status_change = payload.is_active is not None and payload.is_active != target.is_active
+    if not role_change and not status_change:
+        return {
+            "data": {"user": _user_out(target)},
+            "meta": {"served_at": iso_utc(datetime.now(UTC)), "changed": False},
+        }
+    if role_change:
+        assert payload.role is not None
+        previous_role = target.role
         target.role = payload.role
-    if payload.is_active is not None:
+        record_admin_event(
+            db,
+            action="user.role_changed",
+            actor=admin,
+            target=target,
+            payload={"from": previous_role, "to": payload.role},
+        )
+    if status_change:
+        assert payload.is_active is not None
+        previous_active = target.is_active
         target.is_active = payload.is_active
+        record_admin_event(
+            db,
+            action="user.status_changed",
+            actor=admin,
+            target=target,
+            payload={"from": previous_active, "to": payload.is_active},
+        )
     target.updated_at = datetime.now(UTC)
     db.commit()
     db.refresh(target)
     return {
         "data": {"user": _user_out(target)},
-        "meta": {"served_at": iso_utc(datetime.now(UTC))},
+        "meta": {"served_at": iso_utc(datetime.now(UTC)), "changed": True},
+    }
+
+
+@router.get("/audit", response_model=AdminEnvelope, summary="List administrative audit events")
+def list_audit_events(
+    action: str | None = Query(default=None, max_length=64),
+    target_user_id: str | None = Query(default=None, max_length=36),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    statement = select(AdminAuditEvent)
+    count_statement = select(func.count()).select_from(AdminAuditEvent)
+    conditions = []
+    if action:
+        conditions.append(AdminAuditEvent.action == action)
+    if target_user_id:
+        try:
+            target_uuid = uuid.UUID(target_user_id)
+        except ValueError as exc:
+            raise api_error(422, "invalid_target_user_id", "target_user_id must be a UUID.") from exc
+        conditions.append(AdminAuditEvent.target_user_id == target_uuid)
+    if conditions:
+        statement = statement.where(*conditions)
+        count_statement = count_statement.where(*conditions)
+    total = db.execute(count_statement).scalar_one()
+    events = (
+        db.execute(statement.order_by(AdminAuditEvent.id.desc()).offset(offset).limit(limit)).scalars().all()
+    )
+    return {
+        "data": {"events": [audit_event_out(event) for event in events]},
+        "meta": {
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "append_only": True,
+            "served_at": iso_utc(datetime.now(UTC)),
+        },
     }
 
 

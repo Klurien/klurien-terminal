@@ -6,9 +6,10 @@ import hmac
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 from fastapi import Depends, HTTPException, Request, Response
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -19,6 +20,7 @@ from app.security import (
     hash_api_key,
     hash_password,
     hash_session_token,
+    new_csrf_token,
     new_session_token,
     verify_password,
 )
@@ -27,6 +29,8 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SYMBOL_RE = re.compile(r"^[A-Z0-9^=._-]{1,32}$")
 MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 200
+CSRF_HEADER = "X-CSRF-Token"
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 _auth_limiter = FixedWindowLimiter(settings.auth_attempt_limit, settings.auth_attempt_window_s)
 
@@ -93,8 +97,97 @@ def _cookie_secure() -> bool:
     return settings.env not in {"development", "test"}
 
 
+def _set_csrf_cookie(response: Response, token: str, max_age: int) -> None:
+    # Readable by the web client so it can echo the token in X-CSRF-Token.
+    response.set_cookie(
+        key=settings.csrf_cookie_name,
+        value=token,
+        max_age=max_age,
+        httponly=False,
+        secure=_cookie_secure(),
+        samesite="lax",
+        path="/",
+    )
+
+
+def is_trusted_origin(request: Request, origin: str) -> bool:
+    """Allow same-host origins and explicitly configured CORS origins."""
+    value = origin.strip()
+    if not value or value.lower() == "null":
+        return False
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return False
+    allowed = {item.rstrip("/").lower() for item in settings.cors_origin_list}
+    if value.rstrip("/").lower() in allowed:
+        return True
+    host = (request.headers.get("host") or "").strip().lower()
+    return bool(host) and parsed.netloc.lower() == host
+
+
+def assert_trusted_origin(request: Request) -> None:
+    """Reject browser requests carrying an untrusted Origin header.
+
+    Non-browser clients (curl, tests) omit Origin and are unaffected; browsers
+    always send Origin on cross-site unsafe requests.
+    """
+    origin = request.headers.get("origin")
+    if origin and not is_trusted_origin(request, origin):
+        raise api_error(
+            403,
+            "csrf_origin_rejected",
+            "This request origin is not allowed for state-changing actions.",
+        )
+
+
+def verify_session_csrf(request: Request, session: UserSession) -> None:
+    """Require the session-bound CSRF token on cookie-authenticated writes."""
+    candidate = (request.headers.get(CSRF_HEADER) or "").strip()
+    stored = session.csrf_token or ""
+    if not candidate or not stored or not hmac.compare_digest(candidate, stored):
+        raise api_error(
+            403,
+            "csrf_failed",
+            "A valid CSRF token for this session is required. Refresh and retry.",
+        )
+
+
+def ensure_csrf_token(
+    db: Session,
+    session: UserSession,
+    request: Request,
+    response: Response,
+) -> str:
+    """Return the session's CSRF token, provisioning or reissuing its cookie.
+
+    Safe requests call this so a cleared cookie or a session created before
+    CSRF existed self-heals on the next read. A conditional UPDATE guarantees
+    concurrent first requests converge on one persisted token.
+    """
+    if not session.csrf_token:
+        candidate = new_csrf_token()
+        updated = db.execute(
+            update(UserSession)
+            .where(UserSession.id == session.id, UserSession.csrf_token.is_(None))
+            .values(csrf_token=candidate)
+            .returning(UserSession.csrf_token)
+        ).first()
+        token = updated[0] if updated is not None else None
+        if token is None:
+            token = db.execute(
+                select(UserSession.csrf_token).where(UserSession.id == session.id)
+            ).scalar_one_or_none()
+        session.csrf_token = token or candidate
+        db.commit()
+    cookie = request.cookies.get(settings.csrf_cookie_name)
+    if cookie != session.csrf_token and session.csrf_token:
+        _set_csrf_cookie(response, session.csrf_token, settings.session_ttl_hours * 3600)
+    return session.csrf_token or ""
+
+
 def start_session(db: Session, user: User, request: Request, response: Response) -> tuple[str, datetime]:
     token = new_session_token()
+    csrf_token = new_csrf_token()
     expires_at = datetime.now(UTC) + timedelta(hours=settings.session_ttl_hours)
     db.add(
         UserSession(
@@ -102,18 +195,21 @@ def start_session(db: Session, user: User, request: Request, response: Response)
             token_hash=hash_session_token(token),
             expires_at=expires_at,
             user_agent=(request.headers.get("User-Agent") or "")[:400] or None,
+            csrf_token=csrf_token,
         )
     )
     db.commit()
+    max_age = settings.session_ttl_hours * 3600
     response.set_cookie(
         key=settings.session_cookie_name,
         value=token,
-        max_age=settings.session_ttl_hours * 3600,
+        max_age=max_age,
         httponly=True,
         secure=_cookie_secure(),
         samesite="lax",
         path="/",
     )
+    _set_csrf_cookie(response, csrf_token, max_age)
     return token, expires_at
 
 
@@ -126,6 +222,7 @@ def end_session(db: Session, token: str | None, response: Response) -> None:
             session.revoked_at = datetime.now(UTC)
             db.commit()
     response.delete_cookie(settings.session_cookie_name, path="/")
+    response.delete_cookie(settings.csrf_cookie_name, path="/")
 
 
 def request_token(request: Request) -> str | None:
@@ -176,7 +273,11 @@ def _user_from_api_key(db: Session, token: str) -> tuple[User, tuple[str, ...]] 
     return None
 
 
-def get_optional_context(request: Request, db: Session = Depends(get_db)) -> AuthContext | None:
+def get_optional_context(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthContext | None:
     token = request_token(request)
     if not token:
         return None
@@ -200,6 +301,11 @@ def get_optional_context(request: Request, db: Session = Depends(get_db)) -> Aut
     user = db.get(User, session.user_id)
     if user is None or not user.is_active:
         return None
+    if request.method.upper() in UNSAFE_METHODS:
+        assert_trusted_origin(request)
+        verify_session_csrf(request, session)
+    else:
+        ensure_csrf_token(db, session, request, response)
     # Avoid a write on every request; refresh at most once every five minutes.
     now = datetime.now(UTC)
     if session.last_seen_at < now - timedelta(minutes=5):

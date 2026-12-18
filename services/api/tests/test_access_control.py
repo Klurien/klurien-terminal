@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.db import SessionLocal
 from app.main import app
 from app.models import ApiKey, User
+from tests.conftest import CsrfTestClient
 from tests.test_identity import register, unique_email
 
 
@@ -109,7 +110,7 @@ def test_admin_center_requires_role_and_protects_self(client: TestClient) -> Non
     assert client.patch(f"/api/v1/admin/users/{admin_id}", json={"is_active": False}).status_code == 409
 
     # Promote another user through a second, independent session.
-    with TestClient(app) as member_client:
+    with CsrfTestClient(app) as member_client:
         member_email = unique_email("member")
         register(member_client, member_email)
         member_id = member_client.get("/api/v1/auth/me").json()["data"]["user"]["id"]

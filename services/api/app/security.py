@@ -79,3 +79,8 @@ def new_api_key() -> tuple[str, str, str]:
 
 def hash_api_key(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def new_csrf_token() -> str:
+    """Opaque token bound to a session for cookie-authenticated writes."""
+    return secrets.token_urlsafe(32)

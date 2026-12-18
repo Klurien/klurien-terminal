@@ -3979,7 +3979,56 @@ kbd {
 .admin-fetch-time {
   overflow: hidden;
   color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 7px;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-audit {
+  margin-top: 14px;
+}
+
+.admin-audit-table {
+  max-height: 32vh;
+}
+
+.admin-audit-row {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr) minmax(0, 1fr) 150px 132px;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid #12171e;
+  font-family: var(--font-mono);
+  font-size: 7px;
+}
+
+.admin-audit-action {
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-audit-actor {
+  overflow: hidden;
+  color: var(--text-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-audit-target,
+.admin-audit-detail {
+  overflow: hidden;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-audit-time {
+  color: var(--text-dim);
+  text-align: right;
   white-space: nowrap;
 }
 
@@ -4367,6 +4416,14 @@ kbd {
     grid-template-columns: 1fr;
   }
 
+  .admin-audit-row {
+    grid-template-columns: 118px minmax(0, 1fr) 140px 126px;
+  }
+
+  .admin-audit-target {
+    display: none;
+  }
+
   .company-columns {
     grid-template-columns: 1fr;
   }
@@ -4446,6 +4503,15 @@ kbd {
   .admin-fetch-dataset,
   .admin-fetch-latency,
   .admin-fetch-time {
+    display: none;
+  }
+
+  .admin-audit-row {
+    grid-template-columns: 108px minmax(0, 1fr) 104px;
+  }
+
+  .admin-audit-target,
+  .admin-audit-detail {
     display: none;
   }
 

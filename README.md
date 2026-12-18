@@ -20,8 +20,8 @@ See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope 
 | OHLCV charting | Working | TradingView Lightweight Charts 5.4.0, daily/weekly/monthly and intraday (1h/15m/5m/1m; 45s/15s/10s on crypto where second-level data exists) with auto-refresh |
 | Provenance rail | Working | Provider, timestamps, currency, units, frequency, delay, quality, license per response |
 | Watchlist + preferences | Working | Server-side per user when signed in; `localStorage` fallback when signed out |
-| Accounts + sessions | Working | scrypt password hashes, hashed opaque tokens, httpOnly cookie sessions |
-| API keys + admin center | Working | Scoped `klk_` keys (hashed at rest), role-gated operational admin panel |
+| Accounts + sessions | Working | scrypt password hashes, hashed opaque tokens, httpOnly cookie sessions, session-bound CSRF tokens and trusted-Origin checks on writes |
+| API keys + admin center | Working | Scoped `klk_` keys (hashed at rest), role-gated operational admin panel, append-only admin audit log |
 | Saved workspaces | Working | Per-user layout JSON (symbol, interval, range, watchlist, panels, split) |
 | Multi-panel workspace | Working | Two focused/linked chart panels with a resizable split |
 | Non-custodial wallet links | Working | Single-use EIP-191 ownership proof (`eth_account` recovery), active-address uniqueness, two-step revocation; no keys/signatures stored, EIP-1271 disclosed unsupported |
@@ -34,7 +34,7 @@ See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope 
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 163 backend tests (parsers, provenance, market service, resilience, retention, identity, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, execution/wallet links/risk/reconciliation/mainnet lock, API smoke); browser E2E run locally with Playwright |
+| Tests | Working | 172 backend tests (parsers, provenance, market service, resilience, retention, identity, CSRF/audit hardening, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, execution/wallet links/risk/reconciliation/mainnet lock, API smoke); browser E2E run locally with Playwright |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.

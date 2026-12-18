@@ -128,15 +128,16 @@ table from an unapplied migration returns a 500 (observed once with
 `research_runs`). The verification step after every deploy is therefore:
 apply migrations, then smoke-test the new endpoint against production.
 
-Current P1 migration check: `011_execution.sql` (wallet links, order intents).
-Apply it from an operator machine with the unpooled URL before deploying the
-API code that serves `/api/v1/wallets` and `/api/v1/execution`:
+Current migration check: `012_auth_hardening.sql` (`sessions.csrf_token` and
+`admin_audit_events`) on top of `011_execution.sql` (wallet links, order
+intents). Apply both from an operator machine with the unpooled URL before
+deploying the API code:
 
 ```bash
 cd services/api
 DATABASE_URL="<unpooled url>" AUTO_MIGRATE=true .venv/bin/python -m app.seed
 # then confirm:
-psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version = '011_execution'"
+psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version in ('011_execution','012_auth_hardening')"
 ```
 
 Then verify in production:
@@ -153,6 +154,16 @@ a `testnet` network entry with `enabled: true`, and a `mainnet` entry with
 verification must cover the signed-out Wallet/Trade gates, wallet link/challenge
 flow (with a real EIP-1193 wallet), testnet ticket preview and errors, and zero
 console errors.
+
+CSRF/auth verification: signing in sets a readable `klurien_csrf` cookie next
+to the httpOnly session cookie. A cookie-authenticated `POST`/`PUT`/`PATCH`/
+`DELETE` without the matching `X-CSRF-Token` header returns
+`403 csrf_failed`; one with an untrusted `Origin` returns
+`403 csrf_origin_rejected`; the same request with both returns normally.
+Because the API starts enforcing immediately, a browser still running an older
+frontend bundle must be refreshed once after the deploy. Bearer API keys are
+unaffected. The admin center's role/status changes appear in `GET
+/api/v1/admin/audit` and cannot be updated or deleted (database trigger).
 
 Administrative bootstrap:
 

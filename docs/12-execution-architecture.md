@@ -107,10 +107,10 @@ Bearer API keys are rejected with `403 session_required`, regardless of key
 scope or admin role. This closes the read-only-key write paths fixed in
 `d2a9afa` and keeps programmatic keys away from interactive signing mirrors.
 
-Remaining P0 auth hardening (not part of P1): admin audit log, CSRF tokens,
-email verification / password reset, organization RBAC. SameSite=Lax limits
-cross-site POSTs today, but explicit CSRF tokens are still required before the
-mainnet gate can pass.
+Remaining P0 auth hardening (not part of P1): email verification / password
+reset, organization RBAC. Session writes are now CSRF-protected (session-bound
+`X-CSRF-Token` plus trusted-Origin validation) and administrative mutations are
+recorded in the append-only `admin_audit_events` log (`012_auth_hardening`).
 
 ---
 
@@ -379,7 +379,7 @@ on `klurien_test`. Application does not auto-migrate production
 | Class | Items |
 | --- | --- |
 | **Implementable now (done in P1)** | Non-custodial wallet linking (EIP-191 EOA recovery, single-use challenge, revocation), session-only execution routes, immutable order intents, deterministic risk checks, testnet limit-order signing/submission in browser via `@nktkas/hyperliquid`, submission outcome classification (`ok`/`error`/`unknown`), reconciliation by cloid with reported-vs-confirmed provenance, mainnet hard lock (code + DB), capability/gate declaration, read-only account inspector, testnet mid proxy with provenance, UI for wallet/trade workflows, backend tests (163 passing). |
-| **Implementable now (pending, P0/P2)** | Admin audit log; CSRF tokens; email verification and password reset; organization RBAC; browser E2E in CI; P2 IA/surface work (Categories, Screener modes, Heatmaps, Exchanges, DeFi, News, multi-list Watchlist). |
+| **Implementable now (pending, P0/P2)** | Email verification and password reset; organization RBAC; browser E2E in CI; P2 IA/surface work (Categories, Screener modes, Heatmaps, Exchanges, DeFi, News, multi-list Watchlist). Admin audit log and CSRF tokens are done (`012_auth_hardening`). |
 | **Requires third-party integration** | Funded testnet account acceptance demo (faucet requires a mainnet deposit from the same address; user must fund their own account); email delivery for alerts/verification; licensed real-time market data and venue commercial terms; optional smart-contract wallet support (EIP-1271 verification needs an on-chain/RPC verifier and wallet support); production monitoring/alerting and uptime tooling. |
 | **Requires legal / regulatory review** | Mainnet real-money execution and any fee/builder arrangement; licensing perimeter, sanctions/AML, jurisdictional restrictions, disclosures; Hyperliquid terms and data licensing for commercial use; CoinGecko commercial licensing. |
 | **Requires independent security audit** | Any real-money unlock; wallet-link/session/CSRF/signing-prompt security review; dependency supply-chain and secret handling; nonce/replay and smart-contract-wallet authorization model; operational kill switch and incident-response readiness. |
@@ -441,6 +441,41 @@ on `klurien_test`. Application does not auto-migrate production
 - Not performed in production: signing/submitting an order from a funded or
   unfunded testnet address (the same limitation as local; covered by backend
   tests and local unfunded-address venue rejection). Mainnet stays locked.
+
+### P0 auth hardening verification (2026-12-18, local)
+
+Committed separately from P1 (`012_auth_hardening`): session-bound CSRF tokens
+for cookie-authenticated writes, trusted-Origin validation, and the append-only
+admin audit log with its admin-center viewer.
+
+- Backend: `ruff check`, `ruff format --check` clean; `pytest` **172 passed**
+  (9 new tests in `tests/test_auth_hardening.py`):
+  - cookie attributes (httpOnly session vs readable CSRF companion);
+  - missing/wrong/cross-session CSRF tokens rejected with `csrf_failed`, and the
+    CSRF token alone (no session cookie) still returns `unauthenticated`;
+  - untrusted/null `Origin` rejected on login, registration and session writes;
+  - logout requires CSRF and clears both cookies;
+  - a session with no stored token self-heals on the next safe request;
+  - API-key bearer requests need no CSRF;
+  - admin promote/demote/disable produce filterable audit rows with actor,
+    target, payload, request id and timestamp, and no-op updates produce none;
+  - the database trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` on
+    `admin_audit_events`;
+  - `admin_cli promote/demote` records audit events.
+- Frontend: `eslint` clean, `tsc --noEmit` clean, production build succeeds.
+- Local browser E2E (Playwright against the dev web app and API, with a bridged
+  EIP-1193 helper wallet):
+  - UI registration issues `klurien_csrf` and hides `klurien_session`
+    (httpOnly); a real browser `fetch` probe gets `403 csrf_failed` without the
+    header and `201` with it;
+  - wallet link, $100 testnet preview (9/9 risk checks), unsigned-intent cancel
+    and two-step revoke all succeed through the web client with the header;
+  - sign-in as an admin, Admin Center promote → demote → disable updates the
+    append-only audit table live (`role: member → admin`, `role: admin → member`,
+    `status: active → disabled`, with request ids);
+  - sign-out clears the CSRF cookie; **0 console errors, 0 page errors, 0
+    unexpected API responses, 0 failed requests** (expected `403` probe excluded;
+    client-aborted requests from unmounting effects are not failures).
 
 ---
 

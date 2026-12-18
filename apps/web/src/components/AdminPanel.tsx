@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
 import type {
+  AdminAuditEvent,
   AdminFetchRecord,
   AdminOverviewEnvelope,
   AdminUser,
@@ -22,22 +23,44 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1_000)} KB`;
 }
 
+function describeAuditEvent(event: AdminAuditEvent): string {
+  const { from, to } = event.payload;
+  if (from !== undefined && to !== undefined) {
+    if (event.action === "user.role_changed") {
+      return `role: ${String(from)} → ${String(to)}`;
+    }
+    if (event.action === "user.status_changed") {
+      const label = (value: unknown) => (value === true ? "active" : "disabled");
+      return `status: ${label(from)} → ${label(to)}`;
+    }
+    return `${String(from)} → ${String(to)}`;
+  }
+  const keys = Object.keys(event.payload);
+  return keys.length > 0 ? JSON.stringify(event.payload) : "—";
+}
+
 export default function AdminPanel({ open, onClose }: AdminPanelProps) {
   const [overview, setOverview] = useState<AdminOverviewEnvelope["data"] | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [fetches, setFetches] = useState<AdminFetchRecord[]>([]);
+  const [audit, setAudit] = useState<AdminAuditEvent[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditAppendOnly, setAuditAppendOnly] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
-    Promise.all([api.adminOverview(), api.adminUsers(), api.adminFetches()])
-      .then(([overviewResponse, usersResponse, fetchesResponse]) => {
+    Promise.all([api.adminOverview(), api.adminUsers(), api.adminFetches(), api.adminAudit(20)])
+      .then(([overviewResponse, usersResponse, fetchesResponse, auditResponse]) => {
         if (!active) return;
         setOverview(overviewResponse.data);
         setUsers(usersResponse.data.users);
         setFetches(fetchesResponse.data.fetches);
+        setAudit(auditResponse.data.events);
+        setAuditTotal(auditResponse.meta.total);
+        setAuditAppendOnly(auditResponse.meta.append_only);
         setError(null);
       })
       .catch((caught) => {
@@ -59,6 +82,18 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
       setUsers((previous) =>
         previous.map((item) => (item.id === user.id ? response.data.user : item)),
       );
+      try {
+        const [overviewResponse, auditResponse] = await Promise.all([
+          api.adminOverview(),
+          api.adminAudit(20),
+        ]);
+        setOverview(overviewResponse.data);
+        setAudit(auditResponse.data.events);
+        setAuditTotal(auditResponse.meta.total);
+        setAuditAppendOnly(auditResponse.meta.append_only);
+      } catch {
+        setError("User updated, but the audit log could not be refreshed.");
+      }
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not update the user.");
     } finally {
@@ -183,9 +218,45 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
             </section>
           </div>
 
+          <section className="admin-section admin-audit" aria-label="Administrative audit log">
+            <div className="alert-column-head">
+              <span>ADMIN AUDIT LOG</span>
+              <span>
+                {auditTotal} {auditTotal === 1 ? "event" : "events"}
+                {auditAppendOnly ? " · append-only" : ""}
+              </span>
+            </div>
+            <div className="admin-table admin-audit-table">
+              {audit.length === 0 ? (
+                <p className="command-hint alert-empty">No administrative changes recorded yet.</p>
+              ) : (
+                audit.map((event) => {
+                  const detail = describeAuditEvent(event);
+                  return (
+                    <div
+                      className="admin-audit-row"
+                      key={event.id}
+                      title={
+                        `${event.action} · ${event.actor_email} → ${event.target_email ?? "—"}` +
+                        ` · ${detail}${event.request_id ? ` · request ${event.request_id}` : ""}`
+                      }
+                    >
+                      <span className="admin-audit-action">{event.action}</span>
+                      <span className="admin-audit-actor">{event.actor_email}</span>
+                      <span className="admin-audit-target">{event.target_email ?? "—"}</span>
+                      <span className="admin-audit-detail">{detail}</span>
+                      <span className="admin-audit-time">{formatUtc(event.created_at)}</span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+
           <div className="alert-foot">
-            Counts are read from operational tables, not estimated. Role and active-status changes
-            take effect on the next request; an admin cannot demote or disable their own account.
+            Admin role and active-status changes are recorded in the append-only audit log;
+            entries cannot be updated, deleted or truncated. Counts are read from operational
+            tables, not estimated. An admin cannot demote or disable their own account.
           </div>
         </div>
     </Dialog>

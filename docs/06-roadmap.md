@@ -62,18 +62,21 @@ Landed in the first increment (see [07-m2-foundation.md](07-m2-foundation.md)):
 - [ ] Funded testnet acceptance demo (requires a user-funded testnet account;
       Klurien cannot fund or custody accounts).
 - [ ] EIP-1271 smart-contract wallet verification (disclosed unsupported).
-- [ ] Organizations and team-level RBAC enforcement, admin audit log.
-- [ ] Email verification, password reset, CSRF tokens.
+- [ ] Organizations and team-level RBAC enforcement.
+- [x] Admin audit log (append-only) and CSRF-protected session writes
+      (`X-CSRF-Token` + Origin validation).
+- [ ] Email verification and password reset.
 - [ ] CI, browser E2E suite in the repository, dependency scanning, backups.
 - [ ] Licensed production market-data feed (external commercial dependency).
 
 ## P1 priority sequence (current)
 
-P0 security hardening (done: role/session gate for admin writes and
-`get_session_user` rejecting API keys on interactive routes; pending: admin
-audit log, CSRF tokens, email verification/password reset, organization RBAC)
-→ P1 wallet connectivity, execution abstractions and testnet workflow (landed;
-see [12-execution-architecture.md](12-execution-architecture.md)) → P2 trading
+P0 security hardening (done: role/session gate for admin writes,
+`get_session_user` rejecting API keys on interactive routes, session-bound CSRF
+tokens with Origin validation, and the append-only admin audit log; pending:
+email verification/password reset, organization RBAC) → P1 wallet connectivity,
+execution abstractions and testnet workflow (landed; see
+[12-execution-architecture.md](12-execution-architecture.md)) → P2 trading
 workspace UI and expanded intelligence (Categories, Screener modes, Heatmaps,
 Exchanges, DeFi, News, multi-list Watchlist) → P3 production execution
 readiness and regulatory review (gates in section 9 of the execution

@@ -104,8 +104,18 @@ Index: `requested_at DESC`.
 
 `id uuid PK`, `user_id FK → users ON DELETE CASCADE`, `token_hash text UNIQUE`
 (SHA-256 of the opaque cookie token; the raw token is never stored),
-`created_at`, `expires_at`, `last_seen_at`, `user_agent`, `revoked_at`.
-Indexes: `user_id`, `expires_at`.
+`csrf_token` (session-bound token echoed in `X-CSRF-Token`; provisioned on first
+safe request for pre-existing sessions), `created_at`, `expires_at`,
+`last_seen_at`, `user_agent`, `revoked_at`. Indexes: `user_id`, `expires_at`.
+
+### `admin_audit_events`
+
+Append-only trail of administrative mutations (role and active-status changes
+from the API or the operator CLI). `id bigserial PK`, `actor_user_id FK → users`
+(nullable), `actor_email` (snapshotted), `action`, `target_user_id FK → users`
+(nullable), `target_email` (snapshotted), `payload jsonb`, `request_id`,
+`created_at`. A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE`; the API only
+inserts. Indexes: `(created_at DESC, id DESC)`, `(target_user_id, created_at DESC)`.
 
 ### `watchlists` / `watchlist_items`
 
@@ -180,6 +190,7 @@ in-app only in M2.
 | `009_research_snapshots` | Pins research sources to immutable bar sets and stores full verification detail. |
 | `010_quant_lab` | Extends the research-run kind check forward-only to include `quant_lab`. |
 | `011_execution` | Wallet-link challenges/links/events, immutable testnet order intents and their audit events (`order_intents.network = 'testnet'`). |
+| `012_auth_hardening` | `sessions.csrf_token` and the append-only `admin_audit_events` table (trigger rejects update/delete/truncate). |
 
 ## Non-custodial execution (P1)
 
@@ -225,8 +236,9 @@ reported/unknown/failed, reconcile outcomes, cancel/expire).
 
 ## Deliberately deferred
 
-- Organizations, team workspaces, enforced RBAC (M6). Admin audit log, CSRF
-  tokens, email verification and password reset are pending P0 hardening.
+- Organizations, team workspaces, enforced RBAC (M6). Email verification and
+  password reset remain pending P0 hardening; CSRF-protected session writes and
+  the admin audit log are implemented.
 - Mainnet/real-money execution, portfolio routing and venue commercial terms
   (hard-locked pending review gates; see 12-execution-architecture.md).
 - Economic series, estimates, news and fixed income (M3).

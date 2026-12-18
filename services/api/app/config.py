@@ -38,6 +38,9 @@ class Settings(BaseSettings):
 
     # Identity. Sessions are httpOnly cookies; only their SHA-256 hash is stored.
     session_cookie_name: str = "klurien_session"
+    # Non-httpOnly companion cookie read by the web client and echoed back in
+    # the X-CSRF-Token header on state-changing session requests.
+    csrf_cookie_name: str = "klurien_csrf"
     session_ttl_hours: int = 168
     allow_open_registration: bool = True
     auth_attempt_limit: int = 10

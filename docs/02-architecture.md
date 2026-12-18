@@ -80,16 +80,22 @@
 1. `POST /api/v1/auth/register` or `/login` validates input, throttles by
    IP + identity, and verifies a scrypt hash.
 2. A random 32-byte token is returned in an httpOnly, SameSite=Lax cookie.
-   Only its SHA-256 hash is stored in `sessions`, with an expiry.
+   Only its SHA-256 hash is stored in `sessions`, with an expiry. A companion
+   readable cookie carries a session-bound CSRF token; state-changing requests
+   authenticated by that cookie must echo it in `X-CSRF-Token`, and a browser
+   `Origin` must match the request host or the configured CORS origins.
 3. `get_current_user` resolves cookie or bearer token, rejects revoked/expired
-   sessions and inactive users.
+   sessions and inactive users. API keys are bearer credentials and are exempt
+   from the CSRF check; they remain subject to scope checks.
 4. Watchlist and workspace queries are filtered by `user_id`; a foreign id
    returns 404 rather than leaking existence.
 5. `GET /auth/me` distinguishes signed-in from signed-out without an error, so
-   the UI can fall back to local storage silently.
+   the UI can fall back to local storage silently. It also provisions or
+   reissues the CSRF companion cookie for pre-existing sessions.
 6. Programmatic clients send `Authorization: Bearer klk_...`. Keys are stored
    hashed with scopes; read-only keys cannot mutate user state (403), and the
-   admin center additionally requires the `admin` role.
+   admin center additionally requires the `admin` role. Administrative
+   mutations are written to the append-only `admin_audit_events` log.
 
 The frontend keeps watchlist and layout state in `localStorage` when signed out,
 and reconciles to the server watchlist on sign-in (server wins; edits are

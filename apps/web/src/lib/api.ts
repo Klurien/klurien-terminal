@@ -1,4 +1,5 @@
 import type {
+  AdminAuditEnvelope,
   AdminFetchesEnvelope,
   AdminOverviewEnvelope,
   AdminUser,
@@ -100,6 +101,41 @@ async function readJson<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
+const CSRF_COOKIE = "klurien_csrf";
+const CSRF_HEADER = "X-CSRF-Token";
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const entry = part.trim();
+    if (!entry.startsWith(prefix)) continue;
+    const raw = entry.slice(prefix.length);
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return null;
+}
+
+function requestHeaders(
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  body: unknown,
+): Record<string, string> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (UNSAFE_METHODS.has(method)) {
+    // Companion to the httpOnly session cookie, issued by the API and bound to
+    // the session row. Required on every cookie-authenticated write.
+    const csrf = readCookie(CSRF_COOKIE);
+    if (csrf) headers[CSRF_HEADER] = csrf;
+  }
+  return headers;
+}
+
 async function request<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
@@ -109,30 +145,55 @@ async function request<T>(
     signal?: AbortSignal;
   } = {},
 ): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, options.params), {
-      method,
-      signal: options.signal,
-      // Session cookies are httpOnly; the browser attaches them here.
-      credentials: "include",
-      headers: {
-        Accept: "application/json",
-        ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
-      },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      cache: "no-store",
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      throw error;
+  const send = async (): Promise<Response> => {
+    try {
+      return await fetch(buildUrl(path, options.params), {
+        method,
+        signal: options.signal,
+        // Session cookies are httpOnly; the browser attaches them here.
+        credentials: "include",
+        headers: requestHeaders(method, options.body),
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        cache: "no-store",
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw error;
+      }
+      throw new ApiError(
+        `Cannot reach the Klurien API at ${API_BASE || "the same-origin /api route"}. ` +
+          "Start the backend or check NEXT_PUBLIC_KLURIEN_API.",
+        "network_error",
+        0,
+      );
     }
-    throw new ApiError(
-      `Cannot reach the Klurien API at ${API_BASE || "the same-origin /api route"}. ` +
-        "Start the backend or check NEXT_PUBLIC_KLURIEN_API.",
-      "network_error",
-      0,
-    );
+  };
+
+  let response = await send();
+  if (response.status === 403 && UNSAFE_METHODS.has(method)) {
+    let code: string | undefined;
+    try {
+      code = ((await response.clone().json()) as ApiErrorBody)?.error?.code;
+    } catch {
+      // Not a structured API error.
+    }
+    if (code === "csrf_failed") {
+      // A session created before CSRF existed, or a companion cookie cleared
+      // while the session cookie survived: a safe request provisions or
+      // reissues the session-bound token. The rejected write never reached
+      // its route handler, so retrying once is safe.
+      try {
+        await fetch(buildUrl("/api/v1/auth/me"), {
+          method: "GET",
+          credentials: "include",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+      } catch {
+        // Surface the original API error below.
+      }
+      response = await send();
+    }
   }
   return readJson<T>(response);
 }
@@ -415,6 +476,17 @@ export const api = {
 
   adminFetches(signal?: AbortSignal): Promise<AdminFetchesEnvelope> {
     return request<AdminFetchesEnvelope>("GET", "/api/v1/admin/fetches", { signal });
+  },
+
+  adminAudit(
+    limit = 20,
+    offset = 0,
+    signal?: AbortSignal,
+  ): Promise<AdminAuditEnvelope> {
+    return request<AdminAuditEnvelope>("GET", "/api/v1/admin/audit", {
+      params: { limit, offset },
+      signal,
+    });
   },
 
   /* ---------------------------------------------------------------- alerts */

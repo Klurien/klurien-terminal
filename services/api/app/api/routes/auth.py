@@ -12,12 +12,15 @@ from app.models import User
 from app.schemas import AuthEnvelope, LoginRequest, RegisterRequest
 from app.security import hash_password
 from app.services.auth import (
+    AuthContext,
     api_error,
+    assert_trusted_origin,
     authenticate,
     check_throttle,
     clear_throttle,
     end_session,
     ensure_default_watchlist,
+    get_optional_context,
     get_optional_user,
     normalize_email,
     request_token,
@@ -68,6 +71,7 @@ def register(
 ) -> dict:
     if not settings.allow_open_registration:
         raise api_error(403, "registration_disabled", "Account registration is disabled.")
+    assert_trusted_origin(request)
     key = check_throttle(request, "register", payload.email)
     email = validate_credentials(payload.email, payload.password)
     display_name = payload.display_name.strip()
@@ -97,6 +101,7 @@ def login(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
+    assert_trusted_origin(request)
     email = normalize_email(payload.email)
     key = check_throttle(request, "login", email)
     user = authenticate(db, email, payload.password)
@@ -110,7 +115,9 @@ def logout(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
+    _: AuthContext | None = Depends(get_optional_context),
 ) -> dict:
+    assert_trusted_origin(request)
     end_session(db, request_token(request), response)
     return auth_envelope(False)
 

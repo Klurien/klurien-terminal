@@ -894,9 +894,33 @@ export interface AdminOverviewEnvelope {
       price_bars: number;
       provider_fetches_24h: { ok: number; error: number };
     };
+    audit: { events: number };
     database_size_bytes: number;
   };
   meta: { generated_at: string; source: string; window: string };
+}
+
+export interface AdminAuditEvent {
+  id: number;
+  actor_email: string;
+  actor_user_id: string | null;
+  action: string;
+  target_user_id: string | null;
+  target_email: string | null;
+  payload: Record<string, unknown>;
+  request_id: string | null;
+  created_at: string;
+}
+
+export interface AdminAuditEnvelope {
+  data: { events: AdminAuditEvent[] };
+  meta: {
+    total: number;
+    limit: number;
+    offset: number;
+    append_only: boolean;
+    served_at: string;
+  };
 }
 
 export interface AdminUsersEnvelope {

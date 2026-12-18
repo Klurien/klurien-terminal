@@ -24,6 +24,7 @@ from app.services.execution.contracts import (
 from app.services.execution.guard import assert_execution_allowed
 from app.services.execution.hyperliquid import resolve_mid, resolve_perp_asset
 from app.services.execution.risk import decimal_places, significant_figures
+from tests.conftest import CsrfTestClient
 from tests.test_identity import register, unique_email
 
 
@@ -391,7 +392,7 @@ def test_wallet_challenge_expiry_and_unique_active_address(client: TestClient) -
 
     # A second user cannot link an address already actively linked elsewhere,
     # even with a valid proof signature.
-    with TestClient(client.app) as second:
+    with CsrfTestClient(client.app) as second:
         register(second, unique_email("second"))
         challenge = second.post(
             "/api/v1/wallets/challenges",
@@ -468,7 +469,7 @@ def test_order_intent_auth_and_validation(client: TestClient, fake_adapter: Fake
     assert both_inputs.status_code == 422
 
     # Another user cannot reference this wallet link.
-    with TestClient(client.app) as other:
+    with CsrfTestClient(client.app) as other:
         register(other, unique_email("other"))
         other.post(
             "/api/v1/auth/login", json={"email": other_email(other), "password": "correct-horse-battery"}
@@ -716,7 +717,7 @@ def test_order_intent_submission_reconciliation_and_failure_paths(
     )
 
     # A user only sees their own intents.
-    with TestClient(client.app) as other:
+    with CsrfTestClient(client.app) as other:
         register(other, unique_email("other2"))
         assert other.get(f"/api/v1/execution/order-intents/{intent['id']}").status_code == 404
         assert other.get("/api/v1/execution/order-intents").json()["data"]["intents"] == []
@@ -799,7 +800,7 @@ def test_client_order_id_is_scoped_per_wallet(client: TestClient, fake_adapter: 
     assert status == 201
     cloid = body["data"]["intent"]["cloid"]
 
-    with TestClient(client.app) as second:
+    with CsrfTestClient(client.app) as second:
         register(second, unique_email("scope-b"))
         _, wallet_b = link_wallet(second)
         created = second.post(

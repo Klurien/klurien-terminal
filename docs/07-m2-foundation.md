@@ -97,8 +97,12 @@ pretend otherwise.
 ## 4. Design decisions
 
 - **Sessions are cookies, not localStorage tokens.** The API sets an httpOnly,
-  SameSite=Lax cookie; only a SHA-256 hash of the token is stored. Bearer tokens
-  remain accepted for programmatic clients. CORS credentials are enabled for the
+  SameSite=Lax cookie; only a SHA-256 hash of the token is stored. A companion
+  readable `klurien_csrf` cookie carries a session-bound token that the web
+  client echoes in `X-CSRF-Token` on state-changing requests, and unsafe
+  requests with a browser `Origin` must come from a trusted origin. Bearer
+  tokens remain accepted for programmatic clients and are not subject to CSRF
+  (they are not ambient credentials). CORS credentials are enabled for the
   explicit dev origins.
 - **Passwords use scrypt** (stdlib, per-user salt, stored with parameters) so no
   new dependency is required. Password length and email normalization are
@@ -122,7 +126,7 @@ pretend otherwise.
 | Provider capability registry | Every adapter declares asset classes, intervals, real-time class, authentication, redistribution, historical depth and notes. `/api/v1/meta/providers` exposes them. A test asserts no provider claims licensed real-time data or a redistribution policy inconsistent with its license. |
 | Data freshness | `provider_freshness()` derives last attempt, last success, age and fresh/stale/unknown from `provider_fetches`. Exposed in the Data Center and `/health`. |
 | Content-addressed bar sets | New bar sets store `sha256:` hashes of the canonical bar payload (values at DB scale, second-precision UTC). Provenance exposes `content_hash`. A test verifies the hash survives the float → NUMERIC → Decimal round trip. Pre-M2 rows stay `null` and are labelled unavailable rather than re-hashed. |
-| Identity | `users` + `sessions`. scrypt password hashing with stored parameters; opaque tokens stored only as SHA-256; httpOnly SameSite=Lax cookie sessions; bearer tokens accepted for API clients; per-IP/identity throttle on login/registration. |
+| Identity | `users` + `sessions`. scrypt password hashing with stored parameters; opaque tokens stored only as SHA-256; httpOnly SameSite=Lax cookie sessions; session-bound CSRF token on unsafe cookie-authenticated requests; trusted-Origin check; bearer tokens accepted for API clients; per-IP/identity throttle on login/registration. |
 | Watchlists | Default watchlist created per user; replace-items API; 50-symbol cap and symbol validation; cross-user access returns 404. Frontend syncs when signed in and falls back to `localStorage` when signed out. |
 | Workspaces | Saved layout JSON per user (64 KB cap); CRUD; cross-user 404. Frontend saves/loads the active symbol, interval, range and watchlist. |
 | Data Center UI | Provider cards with health, freshness, capabilities, latency, license/redistribution and terms links. No fabricated providers. |
@@ -136,7 +140,9 @@ pretend otherwise.
 
 ### Known limitations of this increment
 
-- Sessions live in cookies but there is no CSRF token; SameSite=Lax plus the explicit CORS origin list are the current mitigation.
+- Session writes now require a session-bound CSRF token (`X-CSRF-Token`) plus a
+  trusted `Origin` when the browser sends one; the earlier SameSite=Lax-only
+  mitigation was superseded after this increment.
 - Registration is open by default (`ALLOW_OPEN_REGISTRATION`); production deployments should disable it or add invitations.
 - Roles are stored but not enforced beyond owner-scoped resources; organizations/RBAC arrive in M6.
 - The auth throttle and request limiter are per-process (documented in code).
@@ -249,5 +255,5 @@ context menus and research notes.
   one-time display, admin stats from operational tables, user list, 100 fetch
   rows, no console errors. Backend: 67 tests pass, `ruff` clean.
 
-Remaining: organizations/team RBAC, audit log for admin actions, API key
+Remaining: organizations/team RBAC, API key
 rotation, per-key rate limits, email verification and password reset.
