@@ -100,12 +100,15 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
     const priority = PRIORITY_SYMBOLS.map((item) =>
       assets.find((asset) => asset.symbol === item),
     ).filter((asset): asset is CryptoCatalogAsset => Boolean(asset));
+    const head = selected ? [selected] : [];
+    const headSet = new Set(head.map((asset) => asset.symbol));
     const prioritySet = new Set(priority.map((asset) => asset.symbol));
-    return [...priority, ...assets.filter((asset) => !prioritySet.has(asset.symbol))].slice(
-      0,
-      12,
-    );
-  }, [assets]);
+    return [
+      ...head,
+      ...priority.filter((asset) => !headSet.has(asset.symbol)),
+      ...assets.filter((asset) => !headSet.has(asset.symbol) && !prioritySet.has(asset.symbol)),
+    ].slice(0, 12);
+  }, [assets, selected]);
   const queryText = query.trim().toUpperCase();
   const matches = useMemo(
     () =>
