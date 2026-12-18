@@ -30,6 +30,7 @@ BASE_URL = "https://api.coingecko.com/api/v3"
 CACHE_TTL_S = 60
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_LOCK = threading.Lock()
+_SYMBOL_CACHE: dict[str, tuple[float, dict[str, Any] | None]] = {}
 
 MARKET_ORDERS = {
     "market_cap_desc",
@@ -38,6 +39,44 @@ MARKET_ORDERS = {
     "volume_asc",
     "id_asc",
     "id_desc",
+}
+
+OHLCV_INTERVALS = {
+    "10s": 10,
+    "15s": 15,
+    "45s": 45,
+    "1m": 60,
+    "5m": 300,
+    "15m": 900,
+    "1h": 3_600,
+    "1d": 86_400,
+    "1wk": 604_800,
+    "1mo": 2_592_000,
+}
+OHLCV_RANGES = {"1d", "5d", "1mo", "3mo", "6mo", "ytd", "1y", "2y", "5y", "10y", "max"}
+OHLC_DAYS = {
+    "1d": "1",
+    "5d": "7",
+    "1mo": "30",
+    "3mo": "90",
+    "6mo": "180",
+    "ytd": "365",
+    "1y": "365",
+    "2y": "max",
+    "5y": "max",
+    "10y": "max",
+    "max": "max",
+}
+OHLC_RANGE_TRAILING_DAYS = {
+    "1d": 1,
+    "5d": 5,
+    "1mo": 30,
+    "3mo": 90,
+    "6mo": 180,
+    "1y": 365,
+    "2y": 730,
+    "5y": 1_825,
+    "10y": 3_650,
 }
 
 
@@ -140,6 +179,264 @@ def _cached(key: str, ttl_s: int, loader: Callable[[], dict[str, Any]]) -> dict[
 
 def _number(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _base_from_symbol(raw: str) -> str:
+    upper = raw.strip().upper()
+    if upper.endswith("-USD"):
+        upper = upper[:-4]
+    return re.sub(r"[^A-Z0-9]", "", upper)[:20]
+
+
+def _resolve_coin(base: str) -> dict[str, Any] | None:
+    """Resolve a ticker to a CoinGecko id via the search endpoint, cached.
+
+    Symbol collisions exist, so only exact ticker matches are accepted and the
+    best market-cap rank wins. Negative results are cached briefly so a missing
+    ticker does not cause a search on every poll.
+    """
+    key = base.upper()
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _SYMBOL_CACHE.get(key)
+        if hit and hit[0] > now:
+            return copy.deepcopy(hit[1])
+    raw = _get("/search", {"query": key})
+    best: tuple[int, dict[str, Any]] | None = None
+    for item in raw.get("coins") or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("symbol") or "").upper() != key:
+            continue
+        rank = item.get("market_cap_rank")
+        score = rank if isinstance(rank, int) and not isinstance(rank, bool) else 10**9
+        if best is None or score < best[0]:
+            best = (score, {"id": item.get("id"), "name": item.get("name")})
+    resolved = best[1] if best and best[1].get("id") else None
+    ttl = 86_400 if resolved else 3_600
+    with _CACHE_LOCK:
+        _SYMBOL_CACHE[key] = (now + ttl, resolved)
+    return copy.deepcopy(resolved)
+
+
+def _resolution_label(spacing_ms: float) -> str:
+    seconds = spacing_ms / 1_000
+    if seconds < 60:
+        return f"{max(1, round(seconds))}s"
+    minutes = seconds / 60
+    if minutes < 60:
+        return f"{max(1, round(minutes))}m"
+    hours = minutes / 60
+    if hours < 24:
+        rounded = round(hours)
+        return f"{rounded}h" if abs(hours - rounded) < 0.05 else f"{hours:.1f}h"
+    days = hours / 24
+    rounded = round(days)
+    return f"{rounded}d" if abs(days - rounded) < 0.05 else f"{days:.1f}d"
+
+
+def _aggregate_ohlcv(
+    base: str,
+    coin_id: str,
+    coin_name: str | None,
+    *,
+    interval: str,
+    range_: str,
+    raw_rows: list[Any],
+) -> dict[str, Any]:
+    by_time: dict[int, dict[str, Any]] = {}
+    excluded = 0
+    duplicates = 0
+    for raw in raw_rows:
+        if not isinstance(raw, list) or len(raw) < 5:
+            excluded += 1
+            continue
+        stamp, open_, high, low, close = (_number(value) for value in raw[:5])
+        if None in (stamp, open_, high, low, close):
+            excluded += 1
+            continue
+        assert stamp is not None and open_ is not None and high is not None
+        assert low is not None and close is not None
+        if min(open_, high, low, close) <= 0 or high < low:
+            excluded += 1
+            continue
+        if high < max(open_, close) or low > min(open_, close):
+            excluded += 1
+            continue
+        seconds = int(stamp // 1_000)
+        if seconds in by_time:
+            duplicates += 1
+        by_time[seconds] = {
+            "time": seconds,
+            "open": open_,
+            "high": high,
+            "low": low,
+            "close": close,
+            "adj_close": None,
+            "volume": None,
+        }
+    bars = [by_time[key] for key in sorted(by_time)]
+    if not bars:
+        raise ProviderError(
+            "upstream_empty",
+            f"CoinGecko returned no usable OHLC bars for {base}.",
+            provider="coingecko",
+            status_code=502,
+        )
+
+    now = datetime.now(UTC)
+    if range_ == "ytd":
+        cutoff = int(datetime(now.year, 1, 1, tzinfo=UTC).timestamp())
+    elif range_ in OHLC_RANGE_TRAILING_DAYS:
+        cutoff = int(now.timestamp()) - OHLC_RANGE_TRAILING_DAYS[range_] * 86_400
+    else:
+        cutoff = None
+    if cutoff is not None:
+        bars = [bar for bar in bars if bar["time"] >= cutoff]
+        if not bars:
+            raise ProviderError(
+                "upstream_empty",
+                f"CoinGecko returned no OHLC bars for {base} inside the requested {range_} range.",
+                provider="coingecko",
+                status_code=502,
+            )
+
+    times = [bar["time"] for bar in bars]
+    gaps = sorted(
+        (right - left) * 1_000 for left, right in zip(times, times[1:], strict=False) if right > left
+    )
+    spacing_ms = float(gaps[len(gaps) // 2]) if gaps else 0.0
+    native = _resolution_label(spacing_ms) if spacing_ms > 0 else "unknown"
+    native_seconds = spacing_ms / 1_000 if spacing_ms > 0 else 0.0
+    requested_seconds = OHLCV_INTERVALS[interval]
+    partial = native_seconds <= 0 or abs(native_seconds - requested_seconds) > requested_seconds * 0.1
+    start_iso = datetime.fromtimestamp(times[0], UTC).isoformat().replace("+00:00", "Z")
+    end_iso = datetime.fromtimestamp(times[-1], UTC).isoformat().replace("+00:00", "Z")
+
+    warnings = [
+        "CoinGecko aggregate OHLC is pooled across venues; it is not a single-exchange candle series.",
+        "CoinGecko's public OHLC endpoint does not report volume; volume is left missing, not zero.",
+    ]
+    if partial:
+        warnings.append(
+            f"CoinGecko public OHLC returned {native} bars; the requested {interval} resolution is not "
+            "available from this aggregate endpoint."
+        )
+    meta = _meta("miss", warnings=warnings)
+    meta.update(
+        {
+            "provider_name": "CoinGecko public API (aggregate OHLC)",
+            "dataset": "market.ohlcv",
+            "observation_start": start_iso,
+            "observation_end": end_iso,
+            "frequency": native,
+            "delay": "public_aggregator_delayed",
+            "currency": "USD",
+            "units": "price",
+            "bar_time_format": "epoch_seconds",
+            "market_time": end_iso,
+            "provider_homepage": "https://www.coingecko.com",
+            "provider_selection": {"preferred": "coingecko", "used": "coingecko", "fallback": True},
+            "source": f"{BASE_URL}/coins/{coin_id}/ohlc",
+            "instrument": {
+                "symbol": f"{base}-USD",
+                "name": coin_name or base,
+                "asset_class": "crypto",
+                "exchange": None,
+                "currency": "USD",
+                "units": "price",
+                "in_catalog": True,
+                "instrument_type": "CRYPTOCURRENCY",
+                "data_status": "aggregate_public",
+                "data_status_note": (
+                    "CoinGecko aggregate OHLC, not venue-native order-book candles. Not an execution quote."
+                ),
+            },
+            "quality": {
+                "status": "partial" if partial else "ok",
+                "rows": len(bars),
+                "excluded_rows": excluded,
+                "duplicate_rows": duplicates,
+                "checks": [
+                    "ohlc present",
+                    "prices positive",
+                    "high >= low",
+                    "high/low bracket open/close",
+                    "timestamps sorted",
+                    "duplicates removed",
+                ],
+                "warnings": ([] if not partial else [f"Native aggregate resolution is {native}."]),
+            },
+        }
+    )
+    return {
+        "data": {"symbol": f"{base}-USD", "interval": interval, "range": range_, "bars": bars},
+        "meta": meta,
+    }
+
+
+def _aggregate_quote(
+    raw: dict[str, Any],
+    base: str,
+    cache: str,
+) -> dict[str, Any] | None:
+    price = _number(raw.get("current_price"))
+    symbol_base = str(raw.get("symbol") or base).upper()
+    if price is None or price <= 0 or not symbol_base:
+        return None
+    change_pct = _number(raw.get("price_change_percentage_24h"))
+    if change_pct is None:
+        change_pct = _number(raw.get("price_change_percentage_24h_in_currency"))
+    market_time = raw.get("last_updated") if isinstance(raw.get("last_updated"), str) else None
+    symbol = f"{symbol_base}-USD"
+    meta = _meta(
+        cache,
+        warnings=[
+            "CoinGecko aggregate prices are pooled across venues and delayed; not an execution quote.",
+            "Previous close and absolute change are left missing because the public endpoint reports "
+            "a 24h percentage change, not an exchange close.",
+        ],
+    )
+    meta.update(
+        {
+            "provider_name": "CoinGecko public API (aggregate quote)",
+            "dataset": "market.quote",
+            "currency": "USD",
+            "units": "price",
+            "market_time": market_time,
+            "instrument": {
+                "symbol": symbol,
+                "name": raw.get("name") or base,
+                "asset_class": "crypto",
+                "exchange": None,
+                "currency": "USD",
+                "units": "price",
+                "in_catalog": True,
+                "instrument_type": "CRYPTOCURRENCY",
+                "data_status": "aggregate_public",
+                "data_status_note": "Aggregate market-intelligence price, not a venue execution quote.",
+            },
+            "quality": {
+                "status": "ok",
+                "checks": ["price positive", "aggregate price reported", "previous close not synthesized"],
+                "warnings": [],
+            },
+        }
+    )
+    return {
+        "data": {
+            "symbol": symbol,
+            "price": price,
+            "previous_close": None,
+            "change": None,
+            "change_pct": change_pct,
+            "currency": "USD",
+            "exchange": None,
+            "instrument_type": "CRYPTOCURRENCY",
+            "market_time": market_time,
+        },
+        "meta": meta,
+    }
 
 
 def _market_row(raw: dict[str, Any]) -> dict[str, Any]:
@@ -294,6 +591,156 @@ class CryptoMarketService:
             }
 
         return _cached(f"markets:{page}:{per_page}:{order}:{category or ''}", CACHE_TTL_S, load)
+
+    def ohlcv(
+        self,
+        symbol: str,
+        *,
+        interval: str = "1m",
+        range_: str = "1d",
+    ) -> dict[str, Any]:
+        if interval not in OHLCV_INTERVALS:
+            raise ProviderError(
+                "invalid_interval",
+                f"Unsupported interval. Choose one of {sorted(OHLCV_INTERVALS)}.",
+                provider="coingecko",
+                status_code=422,
+            )
+        if range_ not in OHLCV_RANGES:
+            raise ProviderError(
+                "invalid_range",
+                f"Unsupported range. Choose one of {sorted(OHLCV_RANGES)}.",
+                provider="coingecko",
+                status_code=422,
+            )
+        base = _base_from_symbol(symbol)
+        if not base:
+            raise ProviderError(
+                "invalid_symbol",
+                "A crypto ticker such as USYC-USD is required.",
+                provider="coingecko",
+                status_code=422,
+            )
+        days = OHLC_DAYS[range_]
+
+        def load() -> dict[str, Any]:
+            coin = _resolve_coin(base)
+            if coin is None:
+                raise ProviderError(
+                    "asset_not_found",
+                    f"CoinGecko has no asset matching {base}.",
+                    provider="coingecko",
+                    status_code=404,
+                )
+            raw = _get(f"/coins/{coin['id']}/ohlc", {"vs_currency": "usd", "days": days})
+            rows = raw if isinstance(raw, list) else []
+            return _aggregate_ohlcv(
+                base,
+                str(coin["id"]),
+                coin.get("name"),
+                interval=interval,
+                range_=range_,
+                raw_rows=rows,
+            )
+
+        return _cached(f"ohlc:{base}:{interval}:{range_}", 120, load)
+
+    def aggregate_quotes(self, symbols: list[str]) -> dict[str, Any]:
+        """Aggregate quotes for assets that have no venue-native quote provider."""
+        bases: list[str] = []
+        for raw in symbols[:4]:
+            base = _base_from_symbol(raw)
+            if base and base not in bases:
+                bases.append(base)
+        if not bases:
+            raise ProviderError(
+                "invalid_symbols",
+                "At least one crypto ticker is required.",
+                provider="coingecko",
+                status_code=422,
+            )
+
+        id_by_base: dict[str, str] = {}
+        errors: list[dict[str, Any]] = []
+        for base in bases:
+            try:
+                coin = _resolve_coin(base)
+            except ProviderError as exc:
+                errors.append({"symbol": f"{base}-USD", "code": exc.code, "message": exc.message})
+                continue
+            if coin is None:
+                errors.append(
+                    {
+                        "symbol": f"{base}-USD",
+                        "code": "asset_not_found",
+                        "message": f"CoinGecko has no asset matching {base}.",
+                    }
+                )
+                continue
+            id_by_base[base] = str(coin["id"])
+
+        quotes: list[dict[str, Any]] = []
+        if id_by_base:
+            ids = sorted(set(id_by_base.values()))
+
+            def load() -> dict[str, Any]:
+                raw = _get(
+                    "/coins/markets",
+                    {
+                        "vs_currency": "usd",
+                        "ids": ",".join(ids),
+                        "sparkline": "false",
+                        "price_change_percentage": "24h",
+                    },
+                )
+                return {"rows": raw if isinstance(raw, list) else [], "meta": _meta("miss")}
+
+            payload = _cached(f"aggregate_quotes:{','.join(ids)}", CACHE_TTL_S, load)
+            rows = [row for row in payload["rows"] if isinstance(row, dict)]
+            for base, coin_id in sorted(id_by_base.items()):
+                raw_row = next(
+                    (row for row in rows if str(row.get("symbol") or "").upper() == base),
+                    None,
+                ) or next((row for row in rows if row.get("id") == coin_id), None)
+                envelope = _aggregate_quote(raw_row, base, payload["meta"]["cache"]) if raw_row else None
+                if envelope is not None:
+                    quotes.append(envelope)
+                else:
+                    errors.append(
+                        {
+                            "symbol": f"{base}-USD",
+                            "code": "no_quote",
+                            "message": f"CoinGecko returned no usable aggregate price for {base}.",
+                        }
+                    )
+
+        retrieved_at = iso_utc(datetime.now(UTC))
+        if not errors:
+            status = "ok"
+        elif quotes:
+            status = "partial"
+        else:
+            status = "error"
+        return {
+            "data": {"quotes": quotes, "errors": errors},
+            "meta": {
+                "dataset": "market.quote",
+                "requested": len(bases),
+                "returned": len(quotes),
+                "failed": len(errors),
+                "providers": ["coingecko"] if quotes else [],
+                "retrieved_at": retrieved_at,
+                "is_live": False,
+                "quality": {
+                    "status": status,
+                    "checks": ["aggregate price reported", "previous close not synthesized"],
+                    "warnings": [],
+                },
+                "warnings": [
+                    "CoinGecko aggregate prices are pooled across venues and delayed; not an execution quote."
+                ],
+            },
+        }
 
     def categories(self) -> dict[str, Any]:
         def load() -> dict[str, Any]:

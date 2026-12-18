@@ -187,6 +187,25 @@ export const api = {
     });
   },
 
+  cryptoOhlcv(
+    symbol: string,
+    interval: string,
+    range: string,
+    signal?: AbortSignal,
+  ): Promise<OhlcvEnvelope> {
+    return request<OhlcvEnvelope>("GET", "/api/v1/crypto/ohlcv", {
+      params: { symbol, interval, range },
+      signal,
+    });
+  },
+
+  cryptoQuotes(symbols: string[], signal?: AbortSignal): Promise<QuotesEnvelope> {
+    return request<QuotesEnvelope>("GET", "/api/v1/crypto/quotes", {
+      params: { symbols: symbols.join(",") },
+      signal,
+    });
+  },
+
   search(query: string, signal?: AbortSignal): Promise<SearchEnvelope> {
     return request<SearchEnvelope>("GET", "/api/v1/market/search", {
       params: { q: query },

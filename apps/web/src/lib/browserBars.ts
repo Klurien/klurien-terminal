@@ -61,15 +61,6 @@ function limitFor(interval: string, range: string): { limit: number; capped: boo
   return { limit: Math.min(1000, wanted), capped: wanted > 1000 };
 }
 
-function pairCandidates(symbol: string): Array<{ pair: string; quote: string }> {
-  const base = symbol.toUpperCase().replace(/-USD$/, "");
-  return [
-    { pair: `${base}USDT`, quote: "USDT" },
-    { pair: `${base}USDC`, quote: "USDC" },
-    { pair: `${base}FDUSD`, quote: "FDUSD" },
-  ];
-}
-
 function aggregateSeconds(bars: Bar[], seconds: number): Bar[] {
   const buckets = new Map<number, Bar[]>();
   for (const bar of bars) {
@@ -99,42 +90,47 @@ function aggregateSeconds(bars: Bar[], seconds: number): Bar[] {
     });
 }
 
+export interface BinanceVenue {
+  pair: string;
+  quote: string;
+}
+
 export async function fetchBrowserBars(
   symbol: string,
   interval: string,
   range: string,
   signal: AbortSignal,
+  venue: BinanceVenue,
 ): Promise<OhlcvEnvelope> {
   const binanceInterval = BINANCE_INTERVALS[interval];
   if (!binanceInterval) throw new Error(`No browser fallback for interval ${interval}.`);
+  if (!venue.pair) throw new Error(`No Binance venue mapping for ${symbol}.`);
   const { limit, capped } = limitFor(interval, range);
-
-  let rows: unknown = null;
-  let pair = "";
-  let quote = "USDT";
-  let lastError = "";
-  for (const candidate of pairCandidates(symbol)) {
-    const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(
-      candidate.pair,
-    )}&interval=${binanceInterval}&limit=${limit}`;
-    const response = await fetch(url, { signal });
-    if (response.ok) {
-      rows = await response.json();
-      pair = candidate.pair;
-      quote = candidate.quote;
-      break;
-    }
-    lastError = `HTTP ${response.status}`;
+  // The venue mapping comes from Binance's own exchange directory (or the
+  // curated major list). Never guess a pair here: guessing produced HTTP 400
+  // noise for assets such as USYC-USD that Binance does not list.
+  const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(
+    venue.pair,
+  )}&interval=${binanceInterval}&limit=${limit}`;
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
     if (response.status === 451) {
       throw new Error("Binance is unavailable from this browser region.");
     }
     if (response.status === 429) {
       throw new Error("Binance browser rate limit reached.");
     }
+    if (response.status === 400) {
+      throw new Error(`Binance does not list ${venue.pair}.`);
+    }
+    throw new Error(`Binance browser request failed (HTTP ${response.status}).`);
   }
+  const rows: unknown = await response.json();
   if (!Array.isArray(rows) || rows.length === 0) {
-    throw new Error(`Binance browser fallback failed${lastError ? ` (${lastError})` : ""}.`);
+    throw new Error(`Binance returned no candles for ${venue.pair}.`);
   }
+  const pair = venue.pair;
+  const quote = venue.quote;
 
   let excluded = 0;
   let duplicates = 0;

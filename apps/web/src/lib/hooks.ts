@@ -89,7 +89,7 @@ export function useQuotes(symbols: string[], refreshTick = 0): QuotesState {
           throw first?.status === "rejected" ? first.reason : new Error("Quote request failed.");
         }
         const bySymbol: Record<string, QuoteEnvelope> = {};
-        const quoteErrors: QuoteError[] = [];
+        let quoteErrors: QuoteError[] = [];
         let retrievedAt: string | null = null;
         for (const item of fulfilled) {
           for (const quote of item.value.data.quotes) {
@@ -99,6 +99,47 @@ export function useQuotes(symbols: string[], refreshTick = 0): QuotesState {
           const stamp = item.value.meta.retrieved_at;
           if (stamp && (retrievedAt == null || stamp > retrievedAt)) retrievedAt = stamp;
         }
+        // Aggregate assets such as USYC-USD have no venue-native quote. Fill
+        // only the missing/failed tickers from CoinGecko (max 4) so a delayed
+        // aggregate price is shown with its own provider instead of "ERR".
+        const missing = currentSymbols
+          .filter((symbol) => {
+            const upper = symbol.toUpperCase();
+            return (
+              !bySymbol[upper] ||
+              quoteErrors.some((error) => error.symbol.toUpperCase() === upper)
+            );
+          })
+          .slice(0, 4);
+        if (missing.length > 0) {
+          try {
+            const aggregate = await api.cryptoQuotes(missing, controller.signal);
+            if (!active) return;
+            const filled = new Set<string>();
+            for (const quote of aggregate.data.quotes) {
+              const upper = quote.data.symbol.toUpperCase();
+              if (!currentSymbols.some((symbol) => symbol.toUpperCase() === upper)) continue;
+              bySymbol[upper] = quote;
+              filled.add(upper);
+            }
+            if (filled.size > 0) {
+              quoteErrors = quoteErrors.filter(
+                (error) => !filled.has(error.symbol.toUpperCase()),
+              );
+              const stamp = aggregate.meta.retrieved_at;
+              if (stamp && (retrievedAt == null || stamp > retrievedAt)) {
+                retrievedAt = stamp;
+              }
+            }
+          } catch (fallbackError) {
+            if (fallbackError instanceof DOMException && fallbackError.name === "AbortError") {
+              return;
+            }
+            // Keep the venue-provider error list; the chart/provenance rails
+            // still show why the aggregate fallback was used.
+          }
+        }
+        if (!active) return;
         const failedBatches = settled.length - fulfilled.length;
         setState({
           bySymbol,
@@ -173,27 +214,25 @@ const BINANCE_STREAMS: Record<string, string> = {
   "LTC-USD": "LTCUSDT",
   "BCH-USD": "BCHUSDT",
 };
-const BINANCE_BY_STREAM: Record<string, string> = Object.fromEntries(
-  Object.entries(BINANCE_STREAMS).map(([symbol, stream]) => [stream, symbol]),
-);
 
-function binanceStreamFor(symbol: string): string | undefined {
-  const key = symbol.toUpperCase();
-  return (
-    BINANCE_STREAMS[key] ??
-    (/^[A-Z0-9]{1,20}-USD$/.test(key) ? `${key.slice(0, -4)}USDT` : undefined)
-  );
+interface BinancePair {
+  pair: string;
+  quote: string;
 }
 
-function symbolForBinanceStream(stream: string): string | undefined {
-  return (
-    BINANCE_BY_STREAM[stream] ??
-    (stream.endsWith("USDT") ? `${stream.slice(0, -4)}-USD` : undefined)
-  );
+/** Resolve a Binance spot pair without guessing. Majors use the static map;
+ * everything else comes from Binance's own directory (or nothing). */
+function binanceVenueFor(symbol: string): BinancePair | undefined {
+  const key = symbol.toUpperCase();
+  const staticPair = BINANCE_STREAMS[key];
+  if (staticPair) return { pair: staticPair, quote: "USDT" };
+  const asset = cachedBinanceCatalog().find((item) => item.symbol === key);
+  const venue = asset?.venues.binance;
+  return venue ? { pair: venue.symbol, quote: venue.quote } : undefined;
 }
 
 export function hasBinanceRealtime(symbol: string): boolean {
-  return Boolean(binanceStreamFor(symbol));
+  return Boolean(binanceVenueFor(symbol));
 }
 
 interface RealtimeTickersInternal extends RealtimeTickersState {
@@ -210,13 +249,42 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     status: "idle",
     detail: null,
   });
+  const [directoryTick, setDirectoryTick] = useState(0);
+
+  const requested = key.split(",").filter(Boolean);
+  const streams = requested
+    .map((symbol) => ({ symbol, venue: binanceVenueFor(symbol) }))
+    .filter((item): item is { symbol: string; venue: BinancePair } => Boolean(item.venue));
+  const streamKey = streams
+    .map((item) => `${item.symbol}=${item.venue.pair}`)
+    .sort()
+    .join(",");
+
+  // Non-major watchlist symbols need Binance's directory before we subscribe.
+  // Failed/blocked directory loads simply leave those symbols without a stream.
+  useEffect(() => {
+    if (cachedBinanceCatalog().length > 0) return;
+    const upper = key.split(",").filter(Boolean);
+    if (!upper.some((symbol) => !BINANCE_STREAMS[symbol])) return;
+    let active = true;
+    loadBinanceDirectory()
+      .then(() => {
+        if (active) setDirectoryTick((tick) => tick + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [key, directoryTick]);
 
   useEffect(() => {
-    const requested = key.split(",").filter(Boolean);
-    const streams = requested
-      .map((symbol) => ({ symbol, stream: binanceStreamFor(symbol) }))
-      .filter((item): item is { symbol: string; stream: string } => Boolean(item.stream));
-    if (streams.length === 0) return;
+    if (!streamKey) return;
+    const items = streamKey.split(",").map((part) => {
+      const separator = part.indexOf("=");
+      return { symbol: part.slice(0, separator), pair: part.slice(separator + 1) };
+    });
+    const byPair: Record<string, string> = {};
+    for (const item of items) byPair[item.pair.toUpperCase()] = item.symbol;
 
     let disposed = false;
     let socket: WebSocket | null = null;
@@ -234,7 +302,7 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
       }
       setState((previous) => ({
         ...previous,
-        key,
+        key: streamKey,
         bySymbol: { ...previous.bySymbol, ...latest },
       }));
     };
@@ -242,33 +310,76 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     // render per second so the terminal stays responsive.
     const flushTimer = window.setInterval(flush, 1_000);
 
+    const releaseSocket = () => {
+      const current = socket;
+      socket = null;
+      if (!current) return;
+      if (current.readyState === WebSocket.CONNECTING) {
+        // Closing during CONNECTING makes the browser log "WebSocket is closed
+        // before the connection is established". Detach handlers and close only
+        // once the handshake finishes.
+        current.onmessage = null;
+        current.onerror = null;
+        current.onclose = null;
+        current.onopen = () => {
+          current.onopen = null;
+          try {
+            current.close();
+          } catch {
+            // Socket already gone.
+          }
+        };
+        return;
+      }
+      current.onopen = null;
+      current.onmessage = null;
+      current.onerror = null;
+      current.onclose = null;
+      try {
+        current.close();
+      } catch {
+        // Socket already gone.
+      }
+    };
+
     const connect = () => {
       if (disposed) return;
-      const url = `wss://stream.binance.com:9443/stream?streams=${streams
-        .map((item) => `${item.stream.toLowerCase()}@trade`)
+      const url = `wss://stream.binance.com:443/stream?streams=${items
+        .map((item) => `${item.pair.toLowerCase()}@trade`)
         .join("/")}`;
+      let ws: WebSocket;
       try {
-        socket = new WebSocket(url);
+        ws = new WebSocket(url);
       } catch {
         setState((previous) => ({
           ...previous,
-          key,
+          key: streamKey,
           status: "unavailable",
           detail: "The browser could not construct the Binance WebSocket.",
         }));
         return;
       }
-      socket.onopen = () => {
+      socket = ws;
+      ws.onopen = () => {
+        if (disposed || socket !== ws) {
+          try {
+            ws.close();
+          } catch {
+            // Socket already gone.
+          }
+          return;
+        }
         attempt = 0;
-        setState((previous) => ({ ...previous, key, status: "connected", detail: null }));
+        setState((previous) => ({ ...previous, key: streamKey, status: "connected", detail: null }));
       };
-      socket.onmessage = (event) => {
+      ws.onmessage = (event) => {
+        if (disposed || socket !== ws) return;
         try {
           const payload = JSON.parse(String(event.data)) as {
             data?: { s?: string; p?: string; T?: number };
           };
-          const streamSymbol = payload.data?.s;
-          const symbol = streamSymbol ? symbolForBinanceStream(streamSymbol) : undefined;
+          const streamSymbol = payload.data?.s?.toUpperCase();
+          const symbol = streamSymbol ? byPair[streamSymbol] : undefined;
           const price = Number(payload.data?.p);
           if (!symbol || !Number.isFinite(price) || price <= 0) return;
           pending[symbol] = {
@@ -280,43 +391,46 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
           // A malformed frame is ignored; the next valid trade replaces it.
         }
       };
-      socket.onerror = () => {
+      ws.onerror = () => {
+        if (disposed || socket !== ws) return;
         setState((previous) => ({
           ...previous,
-          key,
+          key: streamKey,
           detail: "Binance WebSocket could not connect from this network.",
         }));
       };
-      socket.onclose = () => {
-        if (disposed) return;
+      ws.onclose = () => {
+        if (disposed || socket !== ws) return;
+        socket = null;
         attempt += 1;
         const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
         setState((previous) => ({
           ...previous,
-          key,
+          key: streamKey,
           status: "reconnecting",
           detail: previous.detail ?? "Binance WebSocket disconnected; retrying.",
         }));
         reconnectTimer = window.setTimeout(connect, delay);
       };
     };
-    connect();
+    // Debounce the first connect: rapid symbol changes (and hydration from
+    // persisted watchlists) cancel before a socket is ever opened.
+    const firstTimer = window.setTimeout(connect, 200);
 
     return () => {
       disposed = true;
       window.clearInterval(flushTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      socket?.close();
+      window.clearTimeout(firstTimer);
+      releaseSocket();
     };
-  }, [key]);
+  }, [streamKey]);
 
-  const requested = key.split(",").filter(Boolean);
-  const eligible = requested.some((symbol) => BINANCE_STREAMS[symbol]);
-  if (!eligible) return { bySymbol: {}, status: "idle", detail: null };
+  if (streams.length === 0) return { bySymbol: {}, status: "idle", detail: null };
   const bySymbol = Object.fromEntries(
     Object.entries(state.bySymbol).filter(([symbol]) => requested.includes(symbol)),
   );
-  const current = state.key === key;
+  const current = state.key === streamKey;
   return {
     bySymbol,
     status: current && state.status !== "idle" ? state.status : "connecting",
@@ -712,8 +826,74 @@ export interface CryptoCatalogState {
 }
 
 let binanceCatalogMemory: CryptoCatalogAsset[] | null = null;
+let binanceCatalogPromise: Promise<CryptoCatalogAsset[]> | null = null;
 let cryptoCatalogMemory: CryptoCatalogAsset[] | null = null;
 let cryptoCatalogPromise: Promise<CryptoCatalogAsset[]> | null = null;
+
+const BINANCE_DIRECTORY_KEY = "klurien.binanceDirectory.v1";
+const BINANCE_DIRECTORY_TTL_MS = 24 * 60 * 60 * 1000;
+
+function readStoredBinanceDirectory(): CryptoCatalogAsset[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(BINANCE_DIRECTORY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { storedAt?: unknown; assets?: unknown };
+    if (
+      typeof parsed.storedAt !== "number" ||
+      Date.now() - parsed.storedAt > BINANCE_DIRECTORY_TTL_MS ||
+      !Array.isArray(parsed.assets)
+    ) {
+      return null;
+    }
+    return parsed.assets as CryptoCatalogAsset[];
+  } catch {
+    return null;
+  }
+}
+
+function storeBinanceDirectory(assets: CryptoCatalogAsset[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      BINANCE_DIRECTORY_KEY,
+      JSON.stringify({ storedAt: Date.now(), assets }),
+    );
+  } catch {
+    // Quota or privacy mode: the in-memory directory still works for this tab.
+  }
+}
+
+/** Binance's exchangeInfo is ~18 MB raw, so normalize it to the compact venue
+ * list once and reuse/persist it for 24h. The API region cannot reach Binance;
+ * this runs in the browser. */
+export function loadBinanceDirectory(): Promise<CryptoCatalogAsset[]> {
+  if (binanceCatalogMemory) return Promise.resolve(binanceCatalogMemory);
+  const stored = readStoredBinanceDirectory();
+  if (stored) {
+    binanceCatalogMemory = stored;
+    return Promise.resolve(stored);
+  }
+  if (!binanceCatalogPromise) {
+    binanceCatalogPromise = fetch("https://api.binance.com/api/v3/exchangeInfo")
+      .then((response) => {
+        if (!response.ok) throw new Error(`Binance HTTP ${response.status}`);
+        return response.json() as Promise<unknown>;
+      })
+      .then((payload) => {
+        const assets = normalizeBinanceCatalog(payload);
+        if (assets.length === 0) throw new Error("Binance returned no eligible spot markets.");
+        binanceCatalogMemory = assets;
+        storeBinanceDirectory(assets);
+        return assets;
+      })
+      .catch((error) => {
+        binanceCatalogPromise = null;
+        throw error;
+      });
+  }
+  return binanceCatalogPromise;
+}
 
 /** Share one catalog request across the desk, command palette and any future
  * consumer. A failed request is cleared so a later retry can succeed. */
@@ -739,7 +919,7 @@ export function cachedCryptoCatalog(): CryptoCatalogAsset[] {
 }
 
 export function cachedBinanceCatalog(): CryptoCatalogAsset[] {
-  return binanceCatalogMemory ?? [];
+  return binanceCatalogMemory ?? readStoredBinanceDirectory() ?? [];
 }
 
 export interface BinanceCatalogState extends CryptoCatalogState {
@@ -760,14 +940,8 @@ export function useBinanceCatalog(enabled: boolean): BinanceCatalogState {
   useEffect(() => {
     if (!enabled || result) return;
     let active = true;
-    fetch("https://api.binance.com/api/v3/exchangeInfo")
-      .then((response) => {
-        if (!response.ok) throw new Error(`Binance HTTP ${response.status}`);
-        return response.json() as Promise<unknown>;
-      })
-      .then((payload) => {
-        const assets = normalizeBinanceCatalog(payload);
-        binanceCatalogMemory = assets;
+    loadBinanceDirectory()
+      .then((assets) => {
         if (active) setResult({ assets, error: null });
       })
       .catch((error) => {
@@ -1212,6 +1386,13 @@ export function useBars(
   const [autoTick, setAutoTick] = useState(0);
   const requestKey = `${displayKey}|${refreshTick}|${autoTick}`;
   const inFlightKey = useRef<string | null>(null);
+  // Which provider produced the visible series, and how many consecutive
+  // failures the current symbol/interval/range has had. Aggregate CoinGecko
+  // OHLC is not auto-polled (its native resolution is coarse); two consecutive
+  // failures pause polling so a rate-limited source is not hammered every tick.
+  const sourceRef = useRef<string | null>(null);
+  const sourceKeyRef = useRef("");
+  const failuresRef = useRef<{ key: string; count: number }>({ key: "", count: 0 });
   const [snapshot, setSnapshot] = useState<BarsSnapshot>({
     requestKey: "",
     displayKey: "",
@@ -1224,12 +1405,14 @@ export function useBars(
     const id = window.setInterval(() => {
       // Never cancel a slow request just to start another one. The next tick
       // is skipped while the current request is still in flight.
-      if (document.visibilityState === "visible" && !inFlightKey.current) {
-        setAutoTick((tick) => tick + 1);
-      }
+      if (document.visibilityState !== "visible" || inFlightKey.current) return;
+      if (sourceRef.current === "coingecko" && sourceKeyRef.current === displayKey) return;
+      const failures = failuresRef.current;
+      if (failures.key === displayKey && failures.count >= 2) return;
+      setAutoTick((tick) => tick + 1);
     }, barRefreshMs(interval));
     return () => window.clearInterval(id);
-  }, [symbol, interval, live]);
+  }, [displayKey, symbol, interval, live]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -1240,31 +1423,45 @@ export function useBars(
 
     const settle = (envelope: OhlcvEnvelope) => {
       if (controller.signal.aborted) return;
+      sourceRef.current = envelope.meta.provider;
+      sourceKeyRef.current = shown;
+      failuresRef.current = { key: shown, count: 0 };
       setSnapshot({ requestKey: requested, displayKey: shown, envelope, error: null });
+    };
+    const fail = (message: string) => {
+      if (controller.signal.aborted) return;
+      const previous = failuresRef.current.key === shown ? failuresRef.current.count : 0;
+      failuresRef.current = { key: shown, count: previous + 1 };
+      setSnapshot((previousSnapshot) => ({
+        requestKey: requested,
+        displayKey: shown,
+        // Keep the last good series visible when a background refresh fails;
+        // the error is still surfaced next to it.
+        envelope: previousSnapshot.displayKey === shown ? previousSnapshot.envelope : null,
+        error: message,
+      }));
     };
 
     const load = async () => {
-      let browserError: string | null = null;
       try {
-        // Crypto charts prefer the browser's direct venue connection: the API
-        // region is blocked by Binance, and this avoids a guaranteed failed
-        // server request before the fallback.
         if (/^[A-Z0-9]{1,20}-USD$/.test(symbol)) {
-          const known = cryptoCatalogMemory?.find((asset) => asset.symbol === symbol);
-          let hyperCoin = known?.venues.hyperliquid?.symbol;
-          const binanceKnownMissing = known != null && known.venues.binance == null;
+          const errors: string[] = [];
+          let catalogAsset =
+            cryptoCatalogMemory?.find((asset) => asset.symbol === symbol) ?? null;
+          let binanceVenue = binanceVenueFor(symbol);
+          if (!catalogAsset) {
+            try {
+              const assets = await loadCryptoCatalog();
+              catalogAsset = assets.find((asset) => asset.symbol === symbol) ?? null;
+            } catch {
+              // Venue-direct sources or the aggregate fallback can still work.
+            }
+          }
+          if (controller.signal.aborted) return;
+          const hyperCoin = catalogAsset?.venues.hyperliquid?.symbol ?? null;
 
           const tryHyperliquid = async (): Promise<boolean> => {
-            if (!hyperCoin) {
-              try {
-                await loadCryptoCatalog();
-              } catch {
-                // The API fallback below still gets a chance.
-              }
-              hyperCoin = cryptoCatalogMemory?.find((asset) => asset.symbol === symbol)
-                ?.venues.hyperliquid?.symbol;
-            }
-            if (!hyperCoin || controller.signal.aborted) return false;
+            if (!hyperCoin) return false;
             try {
               settle(
                 await fetchHyperliquidBars(
@@ -1277,46 +1474,69 @@ export function useBars(
               );
               return true;
             } catch (error) {
-              if (error instanceof DOMException && error.name === "AbortError") {
-                return false;
-              }
-              browserError = `${
-                browserError ? `${browserError} · ` : ""
-              }hyperliquid: ${errorMessage(error)}`;
+              if (error instanceof DOMException && error.name === "AbortError") return false;
+              errors.push(`hyperliquid: ${errorMessage(error)}`);
+              return false;
+            }
+          };
+          const tryBinance = async (): Promise<boolean> => {
+            if (!binanceVenue) return false;
+            try {
+              settle(
+                await fetchBrowserBars(
+                  symbol,
+                  interval,
+                  range,
+                  controller.signal,
+                  binanceVenue,
+                ),
+              );
+              return true;
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "AbortError") return false;
+              errors.push(`binance: ${errorMessage(error)}`);
               return false;
             }
           };
 
-          if (binanceKnownMissing) {
-            if (await tryHyperliquid()) return;
-          } else {
-            try {
-              settle(
-                await fetchBrowserBars(symbol, interval, range, controller.signal),
-              );
-              return;
-            } catch (error) {
-              if (error instanceof DOMException && error.name === "AbortError") return;
-              browserError = errorMessage(error);
-            }
+          // Prefer a venue-native series. A known Hyperliquid market is used
+          // immediately when no static Binance pair exists, avoiding an 18 MB
+          // directory download; otherwise resolve Binance's exact pair from its
+          // directory instead of guessing symbols that may not be listed.
+          if (!binanceVenue && hyperCoin) {
             if (await tryHyperliquid()) return;
           }
+          if (!binanceVenue) {
+            try {
+              await loadBinanceDirectory();
+            } catch {
+              // Blocked or offline: fall through to other venues or aggregate.
+            }
+            if (controller.signal.aborted) return;
+            binanceVenue = binanceVenueFor(symbol);
+          }
+          if (await tryBinance()) return;
+          if (!errors.some((item) => item.startsWith("hyperliquid:"))) {
+            if (await tryHyperliquid()) return;
+          }
+          if (controller.signal.aborted) return;
+          try {
+            settle(await api.cryptoOhlcv(symbol, interval, range, controller.signal));
+            return;
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
+            errors.push(`coingecko: ${errorMessage(error)}`);
+          }
+          fail(`No chart source returned ${symbol}. ${errors.join(" · ")}`);
+          return;
         }
+        // Kept for ad-hoc non-crypto API instruments; the terminal is crypto-first
+        // and never sends crypto symbols to the rate-limited Yahoo fallback.
         try {
           settle(await api.ohlcv(symbol, interval, range, controller.signal));
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") return;
-          const providerError = errorMessage(error);
-          setSnapshot((previous) => ({
-            requestKey: requested,
-            displayKey: shown,
-            // Keep the last good series visible when a background refresh fails;
-            // the error is still surfaced next to it.
-            envelope: previous.displayKey === shown ? previous.envelope : null,
-            error: browserError
-              ? `${providerError} · browser fallback: ${browserError}`
-              : providerError,
-          }));
+          fail(errorMessage(error));
         }
       } finally {
         if (inFlightKey.current === requested) inFlightKey.current = null;

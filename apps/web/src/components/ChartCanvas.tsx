@@ -125,6 +125,7 @@ function chartOption(
 ): EChartsCoreOption {
   const unit = priceUnit(precision);
   const labels = bars.map((bar) => labelFor(toTime(bar.time), isIntraday));
+  const hasVolume = bars.some((bar) => bar.volume != null);
   const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
   const lineTitle = lastPriceIsRealtime ? "WS" : "QT";
   const visibleBars = 180;
@@ -268,12 +269,15 @@ function chartOption(
         xAxisIndex: 1,
         yAxisIndex: 1,
         barWidth: "60%",
-        data: bars.map((bar) => ({
-          value: bar.volume ?? 0,
-          itemStyle: {
-            color: bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
-          },
-        })),
+        data: hasVolume
+          ? bars.map((bar) => ({
+              value: bar.volume ?? 0,
+              itemStyle: {
+                color:
+                  bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
+              },
+            }))
+          : [],
       },
     ],
   };
@@ -346,6 +350,7 @@ export default function ChartCanvas({
     const chart = chartRef.current;
     if (!chart) return;
     const labels = bars.map((bar) => labelFor(toTime(bar.time), isIntraday));
+    const hasVolume = bars.some((bar) => bar.volume != null);
     chart.setOption({
       xAxis: [{ data: labels }, { data: labels }],
       tooltip: {
@@ -358,13 +363,15 @@ export default function ChartCanvas({
         },
         {
           id: "volume",
-          data: bars.map((bar) => ({
-            value: bar.volume ?? 0,
-            itemStyle: {
-              color:
-                bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
-            },
-          })),
+          data: hasVolume
+            ? bars.map((bar) => ({
+                value: bar.volume ?? 0,
+                itemStyle: {
+                  color:
+                    bar.close >= bar.open ? "rgba(63, 191, 143, 0.42)" : "rgba(224, 90, 95, 0.42)",
+                },
+              }))
+            : [],
         },
       ],
     });
