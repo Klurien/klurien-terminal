@@ -75,9 +75,9 @@ const BASE_COMMANDS: Command[] = [
   },
   {
     id: "market-view",
-    label: "Open crypto charts",
-    hint: "quotes and candles",
-    keywords: "market chart price candles crypto",
+    label: "Open trade workspace",
+    hint: "chart, position calculator and account shortcut",
+    keywords: "market chart price candles crypto trade ticket",
   },
   {
     id: "quant-view",

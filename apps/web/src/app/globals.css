@@ -7349,3 +7349,308 @@ kbd {
     margin-left: 0;
   }
 }
+
+/* ------------------------------------------------------- legibility floor
+   The terminal should read like a professional desk, not a 6px demo. */
+body {
+  font-size: 13px;
+}
+
+.workspace-tab {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 10px;
+}
+
+.topbar-action,
+.session-chip,
+.search-trigger {
+  font-size: 9px;
+}
+
+.panel-kicker,
+.provider-section-label,
+.company-toolbar-label,
+.workspace-tabs-note {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.statusbar {
+  font-size: 9px;
+}
+
+.tape-item,
+.tape-session {
+  font-size: 9px;
+}
+
+.watchlist-columns {
+  font-size: 8px;
+}
+
+.watch-symbol {
+  font-size: 10px;
+}
+
+.watch-name {
+  font-size: 8px;
+}
+
+.watch-price,
+.watch-change {
+  font-size: 10px;
+}
+
+.chart-price-strip {
+  font-size: 9px;
+}
+
+.chart-price-caption {
+  font-size: 8px;
+}
+
+.chart-foot {
+  font-size: 9px;
+}
+
+.crypto-venue-row {
+  min-width: 820px;
+  font-size: 10px;
+}
+
+.crypto-venue-row.is-head {
+  font-size: 8px;
+}
+
+.crypto-venue-status {
+  font-size: 8px;
+}
+
+.crypto-metric {
+  font-size: 10px;
+}
+
+.crypto-hyper-grid span {
+  font-size: 8px;
+}
+
+.crypto-hyper-grid b {
+  font-size: 14px;
+}
+
+.crypto-hyper-note {
+  font-size: 9px;
+}
+
+.overview-stat span {
+  font-size: 9px;
+}
+
+.overview-stat b {
+  font-size: 22px;
+}
+
+.market-table th {
+  font-size: 9px;
+}
+
+.market-table td {
+  font-size: 11px;
+}
+
+.market-asset-ident b {
+  font-size: 11px;
+}
+
+.market-asset-ident small {
+  font-size: 9px;
+}
+
+.markets-controls label > span,
+.wallet-connect label > span,
+.wallet-connect-note {
+  font-size: 8px;
+}
+
+/* ------------------------------------------------------------ trade shell */
+.trade-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 1px;
+  min-height: 0;
+  background: var(--border);
+}
+
+.trade-chart-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-panel);
+}
+
+.trade-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  background: #0e0f11;
+  overflow-y: auto;
+}
+
+.trade-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #1d2025;
+  border-radius: 12px;
+  background: #121418;
+}
+
+.trade-panel-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #9aa1ac;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.trade-panel-head em {
+  color: #757c8a;
+  font-style: normal;
+}
+
+.trade-price {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trade-price span,
+.trade-price small {
+  color: #757c8a;
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+
+.trade-price b {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 450;
+  letter-spacing: -0.03em;
+}
+
+.trade-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.trade-toggle button {
+  height: 30px;
+  border: 1px solid #24272c;
+  border-radius: 8px;
+  background: #0e0f11;
+  color: #9aa1ac;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.trade-toggle button.is-long {
+  border-color: rgba(63, 191, 143, 0.55);
+  background: rgba(63, 191, 143, 0.12);
+  color: var(--up);
+}
+
+.trade-toggle button.is-short {
+  border-color: rgba(224, 90, 95, 0.55);
+  background: rgba(224, 90, 95, 0.12);
+  color: var(--down);
+}
+
+.trade-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trade-field span {
+  color: #757c8a;
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+
+.trade-field input[type="number"] {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid #24272c;
+  border-radius: 8px;
+  background: #0e0f11;
+  color: #ebebeb;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.trade-field input[type="range"] {
+  accent-color: var(--mint);
+}
+
+.trade-preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.trade-preview div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 7px;
+  border: 1px solid #1d2025;
+  border-radius: 7px;
+  background: #0e0f11;
+}
+
+.trade-preview span {
+  color: #757c8a;
+  font-family: var(--font-mono);
+  font-size: 6px;
+}
+
+.trade-preview b {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 450;
+}
+
+.trade-submit {
+  height: 32px;
+  border: 1px solid rgba(215, 164, 90, 0.4);
+  border-radius: 8px;
+  background: rgba(215, 164, 90, 0.08);
+  color: var(--warn);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.trade-note {
+  margin: 0;
+  color: #757c8a;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+@media (max-width: 980px) {
+  .trade-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .trade-rail {
+    order: 2;
+  }
+}

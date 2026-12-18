@@ -21,6 +21,7 @@ import ResearchView from "./ResearchView";
 
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
+import TradeRail from "./TradeRail";
 import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
@@ -315,6 +316,13 @@ export default function Terminal() {
   const activeRealtime = realtime.bySymbol[focusSymbol.toUpperCase()] ?? null;
   const panelAQuote = quotes.bySymbol[active.toUpperCase()] ?? null;
   const panelARealtime = realtime.bySymbol[active.toUpperCase()] ?? null;
+  const tradePrice = panelARealtime?.price ?? panelAQuote?.data.price ?? null;
+  const tradePriceSource = panelARealtime
+    ? "BINANCE WS"
+    : panelAQuote
+      ? panelAQuote.meta.provider.toUpperCase()
+      : null;
+  const tradeAt = panelARealtime?.at ?? (panelAQuote ? Date.parse(panelAQuote.meta.retrieved_at) : null);
   const secondaryQuote = secondary.enabled
     ? (quotes.bySymbol[secondary.symbol.toUpperCase()] ?? null)
     : null;
@@ -749,7 +757,7 @@ export default function Terminal() {
               className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
               onClick={() => setStoredView("market")}
             >
-              CHARTS
+              TRADE
             </button>
             <button
               role="tab"
@@ -788,7 +796,7 @@ export default function Terminal() {
                         ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
                         : workspaceView === "research"
                           ? "REPRODUCIBLE RUNS · HASHES"
-                          : "CRYPTO CHARTS · INTRADAY DELAYED + LIVE VENUE FEEDS"}
+                          : "TRADE · CHART + LOCKED POSITION CALCULATOR"}
             </span>
           </div>
 
@@ -823,7 +831,15 @@ export default function Terminal() {
               onRequestSignIn={() => setAuthOpen(true)}
             />
           ) : (
-            <>
+            <div className="trade-layout">
+              <TradeRail
+                symbol={active}
+                price={tradePrice}
+                priceSource={tradePriceSource}
+                at={tradeAt}
+                onOpenWallet={() => setStoredView("wallet")}
+              />
+              <div className="trade-chart-area">
           <div className="workspace-controls">
             <span className="workspace-controls-label">WORKSPACE</span>
             <button
@@ -944,7 +960,8 @@ export default function Terminal() {
               </p>
             </div>
           </div>
-            </>
+              </div>
+            </div>
           )}
         </section>
 
