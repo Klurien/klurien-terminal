@@ -21,6 +21,19 @@ Verified in production (2026-12-13):
   company research loads Apple's SEC profile, 20 filings and XBRL statements.
 - No console errors on the market or company flows.
 
+Re-verified in production (2026-12-18, P1 execution commit `7e621a8`):
+
+- `011_execution` applied to Neon before deploy; `/health` database `ok`;
+  `/api/v1/execution/capabilities` reports testnet enabled and mainnet
+  hard-locked with five pending gates; `/api/v1/execution/venues/hyperliquid/testnet/mid?symbol=BTC-USD`
+  returns a provenance-tagged testnet mid.
+- API keys (even with `write` scope) get `403 session_required` on wallet and
+  execution routes; unauthenticated requests get 401.
+- Browser E2E on a signed-in test account: wallet link via `personal_sign`,
+  9/9 risk preview, mismatch preflight error, cancel, two-step revoke, sign-out,
+  **zero console/page errors and zero failed requests** (details in
+  [12-execution-architecture.md](12-execution-architecture.md)).
+
 ## How it is structured
 
 `vercel.json` at the repository root:

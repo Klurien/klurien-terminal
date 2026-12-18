@@ -1,8 +1,9 @@
 # 12 — Execution architecture (P1: non-custodial wallet links & testnet order intents)
 
-Status: **implemented and verified locally on 2026-12-18**; committed as the
-P1 execution slice. Production verification is recorded in
-[09-deployment.md](09-deployment.md) once the migration and deploy land. Testnet execution is real and live against Hyperliquid testnet
+Status: **implemented and verified locally on 2026-12-18**; committed as `7e621a8`
+and deployed to production after applying migration `011_execution` to Neon.
+Production verification is recorded below and in
+[09-deployment.md](09-deployment.md). Testnet execution is real and live against Hyperliquid testnet
 with mock funds. Real-money/mainnet execution is hard-locked in code and the
 database. Klurien is non-custodial: it never holds customer funds, never asks for
 seed phrases or private keys, never stores wallet signatures and has no server
@@ -409,6 +410,37 @@ on `klurien_test`. Application does not auto-migrate production
 - Live funded testnet order acceptance is **not demonstrated** because the test
   wallet is unfunded; successful acceptance and open/filled reconciliation are
   covered by backend tests with a stubbed venue.
+
+### Production verification (2026-12-18)
+
+- Migration `011_execution` applied to the production Neon database **before**
+  deploying the API code; `schema_migrations` includes `011_execution` and all
+  five execution tables exist.
+- `GET /health`: `data.status: ok`, database `ok` (~15 ms to Neon).
+- `GET /api/v1/execution/capabilities`: `custody: non_custodial`,
+  `server_can_sign: false`, testnet `enabled: true`, mainnet `enabled: false`
+  with five `pending` gates, `guard.mainnet_approved: false`.
+- `GET /api/v1/execution/venues/hyperliquid/testnet/mid?symbol=BTC-USD`: real
+  Hyperliquid testnet mid returned through the API proxy
+  (`Hyperliquid testnet POST /info {type: "allMids"}`, `funds: "mock"`,
+  `retrieved_at` present).
+- Unauthenticated `/api/v1/wallets` and `/api/v1/execution/order-intents` →
+  401. A production API key with `read` + `write` scopes created for the smoke
+  user → **403 `session_required`** on `GET /wallets`,
+  `GET /execution/order-intents` and `POST /execution/order-intents`; after
+  revocation the same key → 401 `unauthenticated`.
+- Production browser E2E (Playwright against
+  `https://klurien-terminal.vercel.app`, fresh context, injected EIP-1193 wallet
+  with a local signing helper bridged from Node): signed-out Wallet and Trade
+  gates; sign-in; wallet link verified via `personal_sign`; testnet mid shown
+  with proxy provenance; $100 notional preview passed **9/9** risk checks;
+  wallet-account mismatch rejected before any signature with the intent left
+  `awaiting_signature`; unsigned intent cancelled; wallet link revoked (two-step);
+  signed out. **0 console errors, 0 page errors, 0 unexpected API responses,
+  0 failed requests.** Screenshots at `/tmp/opencode/prodshots` (local).
+- Not performed in production: signing/submitting an order from a funded or
+  unfunded testnet address (the same limitation as local; covered by backend
+  tests and local unfunded-address venue rejection). Mainnet stays locked.
 
 ---
 
