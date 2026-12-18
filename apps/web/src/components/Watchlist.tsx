@@ -1,13 +1,14 @@
 "use client";
 
 import { assetTone, formatPct, formatPrice } from "@/lib/format";
-import type { QuotesState } from "@/lib/hooks";
+import { useNow, type QuotesState, type RealtimeTicker } from "@/lib/hooks";
 import type { QuoteError } from "@/lib/types";
 
 interface WatchlistProps {
   symbols: string[];
   selected: string;
   quotes: QuotesState;
+  realtime: Record<string, RealtimeTicker>;
   onSelect: (symbol: string) => void;
   onRemove: (symbol: string) => void;
   onAdd: () => void;
@@ -22,11 +23,13 @@ export default function Watchlist({
   symbols,
   selected,
   quotes,
+  realtime,
   onSelect,
   onRemove,
   onAdd,
   canAdd,
 }: WatchlistProps) {
+  const now = useNow(5_000);
   return (
     <aside className="watchlist panel" aria-label="Watchlist">
       <div className="panel-head">
@@ -45,9 +48,17 @@ export default function Watchlist({
 
       <div className="watchlist-rows">
         {symbols.map((symbol) => {
-          const quote = quotes.bySymbol[symbol.toUpperCase()];
+          const key = symbol.toUpperCase();
+          const quote = quotes.bySymbol[key];
           const error = findError(quotes.errors, symbol);
-          const change = quote?.data.change_pct ?? null;
+          const ticker = realtime[key];
+          const ws =
+            ticker && (now === 0 || now - ticker.at < 15_000) ? ticker : null;
+          const price = ws?.price ?? quote?.data.price ?? null;
+          const change =
+            ws && quote?.data.previous_close
+              ? (ws.price / quote.data.previous_close - 1) * 100
+              : (quote?.data.change_pct ?? null);
           const tone = change == null ? "" : change >= 0 ? "value-up" : "value-down";
           return (
             <div
@@ -61,16 +72,29 @@ export default function Watchlist({
               >
                 <span className={`asset-dot ${assetTone(quote?.meta.instrument.asset_class)}`} aria-hidden="true" />
                 <span className="watch-ident">
-                  <span className="watch-symbol">{symbol}</span>
+                  <span className="watch-symbol">
+                    {symbol}
+                    {ws ? (
+                      <em className="watch-ws" title="Binance WebSocket trade price">
+                        WS
+                      </em>
+                    ) : null}
+                  </span>
                   <span className="watch-name">
-                    {quote?.meta.instrument.name ?? (error ? "NO QUOTE" : "—")}
+                    {quote?.meta.instrument.name ?? (ws ? "BINANCE WS" : error ? "NO QUOTE" : "—")}
                   </span>
                 </span>
-                <span className="watch-price">
-                  {quote ? formatPrice(quote.data.price, quote.meta.units) : error ? "ERR" : quotes.loading ? "···" : "—"}
+                <span className={`watch-price ${ws ? "is-ws" : ""}`}>
+                  {price != null
+                    ? formatPrice(price, quote?.meta.units ?? "price")
+                    : error
+                      ? "ERR"
+                      : quotes.loading
+                        ? "···"
+                        : "—"}
                 </span>
                 <span className={`watch-change ${tone}`}>
-                  {quote ? formatPct(change) : error ? "—" : ""}
+                  {change != null ? formatPct(change) : error ? "—" : ""}
                 </span>
               </button>
               <button

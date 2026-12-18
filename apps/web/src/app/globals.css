@@ -6121,6 +6121,22 @@ kbd {
   border-radius: 10px;
 }
 
+.watch-ws {
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--mint-soft);
+  color: var(--mint);
+  font-size: 6px;
+  font-style: normal;
+  letter-spacing: 0.06em;
+}
+
+.watch-price.is-ws,
+.tape-price.is-ws {
+  color: var(--mint);
+}
+
 .watch-row.is-selected {
   background: var(--surface-raise);
 }

@@ -1,11 +1,13 @@
 "use client";
 
 import { formatPct, formatPrice } from "@/lib/format";
+import { useNow, type RealtimeTicker } from "@/lib/hooks";
 import type { QuoteEnvelope } from "@/lib/types";
 
 interface MarketTapeProps {
   symbols: string[];
   quotes: Record<string, QuoteEnvelope>;
+  realtime: Record<string, RealtimeTicker>;
   selected: string;
   onSelect: (symbol: string) => void;
 }
@@ -13,15 +15,21 @@ interface MarketTapeProps {
 export default function MarketTape({
   symbols,
   quotes,
+  realtime,
   selected,
   onSelect,
 }: MarketTapeProps) {
+  const now = useNow(5_000);
   return (
     <div className="market-tape" aria-label="Crypto tape">
       <span className="tape-title">CRYPTO</span>
       <div className="tape-items">
         {symbols.map((symbol) => {
-          const quote = quotes[symbol.toUpperCase()];
+          const key = symbol.toUpperCase();
+          const quote = quotes[key];
+          const ticker = realtime[key];
+          const ws = ticker && (now === 0 || now - ticker.at < 15_000) ? ticker : null;
+          const price = ws?.price ?? quote?.data.price ?? null;
           const change = quote?.data.change_pct ?? null;
           const tone = change == null ? "" : change >= 0 ? "value-up" : "value-down";
           return (
@@ -32,11 +40,11 @@ export default function MarketTape({
               title={`Focus ${symbol}`}
             >
               <span className="tape-symbol">{symbol}</span>
-              <span className={`tape-price ${tone}`}>
-                {quote ? formatPrice(quote.data.price, quote.meta.units) : "…"}
+              <span className={`tape-price ${ws ? "is-ws" : tone}`}>
+                {price != null ? formatPrice(price, quote?.meta.units ?? "price") : "…"}
               </span>
               <span className={`tape-change ${tone}`}>
-                {quote ? formatPct(change) : "…"}
+                {change != null ? formatPct(change) : "…"}
               </span>
             </button>
           );

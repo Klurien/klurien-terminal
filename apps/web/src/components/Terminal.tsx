@@ -624,6 +624,7 @@ export default function Terminal() {
       <MarketTape
         symbols={watchlist}
         quotes={quotes.bySymbol}
+        realtime={realtime.bySymbol}
         selected={focusSymbol}
         onSelect={selectSymbol}
       />
@@ -633,6 +634,7 @@ export default function Terminal() {
           symbols={watchlist}
           selected={focusSymbol}
           quotes={quotes}
+          realtime={realtime.bySymbol}
           onSelect={selectSymbol}
           onRemove={removeFromWatchlist}
           onAdd={() => openSearch("add")}
