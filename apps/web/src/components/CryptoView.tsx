@@ -84,6 +84,10 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
     assets.find((asset) => asset.symbol === symbol) ??
     assets.find((asset) => asset.symbol === "BTC-USD") ??
     null;
+  const hasSpotVenue = ["binance", "coinbase", "kraken"].some(
+    (venue) => selected?.venues[venue] != null,
+  );
+  const perpOnly = !hasSpotVenue && selected?.venues.hyperliquid != null;
   const venues = useCryptoVenues(
     symbol,
     selected?.venues.binance?.symbol,
@@ -110,18 +114,26 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
     ].slice(0, 12);
   }, [assets, selected]);
   const queryText = query.trim().toUpperCase();
-  const matches = useMemo(
-    () =>
-      queryText
-        ? assets
-            .filter(
-              (asset) =>
-                asset.symbol.includes(queryText) || asset.base.includes(queryText),
-            )
-            .slice(0, 12)
-        : [],
-    [assets, queryText],
-  );
+  const matches = useMemo(() => {
+    if (!queryText) return [];
+    const score = (asset: CryptoCatalogAsset) => {
+      if (asset.base === queryText || asset.symbol === queryText) return 0;
+      if (asset.base.startsWith(queryText)) return 1;
+      if (asset.symbol.startsWith(queryText)) return 2;
+      return 3;
+    };
+    return assets
+      .filter(
+        (asset) => asset.symbol.includes(queryText) || asset.base.includes(queryText),
+      )
+      .sort(
+        (left, right) =>
+          score(left) - score(right) ||
+          Object.keys(right.venues).length - Object.keys(left.venues).length ||
+          left.symbol.localeCompare(right.symbol),
+      )
+      .slice(0, 12);
+  }, [assets, queryText]);
 
   const venueRows = useMemo(
     () =>
@@ -287,6 +299,12 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
               </small>
             </div>
           </header>
+
+          {perpOnly ? (
+            <div className="crypto-perp-only">
+              HYPERLIQUID PERP ONLY · NO SPOT VENUE FOR THIS MARKET
+            </div>
+          ) : null}
 
           <div className="crypto-venue-table" role="table" aria-label="Spot venues">
             <div className="crypto-venue-row is-head" role="row">

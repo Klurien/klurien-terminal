@@ -5582,6 +5582,22 @@ kbd {
   overflow-x: auto;
 }
 
+.crypto-perp-only {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid rgba(126, 231, 135, 0.25);
+  border-radius: 10px;
+  background: rgba(126, 231, 135, 0.06);
+  color: var(--mint);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.crypto-perp-only + .crypto-venue-table {
+  margin-top: 8px;
+}
+
 .crypto-venue-row {
   display: grid;
   grid-template-columns: 82px minmax(108px, 1fr) 100px 92px 92px 88px 94px;
