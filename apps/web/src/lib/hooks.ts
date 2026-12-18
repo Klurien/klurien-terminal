@@ -707,6 +707,35 @@ export interface CryptoCatalogState {
 }
 
 let binanceCatalogMemory: CryptoCatalogAsset[] | null = null;
+let cryptoCatalogMemory: CryptoCatalogAsset[] | null = null;
+let cryptoCatalogPromise: Promise<CryptoCatalogAsset[]> | null = null;
+
+/** Share one catalog request across the desk, command palette and any future
+ * consumer. A failed request is cleared so a later retry can succeed. */
+export function loadCryptoCatalog(): Promise<CryptoCatalogAsset[]> {
+  if (cryptoCatalogMemory) return Promise.resolve(cryptoCatalogMemory);
+  if (!cryptoCatalogPromise) {
+    cryptoCatalogPromise = api
+      .cryptoCatalog()
+      .then((response) => {
+        cryptoCatalogMemory = response.data.assets;
+        return cryptoCatalogMemory;
+      })
+      .catch((error) => {
+        cryptoCatalogPromise = null;
+        throw error;
+      });
+  }
+  return cryptoCatalogPromise;
+}
+
+export function cachedCryptoCatalog(): CryptoCatalogAsset[] {
+  return cryptoCatalogMemory ?? [];
+}
+
+export function cachedBinanceCatalog(): CryptoCatalogAsset[] {
+  return binanceCatalogMemory ?? [];
+}
 
 export interface BinanceCatalogState extends CryptoCatalogState {
   loaded: boolean;
@@ -764,17 +793,17 @@ export function useCryptoCatalog(): CryptoCatalogState {
     error: null,
   });
   useEffect(() => {
-    const controller = new AbortController();
-    api
-      .cryptoCatalog(controller.signal)
-      .then((response) =>
-        setState({ assets: response.data.assets, loading: false, error: null }),
-      )
+    let active = true;
+    loadCryptoCatalog()
+      .then((assets) => {
+        if (active) setState({ assets, loading: false, error: null });
+      })
       .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        setState({ assets: [], loading: false, error: errorMessage(error) });
+        if (active) setState({ assets: [], loading: false, error: errorMessage(error) });
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, []);
   return state;
 }
@@ -835,6 +864,22 @@ export function useHyperliquidMarket(
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
     let attempt = 0;
+    let pendingMid: number | null = null;
+    let pendingAt = 0;
+    const flushMid = () => {
+      if (pendingMid == null) return;
+      const value = pendingMid;
+      const at = pendingAt;
+      pendingMid = null;
+      setState((previous) => ({
+        ...previous,
+        requestCoin: coin,
+        coin,
+        mid: value,
+        at,
+      }));
+    };
+    const midTimer = window.setInterval(flushMid, 500);
 
     const connect = () => {
       if (disposed) return;
@@ -863,13 +908,8 @@ export function useHyperliquidMarket(
           if (payload.channel !== "allMids") return;
           const value = Number(payload.data?.mids?.[coin]);
           if (!Number.isFinite(value) || value <= 0) return;
-          setState((previous) => ({
-            ...previous,
-            requestCoin: coin,
-            coin,
-            mid: value,
-            at: Date.now(),
-          }));
+          pendingMid = value;
+          pendingAt = Date.now();
         } catch {
           // Ignore malformed frames.
         }
@@ -900,6 +940,7 @@ export function useHyperliquidMarket(
 
     return () => {
       disposed = true;
+      window.clearInterval(midTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       socket?.close();
     };

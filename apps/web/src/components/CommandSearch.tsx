@@ -4,7 +4,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { assetLabel, assetTone } from "@/lib/format";
-import type { SearchHit } from "@/lib/types";
+import { cachedBinanceCatalog, loadCryptoCatalog } from "@/lib/hooks";
+import type { CryptoCatalogAsset, SearchHit } from "@/lib/types";
 
 interface CommandSearchProps {
   open: boolean;
@@ -120,6 +121,20 @@ type Option =
   | { key: string; type: "instrument"; hit: SearchHit }
   | { key: string; type: "recent"; symbol: string };
 
+function catalogHit(asset: CryptoCatalogAsset): SearchHit {
+  return {
+    symbol: asset.symbol,
+    name: `${asset.base} · ${Object.keys(asset.venues).length} venues`,
+    asset_class: "crypto",
+    exchange: "MULTI",
+    currency: "USD",
+    units: "price",
+    provider: "catalog",
+    in_catalog: true,
+    score: 0,
+  };
+}
+
 function matchesQuery(text: string, query: string): boolean {
   const haystack = text.toLowerCase();
   return query
@@ -164,24 +179,69 @@ export default function CommandSearch({
     const trimmed = query.trim();
     if (trimmed.length === 0) return;
     const controller = new AbortController();
+    let active = true;
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setError(null);
-      try {
-        const response = await api.search(trimmed, controller.signal);
-        setResults(response.data.results.filter((hit) => hit.asset_class === "crypto"));
-        setWarnings(response.meta.warnings);
-        setActiveIndex(0);
-      } catch (caught) {
-        if (caught instanceof DOMException && caught.name === "AbortError") return;
-        setResults([]);
-        setWarnings([]);
-        setError(caught instanceof ApiError ? caught.message : "Search failed.");
-      } finally {
-        setLoading(false);
+      const [searchSettled, catalogSettled] = await Promise.allSettled([
+        api.search(trimmed, controller.signal),
+        loadCryptoCatalog(),
+      ]);
+      if (!active) return;
+
+      const queryText = trimmed.toUpperCase();
+      const catalog = [
+        ...(catalogSettled.status === "fulfilled" ? catalogSettled.value : []),
+        ...cachedBinanceCatalog(),
+      ];
+      const merged = new Map<string, SearchHit>();
+      if (searchSettled.status === "fulfilled") {
+        for (const hit of searchSettled.value.data.results) {
+          if (hit.asset_class === "crypto") merged.set(hit.symbol.toUpperCase(), hit);
+        }
       }
+      for (const asset of catalog) {
+        if (!asset.symbol.includes(queryText) && !asset.base.includes(queryText)) continue;
+        if (!merged.has(asset.symbol)) merged.set(asset.symbol, catalogHit(asset));
+      }
+      const rank = (value: string) =>
+        value === queryText || value.startsWith(`${queryText}-`)
+          ? 0
+          : value.startsWith(queryText)
+            ? 1
+            : 2;
+      const ranked = Array.from(merged.values()).sort((left, right) => {
+        const leftSymbol = left.symbol.toUpperCase();
+        const rightSymbol = right.symbol.toUpperCase();
+        return rank(leftSymbol) - rank(rightSymbol) || leftSymbol.localeCompare(rightSymbol);
+      });
+
+      const nextWarnings: string[] = [];
+      if (searchSettled.status === "fulfilled") {
+        nextWarnings.push(...searchSettled.value.meta.warnings);
+      } else if (
+        !(searchSettled.reason instanceof DOMException &&
+        searchSettled.reason.name === "AbortError")
+      ) {
+        nextWarnings.push(
+          searchSettled.reason instanceof ApiError
+            ? searchSettled.reason.message
+            : "Instrument search unavailable; showing the local crypto directory.",
+        );
+      }
+      if (catalogSettled.status === "rejected") nextWarnings.push("Crypto directory unavailable.");
+      setResults(ranked.slice(0, 30));
+      setWarnings(nextWarnings);
+      setActiveIndex(0);
+      if (searchSettled.status === "rejected" && catalogSettled.status === "rejected") {
+        setError(
+          searchSettled.reason instanceof ApiError ? searchSettled.reason.message : "Search failed.",
+        );
+      }
+      setLoading(false);
     }, 180);
     return () => {
+      active = false;
       window.clearTimeout(timer);
       controller.abort();
     };
@@ -244,17 +304,19 @@ export default function CommandSearch({
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((index) => Math.min(index + 1, Math.max(options.length - 1, 0)));
+      setActiveIndex((index) => (options.length ? (index + 1) % options.length : 0));
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((index) => Math.max(index - 1, 0));
+      setActiveIndex((index) =>
+        options.length ? (index - 1 + options.length) % options.length : 0,
+      );
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      if (activeOption) run(activeOption);
+      if (hasQuery && activeOption) run(activeOption);
     }
   };
 

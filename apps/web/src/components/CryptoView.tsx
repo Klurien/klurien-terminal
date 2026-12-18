@@ -62,6 +62,146 @@ const FALLBACK_ASSETS: CryptoCatalogAsset[] = CRYPTO_SYMBOLS.map((item) => ({
   venues: {},
 }));
 
+function CryptoOrderBook({
+  symbol,
+  binanceSymbol,
+}: {
+  symbol: string;
+  binanceSymbol?: string;
+}) {
+  const book = useBinanceDepth(symbol, binanceSymbol);
+  const maxDepth = Math.max(book.bids.at(-1)?.total ?? 0, book.asks.at(-1)?.total ?? 0, 1);
+  const bidSize = book.bids.reduce((sum, level) => sum + level.size, 0);
+  const askSize = book.asks.reduce((sum, level) => sum + level.size, 0);
+  const imbalance = bidSize + askSize > 0 ? (bidSize / (bidSize + askSize)) * 100 : null;
+  const bookBestBid = book.bids[0]?.price ?? null;
+  const bookBestAsk = book.asks[0]?.price ?? null;
+  const bookMid =
+    bookBestBid != null && bookBestAsk != null ? (bookBestBid + bookBestAsk) / 2 : null;
+
+  return (
+    <div className="crypto-book">
+      <div className="crypto-book-head">
+        <div>
+          <span className="provider-section-label">BINANCE USDT ORDER BOOK</span>
+          <p>Top 20 levels · 100 ms public depth stream · not a USD book</p>
+        </div>
+        <div className="crypto-book-meta">
+          <span className={book.status === "connected" ? "value-up" : "value-warn"}>
+            {statusLabel(book.status)}
+          </span>
+          <span>{imbalance != null ? `${imbalance.toFixed(1)}% bid` : "NO IMBALANCE"}</span>
+          <span>{ageLabel(book.at)}</span>
+        </div>
+      </div>
+
+      {book.bids.length === 0 && book.asks.length === 0 ? (
+        <p className="crypto-book-empty">
+          {book.status === "not_listed" || book.status === "idle"
+            ? "No Binance depth stream is available for this asset."
+            : "Waiting for the first depth snapshot. No placeholder book is drawn."}
+        </p>
+      ) : (
+        <div className="crypto-ladder">
+          <div className="crypto-ladder-head">
+            <span>PRICE</span>
+            <span>SIZE</span>
+            <span>TOTAL</span>
+          </div>
+          <div className="crypto-ladder-side is-asks">
+            {[...book.asks].reverse().map((level) => (
+              <div className="crypto-book-row is-ask" key={`ask-${level.price}`}>
+                <i style={{ width: `${(level.total / maxDepth) * 100}%` }} />
+                <span>{formatPrice(level.price)}</span>
+                <span>{formatCompact(level.size)}</span>
+                <span>{formatCompact(level.total)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="crypto-ladder-mid">
+            <b>{bookMid != null ? formatPrice(bookMid) : "—"}</b>
+            <span>
+              {bookBestAsk != null && bookBestBid != null
+                ? `${formatPrice(bookBestAsk - bookBestBid)} USDT spread`
+                : "no two-sided Binance book"}
+            </span>
+          </div>
+          <div className="crypto-ladder-side is-bids">
+            {book.bids.map((level) => (
+              <div className="crypto-book-row is-bid" key={`bid-${level.price}`}>
+                <i style={{ width: `${(level.total / maxDepth) * 100}%` }} />
+                <span>{formatPrice(level.price)}</span>
+                <span>{formatCompact(level.size)}</span>
+                <span>{formatCompact(level.total)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HyperliquidContext({ symbol, coin }: { symbol: string; coin?: string }) {
+  const hyperliquid = useHyperliquidMarket(symbol, coin);
+  return (
+    <div className="crypto-hyper">
+      <div className="crypto-book-head">
+        <div>
+          <span className="provider-section-label">HYPERLIQUID PERP CONTEXT</span>
+          <p>Public info endpoint + allMids stream · read-only · perp, not spot</p>
+        </div>
+        <div className="crypto-book-meta">
+          <span className={hyperliquid.status === "connected" ? "value-up" : "value-warn"}>
+            {statusLabel(hyperliquid.status)}
+          </span>
+          <span>{ageLabel(hyperliquid.at)}</span>
+        </div>
+      </div>
+      <div className="crypto-hyper-grid">
+        <div>
+          <span>MID</span>
+          <b>{hyperliquid.mid != null ? formatPrice(hyperliquid.mid) : "—"}</b>
+        </div>
+        <div>
+          <span>MARK</span>
+          <b>{hyperliquid.mark != null ? formatPrice(hyperliquid.mark) : "—"}</b>
+        </div>
+        <div>
+          <span>ORACLE</span>
+          <b>{hyperliquid.oracle != null ? formatPrice(hyperliquid.oracle) : "—"}</b>
+        </div>
+        <div>
+          <span>FUNDING</span>
+          <b>
+            {hyperliquid.funding != null
+              ? `${(hyperliquid.funding * 100).toFixed(4)}%`
+              : "—"}
+          </b>
+        </div>
+        <div>
+          <span>OPEN INTEREST</span>
+          <b>
+            {hyperliquid.openInterest != null
+              ? `${formatCompact(hyperliquid.openInterest)} ${symbol.replace("-USD", "")}`
+              : "—"}
+          </b>
+        </div>
+        <div>
+          <span>24H NOTIONAL</span>
+          <b>{hyperliquid.dayVolume != null ? formatCompact(hyperliquid.dayVolume) : "—"}</b>
+        </div>
+      </div>
+      <p className="crypto-hyper-note">
+        Funding is shown as reported, not annualized. Open interest is in base units.
+        Hyperliquid is a separate perpetual venue and is not part of the spot best-bid/best-ask
+        calculation above.
+      </p>
+      {hyperliquid.detail ? <p className="crypto-venue-detail">{hyperliquid.detail}</p> : null}
+    </div>
+  );
+}
+
 interface CryptoViewProps {
   symbol: string;
   onSymbolChange: (symbol: string) => void;
@@ -98,11 +238,6 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
     binanceSymbol,
     selected?.venues.coinbase?.symbol,
     selected?.venues.kraken?.symbol,
-  );
-  const book = useBinanceDepth(symbol, binanceSymbol);
-  const hyperliquid = useHyperliquidMarket(
-    symbol,
-    selected?.venues.hyperliquid?.symbol,
   );
   const now = useNow(5_000);
   const quickAssets = useMemo(() => {
@@ -190,20 +325,6 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
   const usdtBasisBps =
     usdtQuote && mid ? ((usdtQuote.price - mid) / mid) * 10_000 : null;
   const connected = venueRows.filter((row) => row.status === "connected").length;
-
-  const maxDepth = Math.max(
-    book.bids.at(-1)?.total ?? 0,
-    book.asks.at(-1)?.total ?? 0,
-    1,
-  );
-  const bookBestBid = book.bids[0]?.price ?? null;
-  const bookBestAsk = book.asks[0]?.price ?? null;
-  const bookMid =
-    bookBestBid != null && bookBestAsk != null ? (bookBestBid + bookBestAsk) / 2 : null;
-  const bidSize = book.bids.reduce((sum, level) => sum + level.size, 0);
-  const askSize = book.asks.reduce((sum, level) => sum + level.size, 0);
-  const imbalance =
-    bidSize + askSize > 0 ? (bidSize / (bidSize + askSize)) * 100 : null;
 
   return (
     <section className="crypto-desk" aria-label="Crypto desk">
@@ -369,121 +490,11 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
 
           {venues.detail ? <p className="crypto-venue-detail">{venues.detail}</p> : null}
 
-          <div className="crypto-book">
-            <div className="crypto-book-head">
-              <div>
-                <span className="provider-section-label">BINANCE USDT ORDER BOOK</span>
-                <p>Top 20 levels · 100 ms public depth stream · not a USD book</p>
-              </div>
-              <div className="crypto-book-meta">
-                <span className={book.status === "connected" ? "value-up" : "value-warn"}>
-                  {statusLabel(book.status)}
-                </span>
-                <span>{ageLabel(book.at)}</span>
-              </div>
-            </div>
-
-            {book.bids.length === 0 && book.asks.length === 0 ? (
-              <p className="crypto-book-empty">
-                {book.status === "not_listed" || book.status === "idle"
-                  ? "No Binance depth stream is available for this asset."
-                  : "Waiting for the first depth snapshot. No placeholder book is drawn."}
-              </p>
-            ) : (
-              <div className="crypto-ladder">
-                <div className="crypto-ladder-head">
-                  <span>PRICE</span>
-                  <span>SIZE</span>
-                  <span>TOTAL</span>
-                </div>
-                <div className="crypto-ladder-side is-asks">
-                  {[...book.asks].reverse().map((level) => (
-                    <div className="crypto-book-row is-ask" key={`ask-${level.price}`}>
-                      <i style={{ width: `${(level.total / maxDepth) * 100}%` }} />
-                      <span>{formatPrice(level.price)}</span>
-                      <span>{formatCompact(level.size)}</span>
-                      <span>{formatCompact(level.total)}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="crypto-ladder-mid">
-                  <b>{bookMid != null ? formatPrice(bookMid) : "—"}</b>
-                  <span>
-                    {bookBestAsk != null && bookBestBid != null
-                      ? `${formatPrice(bookBestAsk - bookBestBid)} USDT spread`
-                      : "no two-sided Binance book"}
-                  </span>
-                </div>
-                <div className="crypto-ladder-side is-bids">
-                  {book.bids.map((level) => (
-                    <div className="crypto-book-row is-bid" key={`bid-${level.price}`}>
-                      <i style={{ width: `${(level.total / maxDepth) * 100}%` }} />
-                      <span>{formatPrice(level.price)}</span>
-                      <span>{formatCompact(level.size)}</span>
-                      <span>{formatCompact(level.total)}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="crypto-hyper">
-            <div className="crypto-book-head">
-              <div>
-                <span className="provider-section-label">HYPERLIQUID PERP CONTEXT</span>
-                <p>Public info endpoint + allMids stream · read-only · perp, not spot</p>
-              </div>
-              <div className="crypto-book-meta">
-                <span className={hyperliquid.status === "connected" ? "value-up" : "value-warn"}>
-                  {statusLabel(hyperliquid.status)}
-                </span>
-                <span>{ageLabel(hyperliquid.at)}</span>
-              </div>
-            </div>
-            <div className="crypto-hyper-grid">
-              <div>
-                <span>MID</span>
-                <b>{hyperliquid.mid != null ? formatPrice(hyperliquid.mid) : "—"}</b>
-              </div>
-              <div>
-                <span>MARK</span>
-                <b>{hyperliquid.mark != null ? formatPrice(hyperliquid.mark) : "—"}</b>
-              </div>
-              <div>
-                <span>ORACLE</span>
-                <b>{hyperliquid.oracle != null ? formatPrice(hyperliquid.oracle) : "—"}</b>
-              </div>
-              <div>
-                <span>FUNDING</span>
-                <b>
-                  {hyperliquid.funding != null
-                    ? `${(hyperliquid.funding * 100).toFixed(4)}%`
-                    : "—"}
-                </b>
-              </div>
-              <div>
-                <span>OPEN INTEREST</span>
-                <b>
-                  {hyperliquid.openInterest != null
-                    ? `${formatCompact(hyperliquid.openInterest)} ${symbol.replace("-USD", "")}`
-                    : "—"}
-                </b>
-              </div>
-              <div>
-                <span>24H NOTIONAL</span>
-                <b>{hyperliquid.dayVolume != null ? formatCompact(hyperliquid.dayVolume) : "—"}</b>
-              </div>
-            </div>
-            <p className="crypto-hyper-note">
-              Funding is shown as reported, not annualized. Open interest is in base units.
-              Hyperliquid is a separate perpetual venue and is not part of the spot best-bid/best-ask
-              calculation above.
-            </p>
-            {hyperliquid.detail ? (
-              <p className="crypto-venue-detail">{hyperliquid.detail}</p>
-            ) : null}
-          </div>
+          <CryptoOrderBook symbol={symbol} binanceSymbol={binanceSymbol} />
+          <HyperliquidContext
+            symbol={symbol}
+            coin={selected?.venues.hyperliquid?.symbol}
+          />
         </div>
 
         <aside className="crypto-side">
@@ -518,10 +529,6 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
               <b>
                 {connected} / {venueRows.length}
               </b>
-            </div>
-            <div className="crypto-metric">
-              <span>Binance USDT book imbalance</span>
-              <b>{imbalance != null ? `${imbalance.toFixed(1)}% bid` : "—"}</b>
             </div>
             {crossed ? (
               <p className="crypto-crossed-note">
