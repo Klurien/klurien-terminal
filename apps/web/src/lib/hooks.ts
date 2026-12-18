@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
-import { fetchBrowserBars } from "./browserBars";
+import { fetchBrowserBars, fetchHyperliquidBars } from "./browserBars";
 import { normalizeBinanceCatalog } from "./cryptoCatalog";
 import type {
   CryptoCatalogAsset,
@@ -1137,14 +1137,56 @@ export function useBars(
         // region is blocked by Binance, and this avoids a guaranteed failed
         // server request before the fallback.
         if (/^[A-Z0-9]{1,20}-USD$/.test(symbol)) {
-          try {
-            settle(
-              await fetchBrowserBars(symbol, interval, range, controller.signal),
-            );
-            return;
-          } catch (error) {
-            if (error instanceof DOMException && error.name === "AbortError") return;
-            browserError = errorMessage(error);
+          const known = cryptoCatalogMemory?.find((asset) => asset.symbol === symbol);
+          let hyperCoin = known?.venues.hyperliquid?.symbol;
+          const binanceKnownMissing = known != null && known.venues.binance == null;
+
+          const tryHyperliquid = async (): Promise<boolean> => {
+            if (!hyperCoin) {
+              try {
+                await loadCryptoCatalog();
+              } catch {
+                // The API fallback below still gets a chance.
+              }
+              hyperCoin = cryptoCatalogMemory?.find((asset) => asset.symbol === symbol)
+                ?.venues.hyperliquid?.symbol;
+            }
+            if (!hyperCoin || controller.signal.aborted) return false;
+            try {
+              settle(
+                await fetchHyperliquidBars(
+                  hyperCoin,
+                  symbol,
+                  interval,
+                  range,
+                  controller.signal,
+                ),
+              );
+              return true;
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "AbortError") {
+                return false;
+              }
+              browserError = `${
+                browserError ? `${browserError} · ` : ""
+              }hyperliquid: ${errorMessage(error)}`;
+              return false;
+            }
+          };
+
+          if (binanceKnownMissing) {
+            if (await tryHyperliquid()) return;
+          } else {
+            try {
+              settle(
+                await fetchBrowserBars(symbol, interval, range, controller.signal),
+              );
+              return;
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "AbortError") return;
+              browserError = errorMessage(error);
+            }
+            if (await tryHyperliquid()) return;
           }
         }
         try {

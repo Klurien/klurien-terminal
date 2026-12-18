@@ -19,6 +19,16 @@ const SUB_MINUTE_SECONDS: Record<string, number> = {
   "45s": 45,
 };
 
+const HYPERLIQUID_INTERVALS: Record<string, string> = {
+  "1m": "1m",
+  "5m": "5m",
+  "15m": "15m",
+  "1h": "1h",
+  "1d": "1d",
+  "1wk": "1w",
+  "1mo": "1M",
+};
+
 const RANGE_DAYS: Record<string, number> = {
   "1d": 1,
   "5d": 5,
@@ -238,6 +248,135 @@ export async function fetchBrowserBars(
       provider_homepage: "https://www.binance.com",
       provider_selection: { preferred: "binance", used: "binance", fallback: true },
       source: `https://api.binance.com/api/v3/klines?symbol=${pair}`,
+    },
+  };
+}
+
+export async function fetchHyperliquidBars(
+  coin: string,
+  symbol: string,
+  interval: string,
+  range: string,
+  signal: AbortSignal,
+): Promise<OhlcvEnvelope> {
+  const hyperliquidInterval = HYPERLIQUID_INTERVALS[interval];
+  if (!hyperliquidInterval) {
+    throw new Error(`Hyperliquid has no ${interval} candles.`);
+  }
+  const endTime = Date.now();
+  const startTime = endTime - (RANGE_DAYS[range] ?? 366) * 86_400_000;
+  const response = await fetch("https://api.hyperliquid.xyz/info", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "candleSnapshot",
+      req: { coin, interval: hyperliquidInterval, startTime, endTime },
+    }),
+    signal,
+  });
+  if (!response.ok) throw new Error(`Hyperliquid HTTP ${response.status}`);
+  const payload = (await response.json()) as unknown;
+  if (!Array.isArray(payload) || payload.length === 0) {
+    throw new Error(`Hyperliquid returned no candles for ${coin}.`);
+  }
+
+  const daily = ["1d", "1wk", "1mo"].includes(interval);
+  const byTime = new Map<number, Bar>();
+  let excluded = 0;
+  let duplicates = 0;
+  for (const raw of payload) {
+    const item = raw as Record<string, unknown>;
+    const epoch = Number(item.t);
+    const open = Number(item.o);
+    const high = Number(item.h);
+    const low = Number(item.l);
+    const close = Number(item.c);
+    const volume = item.v == null ? null : Number(item.v);
+    if (
+      !Number.isFinite(epoch) ||
+      ![open, high, low, close].every((value) => Number.isFinite(value) && value > 0) ||
+      (volume != null && !Number.isFinite(volume))
+    ) {
+      excluded += 1;
+      continue;
+    }
+    const time = Math.floor(epoch / 1000);
+    if (byTime.has(time)) duplicates += 1;
+    byTime.set(time, {
+      time: daily ? new Date(epoch).toISOString().slice(0, 10) : time,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      adj_close: null,
+    });
+  }
+  const bars = Array.from(byTime.values()).sort(
+    (left, right) => Number(left.time) - Number(right.time),
+  );
+  if (bars.length === 0) throw new Error(`Hyperliquid returned no usable ${coin} candles.`);
+
+  const iso = (value: Bar["time"]) =>
+    typeof value === "number"
+      ? new Date(value * 1000).toISOString()
+      : `${value}T00:00:00Z`;
+  const now = new Date().toISOString();
+  return {
+    data: { symbol, interval, range, bars },
+    meta: {
+      provider: "hyperliquid",
+      provider_name: "Hyperliquid public market data (browser direct)",
+      dataset: "market.ohlcv",
+      retrieved_at: now,
+      served_at: now,
+      observation_start: iso(bars[0].time),
+      observation_end: iso(bars[bars.length - 1].time),
+      frequency: interval,
+      update_frequency: "provider-dependent",
+      delay: "near_realtime_public",
+      is_live: false,
+      cache: "browser_direct",
+      quality: {
+        status: "ok",
+        rows: bars.length,
+        excluded_rows: excluded,
+        duplicate_rows: duplicates,
+        checks: ["ohlc present", "prices positive", "timestamps sorted", "duplicates removed"],
+        warnings: [],
+      },
+      warnings: [
+        "Browser-direct Hyperliquid fallback for a perpetual market.",
+        "Perpetual candles are not spot prices and carry funding, margin and liquidation risk.",
+        "Public endpoint with no SLA; not an execution quote.",
+      ],
+      license: {
+        name: "Hyperliquid terms",
+        redistribution: "check_terms",
+        terms_url: "https://hyperliquid.gitbook.io/hyperliquid-docs/",
+        attribution: "Data via Hyperliquid",
+        note: "Public API data; availability and jurisdiction restrictions apply.",
+      },
+      instrument: {
+        symbol,
+        name: `${coin} perpetual`,
+        asset_class: "crypto",
+        exchange: "HYPERLIQUID",
+        currency: "USDC",
+        units: "price",
+        in_catalog: false,
+        instrument_type: "PERPETUAL",
+        data_status: "prototype_public",
+        data_status_note: "Browser-direct public venue data; contract identity is venue-native.",
+      },
+      currency: "USDC",
+      units: "price",
+      bar_time_format: daily ? "business_day" : "epoch_seconds",
+      market_time: iso(bars[bars.length - 1].time),
+      market_time_precision: daily ? "date" : "timestamp",
+      provider_homepage: "https://hyperliquid.xyz",
+      provider_selection: { preferred: "hyperliquid", used: "hyperliquid", fallback: true },
+      source: "https://api.hyperliquid.xyz/info#candleSnapshot",
     },
   };
 }
