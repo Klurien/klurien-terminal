@@ -7214,3 +7214,138 @@ kbd {
     flex: 1 1 130px;
   }
 }
+
+/* ---------------------------------------------------------------- wallet */
+.wallet-view {
+  min-width: 0;
+  padding: 18px;
+  background: #0e0f11;
+}
+
+.wallet-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px;
+  border: 1px solid #1d2025;
+  border-radius: 12px;
+  background: #121418;
+}
+
+.wallet-connect label {
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wallet-connect label > span,
+.wallet-connect-note {
+  color: #757c8a;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.09em;
+}
+
+.wallet-connect input {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #24272c;
+  border-radius: 8px;
+  outline: 0;
+  background: #0e0f11;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.wallet-connect input:focus {
+  border-color: var(--mint-line);
+}
+
+.wallet-connect-note {
+  margin-left: auto;
+  align-self: center;
+}
+
+.wallet-lock {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(215, 164, 90, 0.35);
+  border-radius: 10px;
+  background: rgba(215, 164, 90, 0.06);
+  color: var(--warn);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.wallet-lock b {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.wallet-empty {
+  padding: 34px 14px;
+  color: #9aa1ac;
+  font-size: 10px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.wallet-address-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid #1d2025;
+  border-radius: 9px;
+  background: #121418;
+  color: #9aa1ac;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+
+.wallet-section {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #1d2025;
+  border-radius: 12px;
+  background: #121418;
+  min-width: 0;
+}
+
+.wallet-section h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.wallet-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 980px) {
+  .wallet-two {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .wallet-view {
+    padding: 10px;
+  }
+
+  .wallet-connect-note {
+    margin-left: 0;
+  }
+}

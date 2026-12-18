@@ -21,6 +21,7 @@ import ResearchView from "./ResearchView";
 
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
+import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
@@ -135,18 +136,27 @@ export default function Terminal() {
     "klurien.workspaceView.v3",
     "overview",
   );
-  const workspaceView: "overview" | "markets" | "crypto" | "market" | "quant" | "research" =
+  const workspaceView:
+    | "overview"
+    | "markets"
+    | "crypto"
+    | "market"
+    | "wallet"
+    | "quant"
+    | "research" =
     storedView === "markets"
       ? "markets"
       : storedView === "crypto"
         ? "crypto"
         : storedView === "market"
           ? "market"
-          : storedView === "quant"
-            ? "quant"
-            : storedView === "research"
-              ? "research"
-              : "overview";
+          : storedView === "wallet"
+            ? "wallet"
+            : storedView === "quant"
+              ? "quant"
+              : storedView === "research"
+                ? "research"
+                : "overview";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -280,7 +290,10 @@ export default function Terminal() {
   // The Crypto Desk has no candlestick panel, so do not spend an OHLCV
   // request (or a provider fallback chain) on a hidden chart.
   const bars = useBars(
-    workspaceView === "crypto" || workspaceView === "overview" || workspaceView === "markets"
+    workspaceView === "crypto" ||
+    workspaceView === "overview" ||
+    workspaceView === "markets" ||
+    workspaceView === "wallet"
       ? ""
       : active,
     interval,
@@ -357,6 +370,9 @@ export default function Terminal() {
         break;
       case "market-view":
         setStoredView("market");
+        break;
+      case "wallet-view":
+        setStoredView("wallet");
         break;
       case "quant-view":
         setStoredView("quant");
@@ -543,6 +559,7 @@ export default function Terminal() {
       if (layout.workspaceView === "overview") setStoredView("overview");
       if (layout.workspaceView === "markets") setStoredView("markets");
       if (layout.workspaceView === "crypto") setStoredView("crypto");
+      if (layout.workspaceView === "wallet") setStoredView("wallet");
       if (layout.workspaceView === "quant") setStoredView("quant");
       if (layout.workspaceView === "research") setStoredView("research");
       if (layout.workspaceView === "market") setStoredView("market");
@@ -686,7 +703,8 @@ export default function Terminal() {
         <section className="workspace" aria-label="Market workspace">
           {workspaceView === "crypto" ||
           workspaceView === "overview" ||
-          workspaceView === "markets" ? null : (
+          workspaceView === "markets" ||
+          workspaceView === "wallet" ? null : (
             <InstrumentHeader
               symbol={focusSymbol}
               bars={focusBars}
@@ -735,6 +753,14 @@ export default function Terminal() {
             </button>
             <button
               role="tab"
+              aria-selected={workspaceView === "wallet"}
+              className={`workspace-tab ${workspaceView === "wallet" ? "is-active" : ""}`}
+              onClick={() => setStoredView("wallet")}
+            >
+              WALLET
+            </button>
+            <button
+              role="tab"
               aria-selected={workspaceView === "quant"}
               className={`workspace-tab ${workspaceView === "quant" ? "is-active" : ""}`}
               onClick={() => setStoredView("quant")}
@@ -756,11 +782,13 @@ export default function Terminal() {
                   ? "DISCOVERY · FILTERS · PAGINATION · EXPORT"
                   : workspaceView === "crypto"
                     ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
-                    : workspaceView === "quant"
-                      ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
-                      : workspaceView === "research"
-                        ? "REPRODUCIBLE RUNS · HASHES"
-                        : "CRYPTO CHARTS · INTRADAY DELAYED + LIVE VENUE FEEDS"}
+                    : workspaceView === "wallet"
+                      ? "READ-ONLY ACCOUNT · SELF-CUSTODY · NO SIGNING"
+                      : workspaceView === "quant"
+                        ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
+                        : workspaceView === "research"
+                          ? "REPRODUCIBLE RUNS · HASHES"
+                          : "CRYPTO CHARTS · INTRADAY DELAYED + LIVE VENUE FEEDS"}
             </span>
           </div>
 
@@ -779,6 +807,8 @@ export default function Terminal() {
             />
           ) : workspaceView === "crypto" ? (
             <CryptoView symbol={active} onSymbolChange={selectSymbol} />
+          ) : workspaceView === "wallet" ? (
+            <WalletView />
           ) : workspaceView === "quant" ? (
             <QuantLabView
               symbol={focusSymbol}

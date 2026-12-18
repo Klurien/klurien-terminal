@@ -62,6 +62,12 @@ const BASE_COMMANDS: Command[] = [
     keywords: "markets coins ranking screener all assets",
   },
   {
+    id: "wallet-view",
+    label: "Open wallet",
+    hint: "public address, positions, orders and fills",
+    keywords: "wallet account positions orders fills hyperliquid address",
+  },
+  {
     id: "crypto-view",
     label: "Open crypto desk",
     hint: "multi-venue spot prices and order book",
