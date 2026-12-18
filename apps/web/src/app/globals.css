@@ -6052,3 +6052,304 @@ kbd {
 .chart-foot {
   font-size: 8px;
 }
+
+/* ------------------------------------------- pump.fun-inspired visual language
+   Near-black surfaces, soft radii, pill controls, one mint live accent and
+   more air. This is inspiration only: no Pump.fun code, assets or layout was
+   copied. The terminal keeps its own data-first structure. */
+:root {
+  --mint: #7ee787;
+  --mint-soft: rgba(126, 231, 135, 0.12);
+  --mint-line: rgba(126, 231, 135, 0.45);
+  --surface-soft: #121418;
+  --surface-raise: #17191d;
+  --radius-card: 12px;
+  --radius-pill: 999px;
+}
+
+.topbar {
+  border-bottom-color: #1d2025;
+  background: #0e0f11;
+}
+
+.search-trigger {
+  border: 1px solid #24272c;
+  border-radius: var(--radius-pill);
+  background: #15171b;
+  padding: 0 12px;
+}
+
+.search-trigger:focus-visible,
+.topbar-action:focus-visible,
+.workspace-tab:focus-visible,
+.crypto-symbol:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.search-trigger kbd {
+  border-radius: 6px;
+}
+
+.topbar-action,
+.session-chip,
+.session-signin,
+.session-signout {
+  border-radius: var(--radius-pill);
+}
+
+.market-tape {
+  border-bottom-color: #1d2025;
+  background: #0e0f11;
+}
+
+.tape-session.is-open {
+  color: var(--mint);
+}
+
+.tape-session.is-open .tape-session-dot {
+  background: var(--mint);
+  box-shadow: 0 0 8px rgba(126, 231, 135, 0.7);
+}
+
+.watchlist {
+  background: #0e0f11;
+}
+
+.watch-row {
+  margin: 2px 6px;
+  border-radius: 10px;
+}
+
+.watch-row.is-selected {
+  background: var(--surface-raise);
+}
+
+.watch-add {
+  margin: 8px 12px;
+  border-radius: var(--radius-pill);
+}
+
+.workspace-tabs {
+  gap: 5px;
+  padding: 6px 12px;
+}
+
+.workspace-tab {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+}
+
+.workspace-tab:hover {
+  background: #121418;
+}
+
+.workspace-tab.is-active {
+  border-color: #2a2e35;
+  background: var(--surface-raise);
+  color: #ebebeb;
+}
+
+.command-backdrop {
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px);
+}
+
+.command-panel,
+.auth-panel,
+.workspace-panel,
+.api-keys-panel,
+.admin-panel,
+.alerts-panel,
+.data-center {
+  border-radius: 16px;
+}
+
+.crypto-desk {
+  background: #0e0f11;
+}
+
+.crypto-toolbar {
+  padding: 10px 16px;
+  border-bottom-color: #1d2025;
+  background: #0e0f11;
+}
+
+.crypto-toolbar-note {
+  color: #757c8a;
+}
+
+.crypto-symbol-strip {
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom-color: #1d2025;
+  background: #0e0f11;
+}
+
+.crypto-symbol {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: #15171b;
+  color: #9aa1ac;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+.crypto-symbol:hover {
+  background: #1b1d22;
+  color: #ebebeb;
+}
+
+.crypto-symbol.is-active {
+  border-color: var(--mint-line);
+  background: var(--mint-soft);
+  color: var(--mint);
+}
+
+.crypto-layout {
+  background: #1d2025;
+}
+
+.crypto-main {
+  padding: 20px;
+  background: #0e0f11;
+}
+
+.crypto-head {
+  padding-bottom: 18px;
+  border-bottom-color: #1d2025;
+}
+
+.crypto-head h2 {
+  font-size: 30px;
+  letter-spacing: -0.04em;
+}
+
+.crypto-head p {
+  color: #9aa1ac;
+  font-size: 10px;
+}
+
+.crypto-head-mid b {
+  font-size: 28px;
+}
+
+.crypto-venue-table {
+  border-color: #1d2025;
+  border-radius: var(--radius-card);
+  background: var(--surface-soft);
+}
+
+.crypto-venue-row {
+  padding: 10px 14px;
+  border-bottom-color: #1d2025;
+  font-size: 9px;
+}
+
+.crypto-venue-row.is-head {
+  background: #0e0f11;
+  color: #757c8a;
+}
+
+.crypto-venue-row:not(.is-head):hover {
+  background: var(--surface-raise);
+}
+
+.crypto-venue-name {
+  color: #ebebeb;
+  font-weight: 600;
+}
+
+.crypto-venue-last {
+  font-size: 13px;
+}
+
+.crypto-venue-cell.is-best {
+  color: var(--mint);
+}
+
+.crypto-venue-row.is-connected .crypto-venue-status i {
+  background: var(--mint);
+  box-shadow: 0 0 7px rgba(126, 231, 135, 0.7);
+}
+
+.crypto-book,
+.crypto-hyper {
+  border-color: #1d2025;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background: var(--surface-soft);
+}
+
+.crypto-book-head {
+  padding: 12px 14px;
+  border-bottom-color: #1d2025;
+  background: #0e0f11;
+}
+
+.crypto-book-head p {
+  font-size: 9px;
+}
+
+.crypto-ladder {
+  padding: 0 12px 12px;
+}
+
+.crypto-book-row {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.crypto-ladder-mid {
+  padding: 8px;
+}
+
+.crypto-hyper-grid div {
+  padding: 12px 14px;
+  background: var(--surface-soft);
+}
+
+.crypto-hyper-grid b {
+  font-size: 13px;
+}
+
+.crypto-hyper-note {
+  padding: 10px 14px;
+}
+
+.crypto-side {
+  padding: 20px;
+  background: #0e0f11;
+}
+
+.crypto-side-block {
+  padding: 14px;
+  border-color: #1d2025;
+  border-radius: var(--radius-card);
+  background: var(--surface-soft);
+}
+
+.crypto-metric {
+  padding: 7px 0;
+  border-bottom-color: #1d2025;
+  font-size: 9px;
+}
+
+.crypto-desk-footnote {
+  padding: 10px 16px;
+  border-top-color: #1d2025;
+}
+
+@media (max-width: 720px) {
+  .crypto-main,
+  .crypto-side {
+    padding: 12px;
+  }
+
+  .workspace-tabs {
+    padding: 6px 8px;
+  }
+}
