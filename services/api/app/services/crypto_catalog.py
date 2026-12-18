@@ -176,10 +176,15 @@ def _hyperliquid(assets: dict[str, dict[str, Any]]) -> int:
     payload = _http_json("POST", SOURCE_URLS["hyperliquid"], json={"type": "meta"})
     added = 0
     for item in payload.get("universe", []) if isinstance(payload, dict) else []:
-        base = _canonical_base(item.get("name"))
+        venue_symbol = str(item.get("name") or "")
+        base = _canonical_base(venue_symbol)
         if not _eligible_base(base):
             continue
-        _entry(assets, base)["venues"]["hyperliquid"] = {"symbol": base, "quote": "USD"}
+        # Hyperliquid coin names are case-sensitive (e.g. kPEPE).
+        _entry(assets, base)["venues"]["hyperliquid"] = {
+            "symbol": venue_symbol,
+            "quote": "USD",
+        }
         added += 1
     return added
 

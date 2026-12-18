@@ -65,7 +65,7 @@ KRAKEN = {
     }
 }
 
-HYPERLIQUID = {"universe": [{"name": "BTC"}, {"name": "ETH"}, {"name": "SOL"}]}
+HYPERLIQUID = {"universe": [{"name": "BTC"}, {"name": "ETH"}, {"name": "SOL"}, {"name": "kPEPE"}]}
 
 
 @pytest.fixture(autouse=True)
@@ -94,12 +94,13 @@ def test_catalog_merges_venues_and_prefers_usdt(monkeypatch: pytest.MonkeyPatch)
     payload = crypto_catalog.get_crypto_catalog()
     assets = {item["symbol"]: item for item in payload["data"]["assets"]}
 
-    assert payload["meta"]["count"] == 3
-    assert set(assets) == {"BTC-USD", "ETH-USD", "SOL-USD"}
+    assert payload["meta"]["count"] == 4
+    assert set(assets) == {"BTC-USD", "ETH-USD", "SOL-USD", "KPEPE-USD"}
     assert set(assets["BTC-USD"]["venues"]) == {"binance", "coinbase", "kraken", "hyperliquid"}
     assert assets["BTC-USD"]["venues"]["kraken"]["symbol"] == "XBT/USD"
     assert assets["ETH-USD"]["venues"]["binance"] == {"symbol": "ETHUSDT", "quote": "USDT"}
     assert assets["SOL-USD"]["venues"] == {"hyperliquid": {"symbol": "SOL", "quote": "USD"}}
+    assert assets["KPEPE-USD"]["venues"]["hyperliquid"]["symbol"] == "kPEPE"
     assert payload["meta"]["sources"]["binance"]["status"] == "ok"
 
 
