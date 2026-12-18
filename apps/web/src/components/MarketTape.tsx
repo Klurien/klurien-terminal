@@ -44,7 +44,7 @@ export default function MarketTape({
                 {price != null ? formatPrice(price, quote?.meta.units ?? "price") : "…"}
               </span>
               <span className={`tape-change ${tone}`}>
-                {change != null ? formatPct(change) : "…"}
+                {change != null ? formatPct(change) : ws ? "" : "…"}
               </span>
             </button>
           );
