@@ -85,7 +85,7 @@ export default function TradeRail({ symbol, price, priceSource, at, onOpenWallet
         <div className="trade-preview">
           <div>
             <span>QUANTITY</span>
-            <b>{quantity != null ? formatCompact(quantity) : "—"}</b>
+            <b>{quantity != null ? formatPrice(quantity, "price") : "—"}</b>
           </div>
           <div>
             <span>NOTIONAL</span>
