@@ -20,8 +20,13 @@ export function pricePrecision(units: string | undefined, value?: number | null)
   if (units === "percent") return 3;
   if (units === "index_points") return 2;
   if (value == null) return 2;
-  if (Math.abs(value) < 1) return 4;
-  if (Math.abs(value) < 10) return 3;
+  const magnitude = Math.abs(value);
+  if (magnitude === 0) return 2;
+  if (magnitude < 0.000001) return 8;
+  if (magnitude < 0.0001) return 7;
+  if (magnitude < 0.01) return 6;
+  if (magnitude < 1) return 4;
+  if (magnitude < 10) return 3;
   return 2;
 }
 

@@ -31,7 +31,7 @@ function venueTone(status: VenueStatus): string {
 }
 
 function effectiveVenueStatus(status: VenueStatus, at: number | null, now: number): VenueStatus {
-  return status === "connected" && at != null && now > 0 && now - at > 20_000
+  return status === "connected" && at != null && now > 0 && now - at > 60_000
     ? "stale"
     : status;
 }
@@ -88,13 +88,18 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
     (venue) => selected?.venues[venue] != null,
   );
   const perpOnly = !hasSpotVenue && selected?.venues.hyperliquid != null;
+  // The Binance directory can be unreachable from the API region, but the
+  // browser stream still works. Attempt the conventional USDT pair; the
+  // socket reports failure explicitly when the market does not exist.
+  const binanceSymbol =
+    selected?.venues.binance?.symbol ?? (selected ? `${selected.base}USDT` : undefined);
   const venues = useCryptoVenues(
     symbol,
-    selected?.venues.binance?.symbol,
+    binanceSymbol,
     selected?.venues.coinbase?.symbol,
     selected?.venues.kraken?.symbol,
   );
-  const book = useBinanceDepth(symbol, selected?.venues.binance?.symbol);
+  const book = useBinanceDepth(symbol, binanceSymbol);
   const hyperliquid = useHyperliquidMarket(
     symbol,
     selected?.venues.hyperliquid?.symbol,
@@ -317,10 +322,19 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
               <span>UPDATED</span>
             </div>
             {venueRows.map((row) => {
-              const venueSymbol =
+              const staticSymbol =
                 (CRYPTO_VENUES[symbol] as Record<string, string | undefined> | undefined)?.[
                   row.venue
                 ] ?? null;
+              const venueSymbol =
+                row.quote?.symbol ??
+                selected?.venues[row.venue]?.symbol ??
+                staticSymbol ??
+                (row.venue === "binance" && selected ? `${selected.base}USDT` : null);
+              const venueQuoteCurrency =
+                row.quote?.quoteCurrency ??
+                selected?.venues[row.venue]?.quote ??
+                (row.venue === "binance" ? "USDT" : "USD");
               const isComparable = row.quote?.quoteCurrency === compareCurrency;
               const isBestBid = isComparable && row.quote?.bid != null && row.quote.bid === bestBid;
               const isBestAsk = isComparable && row.quote?.ask != null && row.quote.ask === bestAsk;
@@ -332,9 +346,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
                 >
                   <span className="crypto-venue-name">{row.label}</span>
                   <span className="crypto-venue-pair">
-                    {venueSymbol
-                      ? `${row.quote?.symbol ?? venueSymbol} · ${row.venue === "binance" ? "USDT" : "USD"}`
-                      : "NOT LISTED"}
+                    {venueSymbol ? `${venueSymbol} · ${venueQuoteCurrency}` : "NOT LISTED"}
                   </span>
                   <span className="crypto-venue-last">
                     {row.quote ? formatPrice(row.quote.price) : "—"}
