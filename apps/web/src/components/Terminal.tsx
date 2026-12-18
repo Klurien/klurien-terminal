@@ -261,9 +261,17 @@ export default function Terminal() {
 
   const quotes = useQuotes(quoteSymbols, refreshTick);
   const realtime = useBinanceTickers(quoteSymbols);
-  const bars = useBars(active, interval, effectiveRange, refreshTick, live);
+  // The Crypto Desk has no candlestick panel, so do not spend an OHLCV
+  // request (or a provider fallback chain) on a hidden chart.
+  const bars = useBars(
+    workspaceView === "crypto" ? "" : active,
+    interval,
+    effectiveRange,
+    refreshTick,
+    live,
+  );
   const secondaryBars = useBars(
-    secondary.enabled ? secondary.symbol : "",
+    workspaceView === "market" && secondary.enabled ? secondary.symbol : "",
     secondary.interval,
     secondaryRange,
     refreshTick,
