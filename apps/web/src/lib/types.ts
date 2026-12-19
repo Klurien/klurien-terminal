@@ -1280,6 +1280,7 @@ export interface VenueAccountEnvelope {
         sz: string;
         limitPx: string;
         timestamp: number;
+        asset_index?: number | null;
       }>;
     };
     fills: Record<string, unknown> & {
@@ -1377,6 +1378,9 @@ export interface OrderReconciliation {
   cloid_matches?: boolean;
   reported_cloid?: string | null;
   oid?: number | null;
+  remaining_size?: string | null;
+  original_size?: string | null;
+  filled_size?: string | null;
   checked_at?: string;
   source?: string;
   raw?: Record<string, unknown>;

@@ -190,6 +190,9 @@ function reconciliationLine(intent: OrderIntent): string | null {
   const parts = [`reconciliation: ${reconciliation.status}`];
   if (reconciliation.venue_status) parts.push(`venue status: ${reconciliation.venue_status}`);
   if (reconciliation.oid != null) parts.push(`oid: ${reconciliation.oid}`);
+  if (reconciliation.filled_size != null) {
+    parts.push(`filled: ${reconciliation.filled_size}/${reconciliation.original_size ?? "?"}`);
+  }
   if (reconciliation.cloid_matches === false) parts.push("cloid mismatch");
   if (reconciliation.error_code) parts.push(`error: ${reconciliation.error_code}`);
   if (reconciliation.checked_at) parts.push(`checked ${formatUtc(reconciliation.checked_at)}`);
@@ -241,6 +244,7 @@ export default function TradeRail({
   const [accountSnapshot, setAccountSnapshot] = useState<VenueAccountEnvelope["data"] | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [accountRetry, setAccountRetry] = useState(0);
+  const [openOrderCancel, setOpenOrderCancel] = useState<string | null>(null);
   const [bookState, setBookState] = useState<{
     key: string;
     book: HyperliquidBook | null;
@@ -882,6 +886,42 @@ export default function TradeRail({
       setTicketError(errorMessage(error));
     } finally {
       setIntentAction(null);
+    }
+  };
+
+  const cancelOpenOrder = async (order: {
+    coin: string;
+    oid: number;
+    asset_index?: number | null;
+  }) => {
+    if (openOrderCancel || order.asset_index == null || !activeWallet) return;
+    setOpenOrderCancel(String(order.oid));
+    setTicketError(null);
+    try {
+      const provider = getBrowserWallet();
+      const connected = await getConnectedWallet(provider, false);
+      if (!sameAddress(connected.address, activeWallet.address)) {
+        setTicketError(
+          `Active wallet ${shortAddress(connected.address)} does not match ${shortAddress(activeWallet.address)}.`,
+        );
+        return;
+      }
+      const result = await cancelHyperliquidOrders(
+        provider,
+        connected.address,
+        { cancels: [{ a: order.asset_index, o: order.oid }] },
+        network,
+      );
+      if (result.acceptedBySdk) {
+        setTicketInfo(`Cancel for ${order.coin} oid ${order.oid} was accepted by the SDK. Refreshing the account.`);
+        setAccountRetry((value) => value + 1);
+      } else {
+        setTicketError(result.message);
+      }
+    } catch (error) {
+      setTicketError(errorMessage(error));
+    } finally {
+      setOpenOrderCancel(null);
     }
   };
 
@@ -1877,6 +1917,15 @@ export default function TradeRail({
                           {order.limitPx}
                         </b>
                         <span className="trade-status-chip">oid {order.oid}</span>
+                      </div>
+                      <div className="trade-history-actions">
+                        <button
+                          className="workspace-action is-danger"
+                          onClick={() => void cancelOpenOrder(order)}
+                          disabled={openOrderCancel != null || order.asset_index == null}
+                        >
+                          {openOrderCancel === String(order.oid) ? "CANCELLING…" : "CANCEL · WALLET SIGNS"}
+                        </button>
                       </div>
                     </article>
                   ))}

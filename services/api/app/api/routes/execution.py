@@ -188,6 +188,18 @@ def account_state(
         spot = adapter.spot_state(link.address)
         orders = adapter.open_orders(link.address)
         fills = adapter.user_fills(link.address)
+        # Annotate each open order with its perpetual asset index so the
+        # browser can build a wallet-signed cancel for it. The venue's
+        # openOrders record carries the coin name, not the index.
+        for order in orders["orders"]:
+            coin = order.get("coin")
+            if not isinstance(coin, str):
+                order["asset_index"] = None
+                continue
+            try:
+                order["asset_index"] = adapter.perp_asset(coin).asset.index
+            except VenueAdapterError:
+                order["asset_index"] = None
     except VenueAdapterError as exc:
         raise api_error(exc.status_code, exc.code, exc.message) from exc
     return {

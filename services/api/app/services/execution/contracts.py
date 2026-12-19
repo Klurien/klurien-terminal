@@ -72,6 +72,10 @@ class VenueOrderStatus:
     retrieved_at: datetime
     source: str = "POST /info {type: orderStatus}"
     cloid: str | None = None
+    # Partial-fill visibility from the venue's open-order record.
+    remaining_size: str | None = None
+    original_size: str | None = None
+    filled_size: str | None = None
 
 
 @dataclass

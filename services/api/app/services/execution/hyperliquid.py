@@ -355,12 +355,23 @@ class HyperliquidAdapter:
         order = wrapper.get("order") if isinstance(wrapper.get("order"), dict) else {}
         resolved_oid = order.get("oid") if isinstance(order.get("oid"), int) else oid
         reported_cloid = order.get("cloid")
+        remaining = order.get("sz") if isinstance(order.get("sz"), str) else None
+        original = order.get("origSz") if isinstance(order.get("origSz"), str) else None
+        filled: str | None = None
+        try:
+            if remaining is not None and original is not None:
+                filled = format(Decimal(original) - Decimal(remaining), "f")
+        except InvalidOperation:
+            filled = None
         return VenueOrderStatus(
             status=str(wrapper.get("status") or "unknown"),
             oid=resolved_oid,
             raw=raw,
             retrieved_at=now,
             cloid=reported_cloid if isinstance(reported_cloid, str) else None,
+            remaining_size=remaining,
+            original_size=original,
+            filled_size=filled,
         )
 
     @staticmethod
