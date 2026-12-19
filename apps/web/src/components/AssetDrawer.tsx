@@ -28,7 +28,16 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
   const tickers = useBinanceTickers(chartSymbol ? [chartSymbol] : []);
   const live = chartSymbol ? tickers.bySymbol[chartSymbol.toUpperCase()] : undefined;
   const price = live?.price ?? market?.current_price;
-  const change24 = live?.changePct ?? market?.price_change_pct_24h;
+  const previous24 =
+    market?.current_price != null &&
+    market.price_change_pct_24h != null &&
+    market.price_change_pct_24h > -100
+      ? market.current_price / (1 + market.price_change_pct_24h / 100)
+      : null;
+  const change24 =
+    live && previous24 != null && previous24 > 0
+      ? (live.price / previous24 - 1) * 100
+      : (live?.changePct ?? market?.price_change_pct_24h);
   const sparkline =
     live?.price != null && data?.sparkline_7d?.length
       ? [...data.sparkline_7d.slice(0, -1), live.price]
@@ -110,7 +119,7 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
               ["30D", formatPct(market?.price_change_pct_30d)],
               ["1Y", formatPct(market?.price_change_pct_1y)],
               ["MARKET CAP", money(market?.market_cap)],
-              ["VOLUME 24H", money(live?.quoteVolume ?? market?.total_volume)],
+              ["VOLUME 24H", money(market?.total_volume)],
               ["ATH", formatPrice(market?.ath, "price")],
               ["ATL", formatPrice(market?.atl, "price")],
               ["CIRCULATING", market?.circulating_supply != null ? formatCompact(market.circulating_supply) : "—"],

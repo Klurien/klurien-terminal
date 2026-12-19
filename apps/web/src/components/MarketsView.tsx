@@ -40,9 +40,9 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
   }, [markets.data, query]);
 
   // Live tickers from Binance's public WebSocket for every loaded row that
-  // has a streamable spot pair. Prices, 24h change, 24h volume and the
-  // sparkline tick every second; the 30s aggregate refresh still supplies
-  // rankings, market caps and the longer-horizon columns.
+  // has a streamable spot pair. Prices, 24h change and the sparkline tick
+  // every second; the 30s aggregate refresh still supplies rankings, market
+  // caps, volume and the longer-horizon columns.
   const liveSymbols = useMemo(
     () =>
       rows
@@ -119,8 +119,8 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           <h2>Markets</h2>
           <p>
             The full ranked universe from the aggregate source, refreshed every 30 seconds.
-            Rows with a Binance spot pair stream price, 24h change and volume live; the rest
-            use the aggregate snapshot.
+            Rows with a Binance spot pair stream price and 24h change live; the rest, plus
+            volume and longer horizons, use the aggregate snapshot.
           </p>
         </div>
         <div className="overview-source">

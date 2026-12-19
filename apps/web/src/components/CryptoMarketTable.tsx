@@ -118,8 +118,19 @@ export default function CryptoMarketTable({
                   ? liveTickers[`${row.symbol.toUpperCase()}-USD`]
                   : undefined;
                 const live = ticker?.price;
-                const change24 = ticker?.changePct ?? row.price_change_pct_24h;
-                const volume24 = ticker?.quoteVolume ?? row.total_volume;
+                // Keep the aggregate 24h baseline and apply the live price to
+                // it, so the column stays consistent with CoinGecko's change
+                // definition instead of switching to a single-venue change.
+                const previous24 =
+                  row.current_price != null &&
+                  row.price_change_pct_24h != null &&
+                  row.price_change_pct_24h > -100
+                    ? row.current_price / (1 + row.price_change_pct_24h / 100)
+                    : null;
+                const change24 =
+                  ticker && previous24 != null && previous24 > 0
+                    ? (ticker.price / previous24 - 1) * 100
+                    : (ticker?.changePct ?? row.price_change_pct_24h);
                 const sparkline =
                   live != null && row.sparkline_7d?.length
                     ? [...row.sparkline_7d.slice(0, -1), live]
@@ -176,7 +187,7 @@ export default function CryptoMarketTable({
                     {row.market_cap != null ? `$${formatCompact(row.market_cap)}` : "—"}
                   </td>
                   <td className="is-numeric">
-                    {volume24 != null ? `$${formatCompact(volume24)}` : "—"}
+                    {row.total_volume != null ? `$${formatCompact(row.total_volume)}` : "—"}
                   </td>
                   <td className="market-spark">
                     <Sparkline values={sparkline} width={104} height={28} />
