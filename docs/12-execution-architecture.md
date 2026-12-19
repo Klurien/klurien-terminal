@@ -540,3 +540,9 @@ console.
 - No live mainnet order was placed from this environment: that requires the
   owner's funded wallet and an owner authorization. The signing path is the
   same SDK call as testnet with `isTestnet: false`, and the server never signs.
+- Production (2026-12-19): migration `013_mainnet_authorization` applied before
+  deploy; mainnet and testnet public mids returned real venue data; the
+  sign-in-gated mainnet authorization endpoint reported `authorized: false`
+  with the deployment enabled and five gates; a throwaway verified wallet link
+  read both networks through `/api/v1/execution/account` and was revoked.
+  Mainnet order placement remains an owner action with a funded wallet.

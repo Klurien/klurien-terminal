@@ -47,6 +47,33 @@ Re-verified in production (2026-12-18, P0 auth hardening `86838db`):
   **0 console errors, 0 page errors, 0 unexpected API responses, 0 failed
   requests**.
 
+Re-verified in production (2026-12-19, mainnet authorization `107a0a9`,
+deployment `klurien-terminal-ntimxpixc-kluriens-projects.vercel.app`):
+
+- `013_mainnet_authorization` applied to Neon **before** deploy;
+  `schema_migrations` contains it, `mainnet_authorizations` exists and
+  `order_intents_network_check` is `network IN ('testnet','mainnet')`.
+- `/health` database `ok`. `/api/v1/execution/capabilities` reports
+  `custody: non_custodial`, `server_can_sign: false`, testnet enabled, mainnet
+  `enabled: false` with `authorization_required: true`, and
+  `config_can_unlock_mainnet: false`; the mainnet venue path is wired with a
+  `direct_wallet_l1_action` signing mode.
+- Public reference mids: mainnet `BTC 46882.5` (`funds: real`) and testnet
+  `BTC 45817` (`funds: mock`).
+- Session-only routes (`/execution/mainnet-authorization`,
+  `/execution/account`, `/execution/order-intents`,
+  `/admin/mainnet-authorizations`) return `401 unauthenticated` without a
+  session.
+- Signed-in smoke on the production test account: mainnet authorization
+  `authorized: false`, deployment enabled, five gates, $1000 cap; a throwaway
+  verified wallet link read the mainnet and testnet venue account through
+  `/api/v1/execution/account` (real clearinghouse/spot/open-order/fill data,
+  empty account) and was revoked afterwards.
+- Not run for this deployment: a funded mainnet order (requires the owner's
+  wallet and an owner authorization), and a browser E2E of the new ticket
+  controls. Backend and frontend build/lint checks are recorded in
+  [12-execution-architecture.md](12-execution-architecture.md).
+
 ## How it is structured
 
 `vercel.json` at the repository root:
