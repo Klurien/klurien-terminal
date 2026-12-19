@@ -127,7 +127,6 @@ function chartOption(
   const labels = bars.map((bar) => labelFor(toTime(bar.time), isIntraday));
   const hasVolume = bars.some((bar) => bar.volume != null);
   const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
-  const lineTitle = lastPriceIsRealtime ? "WS" : "QT";
   const visibleBars = 180;
   const start = bars.length > visibleBars ? 100 - (visibleBars / bars.length) * 100 : 0;
 
@@ -254,18 +253,10 @@ function chartOption(
           silent: true,
           animation: false,
           lineStyle: { color: lineColor, type: "dashed", width: 1 },
-          label: {
-            show: lastPrice != null,
-            position: "end",
-            formatter: lastPrice != null ? `${lineTitle} ${formatPrice(lastPrice, unit)}` : "",
-            color: lineColor,
-            fontSize: 10,
-            distance: 6,
-            padding: [2, 5],
-            borderRadius: 3,
-            backgroundColor: "#070b0f",
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-          },
+          // The last price is already displayed in the chart price strip and
+          // in the instrument header. A tag on the line only ever collided
+          // with the y-axis labels, so the dashed level line carries it.
+          label: { show: false },
           data: lastPrice != null ? [{ yAxis: lastPrice }] : [],
         },
       },
@@ -387,9 +378,7 @@ export default function ChartCanvas({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    const unit = priceUnit(precision);
     const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
-    const lineTitle = lastPriceIsRealtime ? "WS" : "QT";
     chart.setOption({
       series: [
         {
@@ -399,14 +388,7 @@ export default function ChartCanvas({
             silent: true,
             animation: false,
             lineStyle: { color: lineColor, type: "dashed", width: 1 },
-            label: {
-              show: lastPrice != null,
-              position: "end",
-              formatter: lastPrice != null ? `${lineTitle} ${formatPrice(lastPrice, unit)}` : "",
-              color: lineColor,
-              fontSize: 9,
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-            },
+            label: { show: false },
             data: lastPrice != null ? [{ yAxis: lastPrice }] : [],
           },
         },

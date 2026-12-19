@@ -8897,3 +8897,29 @@ body {
     color: inherit;
   }
 }
+
+/* Short viewports: trade chrome yields space to the candles. */
+@media (max-height: 800px) {
+  .workspace-trade .chart-stats {
+    display: none;
+  }
+
+  .workspace-trade .chart-toolbar {
+    padding: 5px 10px;
+    gap: 6px;
+  }
+
+  .workspace-trade .toolbar-button {
+    height: 20px;
+  }
+
+  .workspace-trade .chart-price-strip {
+    padding-block: 3px;
+  }
+}
+
+/* Trade view: the workspace policy strip is redundant with the chart foot
+   and costs precious candle height. */
+.workspace-trade .workspace-notes {
+  display: none;
+}

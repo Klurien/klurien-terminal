@@ -1024,7 +1024,7 @@ export default function TradeRail({
           </small>
         </div>
 
-        <details className="trade-details">
+        <details className="trade-details" open>
           <summary>
             ORDER BOOK · L2 · {bookState.book?.coin ?? currentMid?.asset ?? "…"}
           </summary>
