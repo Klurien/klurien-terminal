@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import ApiKey, User, UserSession, Watchlist
-from app.ratelimit import FixedWindowLimiter
+from app.ratelimit import build_limiter
 from app.security import (
     hash_api_key,
     hash_password,
@@ -32,7 +32,7 @@ MAX_PASSWORD_LENGTH = 200
 CSRF_HEADER = "X-CSRF-Token"
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-_auth_limiter = FixedWindowLimiter(settings.auth_attempt_limit, settings.auth_attempt_window_s)
+_auth_limiter = build_limiter("auth", settings.auth_attempt_limit, settings.auth_attempt_window_s)
 
 
 def api_error(status_code: int, code: str, message: str) -> HTTPException:
