@@ -1017,33 +1017,67 @@ export function useCryptoOverview(): CryptoResourceState<CryptoOverviewEnvelope>
   return state;
 }
 
+export interface CryptoMarketsState extends CryptoResourceState<CryptoMarketsEnvelope> {
+  refreshing: boolean;
+  reload: () => void;
+}
+
 export function useCryptoMarkets(
   page: number,
   perPage: number,
   order: string,
   category: string | null = null,
-): CryptoResourceState<CryptoMarketsEnvelope> {
+  refreshMs = 30_000,
+): CryptoMarketsState {
   const requestKey = `${page}|${perPage}|${order}|${category ?? ""}`;
+  const [tick, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [state, setState] = useState<{
     key: string;
     data: CryptoMarketsEnvelope | null;
     error: string | null;
   }>({ key: "", data: null, error: null });
   useEffect(() => {
-    const controller = new AbortController();
-    api
-      .cryptoMarkets(page, perPage, order, category, controller.signal)
-      .then((data) => setState({ key: requestKey, data, error: null }))
-      .catch((error) => {
+    let cancelled = false;
+    const load = async (background: boolean) => {
+      if (background) setRefreshing(true);
+      try {
+        const data = await api.cryptoMarkets(page, perPage, order, category);
+        if (!cancelled) setState({ key: requestKey, data, error: null });
+      } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setState({ key: requestKey, data: null, error: errorMessage(error) });
-      });
-    return () => controller.abort();
-  }, [category, order, page, perPage, requestKey]);
+        if (cancelled) return;
+        // A failed background refresh keeps the last good table on screen and
+        // only surfaces the error; it never blanks loaded rows.
+        setState((previous) =>
+          background && previous.key === requestKey && previous.data
+            ? { ...previous, error: errorMessage(error) }
+            : { key: requestKey, data: null, error: errorMessage(error) },
+        );
+      } finally {
+        if (!cancelled && background) setRefreshing(false);
+      }
+    };
+    void load(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, refreshMs);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [category, order, page, perPage, requestKey, refreshMs, tick]);
   return {
     data: state.key === requestKey ? state.data : null,
     loading: state.key !== requestKey,
     error: state.key === requestKey ? state.error : null,
+    refreshing,
+    reload: () => setTick((value) => value + 1),
   };
 }
 

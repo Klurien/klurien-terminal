@@ -97,9 +97,15 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           <p>The full ranked universe from the aggregate source, with venue data in the Desk.</p>
         </div>
         <div className="overview-source">
-          <span>AGGREGATED</span>
+          <span>AGGREGATED · AUTO 30s</span>
           <b>CoinGecko</b>
-          <small>{markets.data ? formatUtc(markets.data.meta.retrieved_at) : "loading…"}</small>
+          <small>
+            {markets.refreshing
+              ? "refreshing…"
+              : markets.data
+                ? formatUtc(markets.data.meta.retrieved_at)
+                : "loading…"}
+          </small>
         </div>
       </header>
 
@@ -144,6 +150,13 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
             ))}
           </select>
         </label>
+        <button
+          className="workspace-action"
+          onClick={() => markets.reload()}
+          disabled={markets.loading || markets.refreshing}
+        >
+          {markets.refreshing ? "REFRESHING…" : "REFRESH"}
+        </button>
         <button className="workspace-action" onClick={exportCsv} disabled={rows.length === 0}>
           EXPORT CSV
         </button>
