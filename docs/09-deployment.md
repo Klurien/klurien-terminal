@@ -74,6 +74,16 @@ deployment `klurien-terminal-ntimxpixc-kluriens-projects.vercel.app`):
   controls. Backend and frontend build/lint checks are recorded in
   [12-execution-architecture.md](12-execution-architecture.md).
 
+Operational tooling added by the execution audit:
+
+- `scripts/backup.sh` writes a verified custom-format dump with retention.
+- `scripts/restore_verify.sh` restores into an empty scratch database and runs
+  integrity checks; it refuses any target whose name does not end in
+  `_restore_test` or `_scratch`.
+- Reconciliation is scheduled by calling
+  `POST /api/v1/internal/execution/reconcile` with the `CRON_SECRET` bearer.
+- The audit report lives at [13-execution-audit.md](13-execution-audit.md).
+
 ## How it is structured
 
 `vercel.json` at the repository root:
@@ -128,6 +138,12 @@ and audited; no environment setting can grant it (only disable it):
 | `EXECUTION_INTENT_TTL_S` | `300` | Unsigned order-intent lifetime |
 | `EXECUTION_TESTNET_MAX_NOTIONAL_USD` | `10000` | Testnet safety cap |
 | `EXECUTION_MAINNET_MAX_NOTIONAL_USD` | `1000` | Mainnet safety cap per order |
+| `EXECUTION_MAX_SLIPPAGE_BPS` | `100` | Server-side market-order slippage bound |
+| `EXECUTION_MAX_INTENTS_PER_MINUTE` | `20` | Per-user intent velocity cap |
+| `EXECUTION_RECONCILE_ENABLED` | `false` | In-process reconciliation loop (use the scheduler endpoint on Vercel) |
+| `EXECUTION_RECONCILE_MIN_AGE_S` | `60` | Minimum age before an unresolved intent is reconciled |
+| `EXECUTION_UNKNOWN_ALERT_AFTER_S` | `300` | Alert threshold for unresolved submissions |
+| `REDIS_URL` | unset | Enables cross-instance rate limiting when set |
 | `WALLET_CHALLENGE_TTL_S` | `600` | Wallet ownership challenge lifetime |
 
 The `@nktkas/hyperliquid` SDK is bundled only in the browser bundle and talks to
@@ -173,9 +189,10 @@ table from an unapplied migration returns a 500 (observed once with
 `research_runs`). The verification step after every deploy is therefore:
 apply migrations, then smoke-test the new endpoint against production.
 
-Current migration check: `013_mainnet_authorization.sql` (mainnet
-authorizations, network/order-type constraints, venue-cancel columns,
-append-only execution events) on top of `012_auth_hardening.sql`
+Current migration check: `014_execution_reliability.sql` (cancel-status
+honesty, execution alert inbox) on top of `013_mainnet_authorization.sql`
+(mainnet authorizations, network/order-type constraints, venue-cancel columns,
+append-only execution events) and `012_auth_hardening.sql`
 (`sessions.csrf_token` and `admin_audit_events`) and `011_execution.sql` (wallet links, order
 intents). Apply both from an operator machine with the unpooled URL before
 deploying the API code:
@@ -184,7 +201,7 @@ deploying the API code:
 cd services/api
 DATABASE_URL="<unpooled url>" AUTO_MIGRATE=true .venv/bin/python -m app.seed
 # then confirm:
-psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version in ('011_execution','012_auth_hardening','013_mainnet_authorization')"
+psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version in ('011_execution','012_auth_hardening','013_mainnet_authorization','014_execution_reliability')"
 ```
 
 Then verify in production:

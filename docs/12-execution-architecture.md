@@ -362,6 +362,9 @@ The capability payload lists the five external review gates:
 | `POST /api/v1/execution/order-intents/{id}/reconcile` | session | Reconcile against venue `orderStatus` by cloid |
 | `GET/POST /api/v1/admin/mainnet-authorizations` | admin | List or grant mainnet authorizations |
 | `DELETE /api/v1/admin/mainnet-authorizations/{id}` | admin | Revoke a mainnet authorization |
+| `GET /api/v1/admin/execution-alerts` | admin | Execution integrity alert inbox |
+| `POST /api/v1/admin/execution-alerts/{id}/resolve` | admin | Resolve an alert (audited) |
+| `GET/POST /api/v1/internal/execution/reconcile` | `CRON_SECRET` | Background reconciliation pass (advisory-locked) |
 
 Owner-scoped queries return `404` for intents/wallet links belonging to another
 user. Validation errors are structured `{error:{code,message}}`; non-finite
@@ -385,6 +388,8 @@ decimals (NaN/Infinity) are rejected before reaching SQL.
   enforced by no-mutation/no-truncate triggers in `013_mainnet_authorization`.
 - `mainnet_authorizations` — per-user owner authorization with acknowledged
   gates, note, grantor/revoker and timestamps; one active row per user.
+- `execution_alerts` (`014_execution_reliability`) — durable, deduplicated
+  inbox for reconciliation and integrity anomalies, triaged by admins.
 
 Models live in `app/models.py`; the test suite resets and applies migration 011
 on `klurien_test`. Application does not auto-migrate production
@@ -515,6 +520,13 @@ admin audit log with its admin-center viewer.
 | `EXECUTION_INTENT_TTL_S` | `300` | Unsigned intent lifetime. |
 | `EXECUTION_TESTNET_MAX_NOTIONAL_USD` | `10000` | Testnet safety cap. |
 | `EXECUTION_MAINNET_MAX_NOTIONAL_USD` | `1000` | Mainnet safety cap per order. |
+| `EXECUTION_MAX_SLIPPAGE_BPS` | `100` | Server-side bound for IOC market-style orders. |
+| `EXECUTION_MAX_INTENTS_PER_MINUTE` | `20` | Per-user intent velocity cap. |
+| `EXECUTION_RECONCILE_ENABLED` | `false` | Opt-in in-process reconciliation loop (scheduler endpoint is preferred on serverless). |
+| `EXECUTION_RECONCILE_INTERVAL_S` | `60` | Loop interval. |
+| `EXECUTION_RECONCILE_MIN_AGE_S` | `60` | Only unresolved intents older than this are reconciled. |
+| `EXECUTION_RECONCILE_BATCH_SIZE` | `25` | Max intents per pass. |
+| `EXECUTION_UNKNOWN_ALERT_AFTER_S` | `300` | Raise an alert when a submitted order stays unresolved this long. |
 | `WALLET_CHALLENGE_TTL_S` | `600` | Ownership challenge lifetime. |
 
 Rollout order: apply the latest migration (`013_mainnet_authorization.sql`) to
@@ -528,6 +540,9 @@ console.
 ---
 
 ## 14. Mainnet activation verification (2026-12-19, local)
+
+See also [13-execution-audit.md](13-execution-audit.md) for the second-stage
+adversarial audit and its production-readiness assessment.
 
 - Backend: `ruff check` and `ruff format --check` clean; full `pytest` suite
   passes, including new tests for the authorization gate (blocked before grant,
