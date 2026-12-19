@@ -74,6 +74,21 @@ deployment `klurien-terminal-ntimxpixc-kluriens-projects.vercel.app`):
   controls. Backend and frontend build/lint checks are recorded in
   [12-execution-architecture.md](12-execution-architecture.md).
 
+Re-verified in production (2026-12-19, second-stage execution audit `8e85b44`,
+deployment `klurien-terminal-7puorey05-kluriens-projects.vercel.app`):
+
+- `014_execution_reliability` applied to Neon before deploy;
+  `schema_migrations` contains it, `execution_alerts` exists and the
+  `cancel_status` constraint includes `filled_before_cancel`.
+- `/health` ok; capabilities still report mainnet `enabled: false` with
+  `authorization_required` and `config_can_unlock_mainnet: false`; real
+  mainnet mid returned.
+- `POST /api/v1/internal/execution/reconcile` without the scheduler secret →
+  `503 cron_not_configured` (production has no `CRON_SECRET` set, so the
+  endpoint refuses to run); `GET /api/v1/admin/execution-alerts` → 401.
+- No mainnet authorization was granted and no real-money order was placed.
+- Audit report: [13-execution-audit.md](13-execution-audit.md).
+
 Operational tooling added by the execution audit:
 
 - `scripts/backup.sh` writes a verified custom-format dump with retention.
