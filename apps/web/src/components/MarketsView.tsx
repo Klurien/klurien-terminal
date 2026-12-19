@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { formatUtc } from "@/lib/format";
-import { useCryptoCategories, useCryptoMarkets } from "@/lib/hooks";
+import { useBinanceTickers, useCryptoCategories, useCryptoMarkets } from "@/lib/hooks";
 import type { CryptoMarketRow } from "@/lib/types";
 import CryptoMarketTable from "./CryptoMarketTable";
 
@@ -38,6 +38,34 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         (row.symbol ?? "").includes(needle) || (row.name ?? "").toUpperCase().includes(needle),
     );
   }, [markets.data, query]);
+
+  // Live last-trade prices from Binance's public WebSocket for every loaded
+  // row that has a streamable pair. The table keeps the 30s aggregate refresh
+  // for market caps/changes, but the price cells tick in real time.
+  const liveSymbols = useMemo(
+    () =>
+      rows
+        .map((row) => (row.symbol ? `${row.symbol.toUpperCase()}-USD` : ""))
+        .filter(Boolean),
+    [rows],
+  );
+  const tickers = useBinanceTickers(liveSymbols);
+  const livePrices = useMemo(() => {
+    const prices: Record<string, number> = {};
+    for (const row of rows) {
+      const symbol = row.symbol?.toUpperCase();
+      if (!symbol) continue;
+      const ticker = tickers.bySymbol[`${symbol}-USD`];
+      if (ticker) prices[symbol] = ticker.price;
+    }
+    return prices;
+  }, [rows, tickers.bySymbol]);
+  const liveLabel =
+    tickers.status === "connected"
+      ? "BINANCE WS · LIVE"
+      : tickers.status === "idle"
+        ? "BINANCE WS · IDLE"
+        : tickers.status.toUpperCase();
 
   const changeOrder = (next: string) => {
     setOrder(next);
@@ -104,7 +132,8 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
               ? "refreshing…"
               : markets.data
                 ? formatUtc(markets.data.meta.retrieved_at)
-                : "loading…"}
+                : "loading…"}{" "}
+            · {liveLabel}
           </small>
         </div>
       </header>
@@ -171,6 +200,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <CryptoMarketTable
         rows={rows}
+        livePrices={livePrices}
         onSelect={onOpenAsset}
         loading={markets.loading}
         emptyLabel={

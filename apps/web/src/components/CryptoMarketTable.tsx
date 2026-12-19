@@ -21,6 +21,8 @@ interface CryptoMarketTableProps {
   onSelect: (row: CryptoMarketRow) => void;
   loading?: boolean;
   emptyLabel?: string;
+  /** Last-trade prices keyed by uppercase asset symbol (e.g. BTC). */
+  livePrices?: Record<string, number>;
 }
 
 const COLUMNS: Array<{ key: SortKey | null; label: string; numeric?: boolean }> = [
@@ -46,6 +48,7 @@ export default function CryptoMarketTable({
   onSelect,
   loading = false,
   emptyLabel = "No assets returned by the source.",
+  livePrices = {},
 }: CryptoMarketTableProps) {
   const [sort, setSort] = useState<{ key: SortKey; direction: "asc" | "desc" }>({
     key: "market_cap_rank",
@@ -109,7 +112,13 @@ export default function CryptoMarketTable({
                   </td>
                 </tr>
               ))
-            : sorted.map((row) => (
+            : sorted.map((row) => {
+                const live = row.symbol ? livePrices[row.symbol.toUpperCase()] : undefined;
+                const sparkline =
+                  live != null && row.sparkline_7d?.length
+                    ? [...row.sparkline_7d.slice(0, -1), live]
+                    : row.sparkline_7d;
+                return (
                 <tr
                   className="market-row"
                   key={`${row.id}-${row.symbol}`}
@@ -128,7 +137,13 @@ export default function CryptoMarketTable({
                     </button>
                   </td>
                   <td className="is-numeric market-price">
-                    {formatPrice(row.current_price, "price")}
+                    {live != null ? (
+                      <span className="market-live-tick" key={live}>
+                        {formatPrice(live, "price")}
+                      </span>
+                    ) : (
+                      formatPrice(row.current_price, "price")
+                    )}
                   </td>
                   <td className={`is-numeric ${changeTone(row.price_change_pct_1h)}`}>
                     {formatPct(row.price_change_pct_1h)}
@@ -149,10 +164,11 @@ export default function CryptoMarketTable({
                     {row.total_volume != null ? `$${formatCompact(row.total_volume)}` : "—"}
                   </td>
                   <td className="market-spark">
-                    <Sparkline values={row.sparkline_7d} width={104} height={28} />
+                    <Sparkline values={sparkline} width={104} height={28} />
                   </td>
                 </tr>
-              ))}
+                );
+              })}
           {!loading && sorted.length === 0 ? (
             <tr>
               <td className="market-empty" colSpan={COLUMNS.length}>

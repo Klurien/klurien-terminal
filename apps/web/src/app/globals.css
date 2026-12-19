@@ -8880,3 +8880,20 @@ body {
     order: 2;
   }
 }
+
+/* Live last-trade flash in the Markets table. Re-keyed by price, so each
+   tick restarts the animation without any extra state. */
+.market-live-tick {
+  font-variant-numeric: tabular-nums;
+  animation: market-tick-flash 650ms ease-out;
+}
+
+@keyframes market-tick-flash {
+  from {
+    color: var(--accent-bright);
+  }
+
+  to {
+    color: inherit;
+  }
+}
