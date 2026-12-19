@@ -1,24 +1,26 @@
 """Venue adapter registry.
 
-Only the Hyperliquid testnet adapter exists. There is intentionally no mainnet
-adapter wired in the codebase while review gates are pending.
+The Hyperliquid adapter is read-only and available for both networks. Whether
+an order may be *executed* on a network is decided by ``guard.py`` before an
+adapter is ever resolved for an execution route; public market reads do not
+grant execution authority.
 """
 
 from __future__ import annotations
 
 from app.services.execution.contracts import VenueAdapter, VenueAdapterError
-from app.services.execution.hyperliquid import HyperliquidTestnetAdapter
+from app.services.execution.hyperliquid import SUPPORTED_NETWORKS, HyperliquidAdapter
 
 
 def get_adapter(venue: str, network: str) -> VenueAdapter:
-    if venue == "hyperliquid" and network == "testnet":
-        return HyperliquidTestnetAdapter()
-    if network == "mainnet":
-        raise VenueAdapterError(
-            "mainnet_not_wired",
-            "No mainnet execution adapter is wired while review gates are pending.",
-            403,
-        )
+    if venue == "hyperliquid":
+        if network not in SUPPORTED_NETWORKS:
+            raise VenueAdapterError(
+                "unsupported_network",
+                f"Network '{network}' is not supported.",
+                422,
+            )
+        return HyperliquidAdapter(network)
     raise VenueAdapterError(
         "unsupported_venue",
         f"No execution adapter is wired for venue='{venue}', network='{network}'.",

@@ -426,13 +426,16 @@ class WalletLinkCreate(BaseModel):
 
 class OrderIntentCreate(BaseModel):
     venue: Literal["hyperliquid"] = "hyperliquid"
-    # Mainnet is accepted here only so the guard can return an explicit 403
-    # mainnet_execution_locked instead of a generic validation error.
+    # Mainnet is accepted here only for users with an active owner
+    # authorization; the execution guard returns 403 mainnet_execution_locked
+    # otherwise (never a generic validation error).
     network: Literal["testnet", "mainnet"] = "testnet"
     wallet_link_id: str = Field(min_length=8, max_length=64)
     symbol: str = Field(min_length=1, max_length=32, examples=["ETH-USD"])
     side: Literal["buy", "sell"]
-    order_type: Literal["limit"] = "limit"
+    # "market" is signed as an IOC limit at limit_price, the worst acceptable
+    # fill price; the venue cancels any unfilled remainder.
+    order_type: Literal["limit", "market"] = "limit"
     time_in_force: Literal["Gtc", "Ioc", "Alo"] = "Gtc"
     size: Decimal | None = Field(
         default=None,
@@ -471,6 +474,19 @@ class OrderIntentSubmission(BaseModel):
     # was observed (timeout/network failure), so reconciliation must decide.
     outcome: Literal["ok", "error", "unknown"]
     venue_response: dict[str, Any] = Field(default_factory=dict)
+
+
+class VenueCancelSubmission(BaseModel):
+    """Browser-reported result of a wallet-signed venue cancel."""
+
+    outcome: Literal["ok", "error", "unknown"]
+    venue_response: dict[str, Any] = Field(default_factory=dict)
+
+
+class MainnetAuthorizationCreate(BaseModel):
+    user_id: str = Field(min_length=8, max_length=64)
+    acknowledged_gates: list[str] = Field(default_factory=list, max_length=20)
+    note: str | None = Field(default=None, max_length=500)
 
 
 class WalletEnvelope(BaseModel):

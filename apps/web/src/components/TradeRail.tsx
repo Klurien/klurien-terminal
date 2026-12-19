@@ -8,17 +8,23 @@ import { useNow } from "@/lib/hooks";
 import type {
   CreateOrderIntentRequest,
   ExecutionCapabilities,
+  MainnetAuthorizationStatus,
   OrderIntent,
   OrderIntentStatus,
   TimeInForce,
+  VenueAccountEnvelope,
   WalletLink,
 } from "@/lib/types";
 import {
+  cancelHyperliquidOrders,
+  fetchHyperliquidBook,
   getBrowserWallet,
   getConnectedWallet,
   sameAddress,
+  setHyperliquidLeverage,
   shortAddress,
-  submitHyperliquidTestnetOrder,
+  submitHyperliquidOrder,
+  type HyperliquidBook,
   type HyperliquidOrderParams,
 } from "@/lib/wallet";
 
@@ -34,8 +40,10 @@ interface TradeRailProps {
 
 type SizeMode = "notional" | "size";
 type Side = "buy" | "sell";
+type TradingNetwork = "testnet" | "mainnet";
+type OrderType = "limit" | "market";
 type SigningStage = "preflight" | "signing" | "recording" | null;
-type IntentActionKind = "cancel" | "reconcile" | "refresh";
+type IntentActionKind = "cancel" | "reconcile" | "refresh" | "venue-cancel" | "leverage";
 
 interface IntentActionState {
   id: string;
@@ -155,7 +163,7 @@ function statusDescription(intent: OrderIntent): string {
     case "submission_unknown":
       return (
         "The signed action left the browser but no venue response was observed. The order may or " +
-        "may not exist at Hyperliquid testnet. Reconcile by cloid before retrying."
+        `may not exist at Hyperliquid ${intent.network}. Reconcile by cloid before retrying.`
       );
     case "confirmed_open":
       return "Reconciled against Hyperliquid public orderStatus: the order is open at the venue.";
@@ -199,6 +207,8 @@ export default function TradeRail({
 }: TradeRailProps) {
   const now = useNow(1000);
   const [side, setSide] = useState<Side>("buy");
+  const [network, setNetwork] = useState<TradingNetwork>("testnet");
+  const [orderType, setOrderType] = useState<OrderType>("limit");
   const [sizeMode, setSizeMode] = useState<SizeMode>("notional");
   const [notionalInput, setNotionalInput] = useState("1000");
   const [sizeInput, setSizeInput] = useState("0.1");
@@ -224,6 +234,18 @@ export default function TradeRail({
   const [capabilities, setCapabilities] = useState<ExecutionCapabilities | null>(null);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
   const [capabilitiesRetry, setCapabilitiesRetry] = useState(0);
+
+  const [mainnetAuth, setMainnetAuth] = useState<MainnetAuthorizationStatus | null>(null);
+  const [mainnetAuthError, setMainnetAuthError] = useState<string | null>(null);
+  const [mainnetAuthRetry, setMainnetAuthRetry] = useState(0);
+  const [accountSnapshot, setAccountSnapshot] = useState<VenueAccountEnvelope["data"] | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
+  const [accountRetry, setAccountRetry] = useState(0);
+  const [bookState, setBookState] = useState<{
+    key: string;
+    book: HyperliquidBook | null;
+    error: string | null;
+  }>({ key: "", book: null, error: null });
 
   const [intents, setIntents] = useState<OrderIntent[]>([]);
   const [intentsLoaded, setIntentsLoaded] = useState(false);
@@ -267,7 +289,7 @@ export default function TradeRail({
     return () => controller.abort();
   }, [capabilitiesRetry]);
 
-  /* ---- Hyperliquid testnet mids for an honest testnet reference ---- */
+  /* ---- Hyperliquid public mid for the selected network ---- */
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -278,18 +300,18 @@ export default function TradeRail({
       inFlight = true;
       controller = new AbortController();
       try {
-        // Public testnet reference read through the API so the browser never
+        // Public reference read through the API so the browser never
         // depends on Hyperliquid's cross-origin preflight behavior.
-        const response = await api.testnetMid(symbol, controller.signal);
+        const response = await api.venueMid(symbol, network, controller.signal);
         if (!active) return;
         const quote = response.data;
         const mid = Number(quote.mid);
         const at = Date.parse(quote.retrieved_at);
         if (!Number.isFinite(mid) || mid <= 0 || !Number.isFinite(at)) {
-          throw new Error("Hyperliquid testnet returned an unreadable mid reference.");
+          throw new Error(`Hyperliquid ${network} returned an unreadable mid reference.`);
         }
         setMidState({
-          key: symbol,
+          key: `${network}:${symbol}`,
           asset: quote.asset,
           mid,
           at,
@@ -300,7 +322,7 @@ export default function TradeRail({
         if (!active) return;
         if (error instanceof DOMException && error.name === "AbortError") return;
         setMidState({
-          key: symbol,
+          key: `${network}:${symbol}`,
           asset: null,
           mid: null,
           at: null,
@@ -319,7 +341,30 @@ export default function TradeRail({
       window.clearInterval(timer);
       controller.abort();
     };
-  }, [symbol]);
+  }, [symbol, network]);
+
+  /* ---- Mainnet authorization (session-scoped, never assumed) ---- */
+  useEffect(() => {
+    if (!signedIn) {
+      // Intentional reset: never show a previous session's mainnet
+      // authorization after sign-out.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMainnetAuth(null);
+      return;
+    }
+    const controller = new AbortController();
+    api
+      .mainnetAuthorization(controller.signal)
+      .then((response) => {
+        setMainnetAuth(response.data);
+        setMainnetAuthError(null);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setMainnetAuthError(errorMessage(error));
+      });
+    return () => controller.abort();
+  }, [signedIn, mainnetAuthRetry]);
 
   /* ---- Session-scoped wallet links and recent intents ---- */
   useEffect(() => {
@@ -366,7 +411,7 @@ export default function TradeRail({
     );
   };
 
-  const currentMid = midState.key === symbol ? midState : null;
+  const currentMid = midState.key === `${network}:${symbol}` ? midState : null;
   const trackedLimit = currentMid?.mid != null ? formatInputDecimal(currentMid.mid) : "";
   const limitValue = limitDraft ?? trackedLimit;
   const testnetNet = capabilities?.networks.find((item) => item.id === "testnet") ?? null;
@@ -374,11 +419,68 @@ export default function TradeRail({
   const testnetDisabled = capabilities != null && testnetNet?.enabled === false;
   const venueTestnet =
     capabilities?.venues.find((item) => item.id === "hyperliquid")?.networks.testnet ?? null;
-  const mainnetGates = mainnetNet?.gates ?? [];
+  const mainnetGates = mainnetAuth?.gates ?? mainnetNet?.gates ?? [];
   const pendingGates = mainnetGates.filter((gate) => gate.status !== "complete").length;
   const faucetUrl = venueTestnet?.faucet_url || DEFAULT_FAUCET_URL;
   const activeWallet = wallets.find((item) => item.id === selectedWalletId) ?? wallets[0] ?? null;
   const fresh = at != null && (now === 0 || now - at < 30_000);
+  const isMainnet = network === "mainnet";
+  const mainnetAuthorized =
+    mainnetAuth?.authorized === true && mainnetAuth.deployment_enabled !== false;
+  const networkBlocked = isMainnet ? !mainnetAuthorized : testnetDisabled;
+  const maxNotional = isMainnet
+    ? (mainnetAuth?.limits.mainnet_max_notional_usd ??
+      capabilities?.risk_limits.mainnet_max_notional_usd ??
+      0)
+    : (capabilities?.risk_limits.testnet_max_notional_usd ?? 0);
+
+  /* ---- Real venue account for the selected wallet (positions, PnL, orders) ---- */
+  useEffect(() => {
+    if (!signedIn || !activeWallet) {
+      // Intentional reset: never show an account snapshot for a different
+      // wallet or network.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAccountSnapshot(null);
+      return;
+    }
+    const controller = new AbortController();
+    api
+      .venueAccount(activeWallet.id, network, controller.signal)
+      .then((response) => {
+        setAccountSnapshot(response.data);
+        setAccountError(null);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setAccountError(errorMessage(error));
+      });
+    return () => controller.abort();
+  }, [signedIn, activeWallet, network, accountRetry]);
+
+  /* ---- Public L2 order book for the selected network ---- */
+  useEffect(() => {
+    const coin = currentMid?.asset;
+    if (!coin) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const book = await fetchHyperliquidBook(coin, network);
+        if (active) setBookState({ key: `${network}:${coin}`, book, error: null });
+      } catch (error) {
+        if (active) {
+          setBookState({ key: `${network}:${coin}`, book: null, error: errorMessage(error) });
+        }
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 3_000);
+    return () => {
+      active = false;
+      if (timer) window.clearInterval(timer);
+    };
+  }, [currentMid?.asset, network]);
 
   /* ---- Estimates (server-side intent is authoritative) ---- */
   const limitNumber = positiveDecimal(limitValue) != null ? Number(limitValue) : null;
@@ -426,20 +528,32 @@ export default function TradeRail({
     setTicketInfo(null);
     setSubmitMessage(null);
     if (!signedIn) {
-      setTicketError("Sign in to preview a testnet order intent.");
+      setTicketError("Sign in to preview an order intent.");
       return;
     }
     if (!activeWallet) {
       setTicketError("Link and verify a wallet before previewing an order.");
       return;
     }
-    if (testnetDisabled) {
-      setTicketError("Testnet execution is disabled in this deployment.");
+    if (networkBlocked) {
+      setTicketError(
+        isMainnet
+          ? "Mainnet execution is not authorized for this account. An owner authorization is required."
+          : "Testnet execution is disabled in this deployment.",
+      );
       return;
     }
-    const limitRaw = positiveDecimal(limitValue);
+    const marketPrice =
+      orderType === "market" && currentMid?.mid != null
+        ? formatInputDecimal(currentMid.mid * (side === "buy" ? 1.005 : 0.995))
+        : null;
+    const limitRaw = orderType === "market" ? marketPrice : positiveDecimal(limitValue);
     if (!limitRaw) {
-      setTicketError("Enter a positive decimal limit price.");
+      setTicketError(
+        orderType === "market"
+          ? `A ${network} mid is required to price a market order.`
+          : "Enter a positive decimal limit price.",
+      );
       return;
     }
     const amountRaw = sizeMode === "size" ? positiveDecimal(sizeInput) : positiveDecimal(notionalInput);
@@ -460,12 +574,12 @@ export default function TradeRail({
     }
     const payload: CreateOrderIntentRequest = {
       venue: "hyperliquid",
-      network: "testnet",
+      network,
       wallet_link_id: activeWallet.id,
       symbol,
       side,
-      order_type: "limit",
-      time_in_force: tif,
+      order_type: orderType,
+      time_in_force: orderType === "market" ? "Ioc" : tif,
       limit_price: limitRaw,
       reduce_only: reduceOnly,
       ...(sizeMode === "size" ? { size: amountRaw } : { notional_usd: amountRaw }),
@@ -563,7 +677,7 @@ export default function TradeRail({
       }
       phase = "signing";
       setSigningStage("signing");
-      const result = await submitHyperliquidTestnetOrder(provider, connected.address, params);
+      const result = await submitHyperliquidOrder(provider, connected.address, params, intent.network);
       if (!result.acceptedBySdk && result.stage === "wallet") {
         setTicketError(`${result.message} You can retry this intent before it expires.`);
         return;
@@ -603,7 +717,7 @@ export default function TradeRail({
         const code = apiErrorCode(recordError);
         setTicketError(
           `The wallet signing call finished, but recording the result with Klurien failed ` +
-            `(${errorMessage(recordError)}${code ? ` · ${code}` : ""}). Check your Hyperliquid testnet ` +
+            `(${errorMessage(recordError)}${code ? ` · ${code}` : ""}). Check your Hyperliquid ${intent.network} ` +
             "account and this intent's history before retrying; the order may exist at the venue.",
         );
         try {
@@ -619,7 +733,7 @@ export default function TradeRail({
       if (phase === "recording") {
         setTicketError(
           "The order may have been sent to the venue, but the submission result could not be completed. " +
-            `Check your Hyperliquid testnet account and reconcile this intent before retrying (${errorMessage(error)}).`,
+            `Check your Hyperliquid account and reconcile this intent before retrying (${errorMessage(error)}).`,
         );
       }
     } finally {
@@ -672,6 +786,105 @@ export default function TradeRail({
     }
   };
 
+  const cancelAtVenue = async () => {
+    const intent = activeIntent;
+    if (
+      !intent ||
+      intent.venue_oid == null ||
+      intent.asset_index == null ||
+      intentAction ||
+      signingActive
+    ) {
+      return;
+    }
+    setIntentAction({ id: intent.id, action: "venue-cancel" });
+    setTicketError(null);
+    setSubmitMessage(null);
+    try {
+      const provider = getBrowserWallet();
+      const connected = await getConnectedWallet(provider, false);
+      if (!sameAddress(connected.address, intent.wallet.address)) {
+        setTicketError(
+          `Active wallet ${shortAddress(connected.address)} does not match ${shortAddress(intent.wallet.address)}.`,
+        );
+        return;
+      }
+      const result = await cancelHyperliquidOrders(
+        provider,
+        connected.address,
+        { cancels: [{ a: intent.asset_index, o: intent.venue_oid }] },
+        intent.network,
+      );
+      if (!result.acceptedBySdk && result.stage === "wallet") {
+        setTicketError(result.message);
+        return;
+      }
+      const outcome: "ok" | "error" | "unknown" = result.acceptedBySdk
+        ? "ok"
+        : result.stage === "venue"
+          ? "error"
+          : "unknown";
+      const response = await api.venueCancelOrderIntent(intent.id, outcome, result.venueResponse ?? {
+        error: result.message,
+        stage: result.stage,
+      });
+      const updated = response.data.intent;
+      mergeIntent(updated);
+      setActiveIntent(updated);
+      setSubmitMessage(
+        `Venue cancel ${outcome === "ok" ? "reported accepted" : outcome === "error" ? "rejected" : "outcome unknown"}. ` +
+          `Intent status: ${STATUS_LABEL[updated.status]} · reconciliation: ${updated.reconciliation?.status ?? "unavailable"}.`,
+      );
+    } catch (error) {
+      setTicketError(errorMessage(error));
+    } finally {
+      setIntentAction(null);
+    }
+  };
+
+  const applyLeverage = async () => {
+    const intent = activeIntent;
+    if (
+      !intent ||
+      intent.asset_index == null ||
+      intent.leverage == null ||
+      intentAction ||
+      signingActive
+    ) {
+      return;
+    }
+    setIntentAction({ id: intent.id, action: "leverage" });
+    setTicketError(null);
+    setTicketInfo(null);
+    try {
+      const provider = getBrowserWallet();
+      const connected = await getConnectedWallet(provider, false);
+      if (!sameAddress(connected.address, intent.wallet.address)) {
+        setTicketError(
+          `Active wallet ${shortAddress(connected.address)} does not match ${shortAddress(intent.wallet.address)}.`,
+        );
+        return;
+      }
+      const result = await setHyperliquidLeverage(
+        provider,
+        connected.address,
+        { asset: intent.asset_index, isCross: true, leverage: Number(intent.leverage) },
+        intent.network,
+      );
+      if (result.acceptedBySdk) {
+        setTicketInfo(
+          `Venue leverage update for ${intent.venue_asset ?? intent.symbol} to ${intent.leverage}× cross was accepted by the SDK. The venue account is the source of truth.`,
+        );
+      } else {
+        setTicketError(result.message);
+      }
+    } catch (error) {
+      setTicketError(errorMessage(error));
+    } finally {
+      setIntentAction(null);
+    }
+  };
+
   const refreshIntent = async (id: string) => {
     if (intentAction) return;
     setIntentAction({ id, action: "refresh" });
@@ -712,31 +925,49 @@ export default function TradeRail({
         ? "CONFIRM SIGNATURE IN WALLET…"
         : signingStage === "recording"
           ? "RECORDING & RECONCILING…"
-          : "SIGN & SUBMIT TESTNET ORDER";
+          : activeIntent?.network === "mainnet"
+            ? "SIGN & SUBMIT MAINNET ORDER · REAL FUNDS"
+            : "SIGN & SUBMIT TESTNET ORDER";
   const activeReconciliation = activeIntent ? reconciliationLine(activeIntent) : null;
   const activeAction = activeIntent && intentAction?.id === activeIntent.id ? intentAction.action : null;
 
   return (
-    <aside className="trade-rail" aria-label="Testnet order ticket and account">
+    <aside className="trade-rail" aria-label="Order ticket and account">
       {/* ------------------------------------------------ Reference panel */}
       <section className="trade-panel">
         <div className="trade-panel-head">
-          <span>HYPERLIQUID TESTNET TICKET</span>
+          <span>HYPERLIQUID {network.toUpperCase()} TICKET</span>
           <em>{symbol}</em>
         </div>
 
-        <div className="trade-network">
-          <span className="trade-network-active">TESTNET · MOCK FUNDS</span>
-          <span
-            className="trade-network-locked"
-            title={mainnetNet?.reason ?? "Mainnet real-money execution is locked."}
+        <div className="trade-network" role="group" aria-label="Trading network">
+          <button
+            type="button"
+            className={!isMainnet ? "trade-network-active" : ""}
+            onClick={() => setNetwork("testnet")}
+            disabled={controlsDisabled}
+            aria-pressed={!isMainnet}
           >
-            MAINNET · LOCKED
-          </span>
+            TESTNET · MOCK FUNDS
+          </button>
+          <button
+            type="button"
+            className={isMainnet ? "trade-network-active" : "trade-network-locked"}
+            title={
+              mainnetAuthorized
+                ? "Owner-authorized real-money mainnet execution."
+                : (mainnetNet?.reason ?? "Mainnet requires an owner authorization.")
+            }
+            onClick={() => setNetwork("mainnet")}
+            disabled={controlsDisabled}
+            aria-pressed={isMainnet}
+          >
+            MAINNET · REAL FUNDS{mainnetAuthorized ? "" : " · LOCKED"}
+          </button>
         </div>
 
         <div className="trade-price">
-          <span>TESTNET MID{currentMid?.asset ? ` · ${currentMid.asset}` : ""}</span>
+          <span>{network.toUpperCase()} MID{currentMid?.asset ? ` · ${currentMid.asset}` : ""}</span>
           <b>
             {currentMid?.mid != null
               ? formatPrice(currentMid.mid, "price")
@@ -746,11 +977,43 @@ export default function TradeRail({
           </b>
           <small>
             {!currentMid
-              ? "READING TESTNET MID…"
+              ? `READING ${network.toUpperCase()} MID…`
               : currentMid.error
                 ? currentMid.error
-                : `${currentMid.source ?? "Hyperliquid testnet"} · ${currentMid.at ? formatUtc(new Date(currentMid.at).toISOString()) : "—"}`}
+                : `${currentMid.source ?? `Hyperliquid ${network}`} · ${currentMid.at ? formatUtc(new Date(currentMid.at).toISOString()) : "—"}`}
           </small>
+        </div>
+
+        <div className="trade-field-block">
+          <span className="trade-subhead">
+            ORDER BOOK · L2 · {bookState.book?.coin ?? currentMid?.asset ?? "…"}
+          </span>
+          {bookState.key !== `${network}:${currentMid?.asset ?? ""}` ? (
+            <small className="trade-field-hint">READING BOOK…</small>
+          ) : bookState.error ? (
+            <small className="trade-field-hint">{bookState.error}</small>
+          ) : bookState.book ? (
+            <div className="trade-book">
+              {bookState.book.levels[1]
+                .slice(0, 5)
+                .reverse()
+                .map((level) => (
+                  <div className="trade-book-row is-ask" key={`a-${level.px}`}>
+                    <span>{level.px}</span>
+                    <b>{level.sz}</b>
+                  </div>
+                ))}
+              <div className="trade-book-mid">
+                {currentMid?.mid != null ? formatPrice(currentMid.mid, "price") : "—"}
+              </div>
+              {bookState.book.levels[0].slice(0, 5).map((level) => (
+                <div className="trade-book-row is-bid" key={`b-${level.px}`}>
+                  <span>{level.px}</span>
+                  <b>{level.sz}</b>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="trade-reference">
@@ -758,18 +1021,22 @@ export default function TradeRail({
           <b>{price != null ? formatPrice(price, "price") : "—"}</b>
           <small>
             {priceSource ?? "NO SOURCE"} · {at ? formatUtc(new Date(at).toISOString()) : "NO TIMESTAMP"} ·
-            not used for testnet execution
+            not used for order execution
           </small>
         </div>
 
         <p className="trade-note">
-          Testnet books can diverge from market reference prices; your limit price is what the
-          order action carries. Testnet uses mock funds and requires an existing funded Hyperliquid
-          testnet account.{" "}
-          <a href={faucetUrl} target="_blank" rel="noreferrer noopener">
-            Official faucet
-          </a>{" "}
-          requires a mainnet deposit with the same address.
+          {isMainnet
+            ? "Mainnet uses real funds in your own Hyperliquid account. The price you enter is the worst acceptable fill; your wallet signs every order and Klurien cannot move funds."
+            : "Testnet books can diverge from market reference prices; your limit price is what the order action carries. Testnet uses mock funds and requires an existing funded Hyperliquid testnet account."}{" "}
+          {!isMainnet ? (
+            <>
+              <a href={faucetUrl} target="_blank" rel="noreferrer noopener">
+                Official faucet
+              </a>{" "}
+              requires a mainnet deposit with the same address.
+            </>
+          ) : null}
         </p>
       </section>
 
@@ -781,7 +1048,7 @@ export default function TradeRail({
             <em>SESSION</em>
           </div>
           <p className="trade-note">
-            Sign in to link and verify a wallet, preview risk-checked testnet limit orders and sign
+            Sign in to link and verify a wallet, preview risk-checked limit or market orders and sign
             in your browser wallet. Klurien never asks for seed phrases or private keys.
           </p>
           <button className="state-action trade-signin" onClick={onRequestSignIn}>
@@ -816,16 +1083,45 @@ export default function TradeRail({
           </div>
           <p className="trade-note">Loading declared execution capabilities and limits…</p>
         </section>
-      ) : testnetDisabled ? (
+      ) : networkBlocked ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>TESTNET EXECUTION DISABLED</span>
-            <em>DEPLOYMENT</em>
+            <span>{isMainnet ? "MAINNET NOT AUTHORIZED" : "TESTNET EXECUTION DISABLED"}</span>
+            <em>{isMainnet ? "OWNER AUTHORIZATION" : "DEPLOYMENT"}</em>
           </div>
-          <p className="trade-note">
-            Testnet execution is disabled by this deployment&apos;s configuration. No order intent
-            can be created.
-          </p>
+          {isMainnet ? (
+            <>
+              <p className="trade-note">
+                Real-money mainnet execution requires an explicit owner authorization recorded for
+                your account. It is not enabled by configuration. The review gates remain listed
+                below; an authorization records an owner decision, not completed external audits.
+              </p>
+              {mainnetAuthError ? (
+                <div className="trade-error" role="alert">
+                  <b>COULD NOT READ AUTHORIZATION</b>
+                  <span>{mainnetAuthError}</span>
+                  <button
+                    className="workspace-action"
+                    onClick={() => {
+                      setMainnetAuthError(null);
+                      setMainnetAuthRetry((value) => value + 1);
+                    }}
+                  >
+                    RETRY
+                  </button>
+                </div>
+              ) : null}
+              <p className="trade-note">
+                An administrator can grant it in Admin Center → Mainnet authorization. Testnet
+                remains fully available.
+              </p>
+            </>
+          ) : (
+            <p className="trade-note">
+              Testnet execution is disabled by this deployment&apos;s configuration. No order intent
+              can be created.
+            </p>
+          )}
         </section>
       ) : !walletsLoaded ? (
         <section className="trade-panel">
@@ -873,7 +1169,9 @@ export default function TradeRail({
       ) : (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>TESTNET LIMIT ORDER</span>
+            <span>
+              {network.toUpperCase()} {orderType.toUpperCase()} ORDER
+            </span>
             <em>{side === "buy" ? "BUY / LONG" : "SELL / SHORT"}</em>
           </div>
 
@@ -894,39 +1192,72 @@ export default function TradeRail({
             </select>
           </label>
 
+          <div className="trade-toggle" role="group" aria-label="Order type">
+            <button
+              type="button"
+              className={orderType === "limit" ? "is-active" : ""}
+              onClick={() => setOrderType("limit")}
+              aria-pressed={orderType === "limit"}
+              disabled={controlsDisabled}
+            >
+              LIMIT
+            </button>
+            <button
+              type="button"
+              className={orderType === "market" ? "is-active" : ""}
+              onClick={() => setOrderType("market")}
+              aria-pressed={orderType === "market"}
+              disabled={controlsDisabled}
+            >
+              MARKET · IOC
+            </button>
+          </div>
+
           <div className="trade-field-block">
             <div className="trade-field-row">
               <label className="trade-field trade-grow">
-                <span>LIMIT PRICE · TESTNET USD</span>
+                <span>
+                  {orderType === "market"
+                    ? "WORST ACCEPTABLE PRICE · 0.5% SLIPPAGE"
+                    : `LIMIT PRICE · ${network.toUpperCase()} USD`}
+                </span>
                 <input
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
                   spellCheck={false}
-                  value={limitValue}
+                  value={
+                    orderType === "market"
+                      ? currentMid?.mid != null
+                        ? formatInputDecimal(currentMid.mid * (side === "buy" ? 1.005 : 0.995))
+                        : ""
+                      : limitValue
+                  }
                   placeholder={currentMid?.mid != null ? trackedLimit : "Enter limit price"}
                   onChange={(event) => setLimitDraft(event.target.value)}
                   onFocus={() => {
                     if (limitDraft === null && trackedLimit) setLimitDraft(trackedLimit);
                   }}
-                  disabled={controlsDisabled}
+                  disabled={controlsDisabled || orderType === "market"}
                 />
               </label>
               <button
                 type="button"
                 className="workspace-action trade-inline-action"
                 onClick={() => setLimitDraft(null)}
-                disabled={controlsDisabled || currentMid?.mid == null}
+                disabled={controlsDisabled || orderType === "market" || currentMid?.mid == null}
               >
                 USE MID
               </button>
             </div>
             <small className="trade-field-hint">
-              {limitDraft === null
-                ? currentMid?.mid != null
-                  ? "Tracking the testnet mid, rounded to 5 significant figures. Click the field to pin a limit price."
-                  : "Testnet mid unavailable — enter a limit price manually."
-                : "Pinned limit price. The order action carries exactly this value."}
+              {orderType === "market"
+                ? "Hyperliquid has no native market order: this signs an IOC limit at the mid ± 0.5%, your worst acceptable fill. Unfilled size is cancelled."
+                : limitDraft === null
+                  ? currentMid?.mid != null
+                    ? `Tracking the ${network} mid, rounded to 5 significant figures. Click the field to pin a limit price.`
+                    : `${network} mid unavailable — enter a limit price manually.`
+                  : "Pinned limit price. The order action carries exactly this value."}
             </small>
           </div>
 
@@ -1020,9 +1351,9 @@ export default function TradeRail({
             <label className="trade-field">
               <span>TIME IN FORCE</span>
               <select
-                value={tif}
+                value={orderType === "market" ? "Ioc" : tif}
                 onChange={(event) => setTif(event.target.value as TimeInForce)}
-                disabled={controlsDisabled}
+                disabled={controlsDisabled || orderType === "market"}
               >
                 <option value="Gtc">GTC · RESTING</option>
                 <option value="Ioc">IOC · IMMEDIATE</option>
@@ -1043,8 +1374,9 @@ export default function TradeRail({
             </label>
           </div>
           <p className="trade-note">
-            Leverage is a margin-preview input only; the order action does not change venue account
-            leverage. Fees and liquidation prices follow Hyperliquid margin tiers and are not
+            Leverage is a margin-preview input; the order action does not change venue leverage.
+            After previewing, APPLY LEVERAGE on the intent sets it with a separate wallet-signed
+            action. Fees and liquidation prices follow Hyperliquid margin tiers and are not
             estimated by Klurien.
           </p>
 
@@ -1060,9 +1392,8 @@ export default function TradeRail({
 
           <div className="trade-constraints">
             <span>
-              MIN ${capabilities.risk_limits.min_notional_usd} · CAP $
-              {formatCompact(capabilities.risk_limits.testnet_max_notional_usd)} · TTL{" "}
-              {capabilities.risk_limits.intent_ttl_s}s
+              {network.toUpperCase()} · MIN ${capabilities.risk_limits.min_notional_usd} · CAP $
+              {formatCompact(maxNotional)} · TTL {capabilities.risk_limits.intent_ttl_s}s
             </span>
           </div>
 
@@ -1238,10 +1569,21 @@ export default function TradeRail({
                 >
                   {activeAction === "cancel" ? "CANCELLING…" : "CANCEL UNSIGNED INTENT"}
                 </button>
+                {activeIntent.leverage != null && activeIntent.asset_index != null ? (
+                  <button
+                    className="workspace-action"
+                    onClick={() => void applyLeverage()}
+                    disabled={signingActive || activeAction != null}
+                  >
+                    {activeAction === "leverage"
+                      ? "APPLYING LEVERAGE…"
+                      : `APPLY ${activeIntent.leverage}× LEVERAGE AT VENUE`}
+                  </button>
+                ) : null}
               </div>
               <p className="trade-note">
-                Signing happens in your browser wallet as EIP-712 typed data for a Hyperliquid
-                testnet L1 order action. Klurien cannot sign, relay or cancel orders at the venue,
+                Signing happens in your browser wallet as EIP-712 typed data for a Hyperliquid{" "}
+                {activeIntent.network} L1 order action. Klurien cannot sign, relay or move funds,
                 and signatures are never stored.
               </p>
             </>
@@ -1279,6 +1621,17 @@ export default function TradeRail({
                 {activeReconciliation ? <small>{activeReconciliation}</small> : null}
                 {activeIntent.venue_oid != null ? <small>venue oid: {activeIntent.venue_oid}</small> : null}
               </div>
+              {activeIntent.cancel?.status ? (
+                <p className="trade-field-hint">
+                  Venue cancel: {activeIntent.cancel.status}
+                  {activeIntent.cancel.reported_at
+                    ? ` · reported ${formatUtc(activeIntent.cancel.reported_at)}`
+                    : ""}
+                  {activeIntent.cancel.reconciled_at
+                    ? ` · confirmed ${formatUtc(activeIntent.cancel.reconciled_at)}`
+                    : ""}
+                </p>
+              ) : null}
               <div className="trade-intent-actions">
                 {RECONCILABLE.has(activeIntent.status) ? (
                   <button
@@ -1287,6 +1640,19 @@ export default function TradeRail({
                     disabled={signingActive || activeAction != null}
                   >
                     {activeAction === "reconcile" ? "RECONCILING…" : "RECONCILE AT VENUE"}
+                  </button>
+                ) : null}
+                {activeIntent.venue_oid != null &&
+                ["submitted", "confirmed_open", "submission_unknown"].includes(activeIntent.status) &&
+                activeIntent.cancel?.status !== "confirmed_cancelled" ? (
+                  <button
+                    className="workspace-action is-danger"
+                    onClick={() => void cancelAtVenue()}
+                    disabled={signingActive || activeAction != null}
+                  >
+                    {activeAction === "venue-cancel"
+                      ? "CANCELLING AT VENUE…"
+                      : "CANCEL AT VENUE · WALLET SIGNS"}
                   </button>
                 ) : null}
                 <button className="workspace-action" onClick={dismissActive}>
@@ -1334,7 +1700,7 @@ export default function TradeRail({
             </div>
           ) : intents.length === 0 ? (
             <p className="trade-note">
-              No testnet order intents yet. Previewing an order stores an immutable, risk-checked
+              No order intents yet. Previewing an order stores an immutable, risk-checked
               intent you can sign only in your own wallet.
             </p>
           ) : (
@@ -1397,16 +1763,181 @@ export default function TradeRail({
         </section>
       ) : null}
 
+      {/* ------------------------------------------- Venue account (owner) */}
+      {signedIn && activeWallet ? (
+        <section className="trade-panel" aria-label="Venue account">
+          <div className="trade-panel-head">
+            <span>VENUE ACCOUNT · {network.toUpperCase()}</span>
+            <em>{shortAddress(activeWallet.address)}</em>
+          </div>
+          {accountError ? (
+            <div className="trade-error" role="alert">
+              <b>ACCOUNT READ FAILED</b>
+              <span>{accountError}</span>
+              <button
+                className="workspace-action"
+                onClick={() => {
+                  setAccountError(null);
+                  setAccountRetry((value) => value + 1);
+                }}
+              >
+                RETRY
+              </button>
+            </div>
+          ) : null}
+          {!accountSnapshot && !accountError ? (
+            <p className="trade-note">READING VENUE ACCOUNT, POSITIONS, ORDERS AND FILLS…</p>
+          ) : null}
+          {accountSnapshot ? (
+            <>
+              <div className="trade-estimate">
+                <div>
+                  <span>ACCOUNT VALUE</span>
+                  <b>
+                    {accountSnapshot.perps.state.marginSummary?.accountValue != null
+                      ? `$${formatCompact(Number(accountSnapshot.perps.state.marginSummary.accountValue))}`
+                      : "—"}
+                  </b>
+                </div>
+                <div>
+                  <span>WITHDRAWABLE</span>
+                  <b>
+                    {accountSnapshot.perps.state.withdrawable != null
+                      ? `$${formatCompact(Number(accountSnapshot.perps.state.withdrawable))}`
+                      : "—"}
+                  </b>
+                </div>
+                <div>
+                  <span>MARGIN USED</span>
+                  <b>
+                    {accountSnapshot.perps.state.crossMarginSummary?.totalMarginUsed != null
+                      ? `$${formatCompact(Number(accountSnapshot.perps.state.crossMarginSummary.totalMarginUsed))}`
+                      : "—"}
+                  </b>
+                </div>
+                <div>
+                  <span>OPEN ORDERS / FILLS</span>
+                  <b>
+                    {accountSnapshot.open_orders.orders.length} / {accountSnapshot.fills.fills.length}
+                  </b>
+                </div>
+              </div>
+
+              <span className="trade-subhead">POSITIONS</span>
+              {accountSnapshot.perps.state.assetPositions?.length ? (
+                <div className="trade-history">
+                  {accountSnapshot.perps.state.assetPositions.map(({ position }) => (
+                    <article className="trade-history-item" key={position.coin}>
+                      <div className="trade-history-head">
+                        <b>
+                          {position.coin} · {position.szi} @ {position.entryPx ?? "—"}
+                        </b>
+                        <span className={Number(position.unrealizedPnl) >= 0 ? "trade-status-chip is-ok" : "trade-status-chip is-rejected"}>
+                          uPnL {position.unrealizedPnl}
+                        </span>
+                      </div>
+                      <small>
+                        value ${formatCompact(Number(position.positionValue))} · margin{" "}
+                        {position.marginUsed != null ? `$${formatCompact(Number(position.marginUsed))}` : "—"} ·
+                        leverage {position.leverage?.value ?? "—"}× {position.leverage?.type ?? ""} · liq.{" "}
+                        {position.liquidationPx ?? "—"}
+                      </small>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="trade-note">No open positions.</p>
+              )}
+
+              <span className="trade-subhead">SPOT BALANCES</span>
+              {accountSnapshot.spot.state.balances?.length ? (
+                <div className="trade-history">
+                  {accountSnapshot.spot.state.balances.map((balance) => (
+                    <article className="trade-history-item" key={balance.coin}>
+                      <div className="trade-history-head">
+                        <b>{balance.coin}</b>
+                        <span className="trade-status-chip">total {balance.total}</span>
+                      </div>
+                      <small>hold {balance.hold}</small>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="trade-note">No spot balances.</p>
+              )}
+
+              <span className="trade-subhead">OPEN ORDERS</span>
+              {accountSnapshot.open_orders.orders.length ? (
+                <div className="trade-history">
+                  {accountSnapshot.open_orders.orders.slice(0, 10).map((order) => (
+                    <article className="trade-history-item" key={order.oid}>
+                      <div className="trade-history-head">
+                        <b>
+                          {order.coin} · {order.side === "B" ? "BUY" : "SELL"} · {order.sz} @{" "}
+                          {order.limitPx}
+                        </b>
+                        <span className="trade-status-chip">oid {order.oid}</span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="trade-note">No open orders.</p>
+              )}
+
+              <span className="trade-subhead">RECENT FILLS</span>
+              {accountSnapshot.fills.fills.length ? (
+                <div className="trade-history">
+                  {accountSnapshot.fills.fills.slice(-5).reverse().map((fill) => (
+                    <article className="trade-history-item" key={`${fill.oid}-${fill.time}`}>
+                      <div className="trade-history-head">
+                        <b>
+                          {fill.coin} · {fill.dir ?? fill.side} · {fill.sz} @ {fill.px}
+                        </b>
+                        <span className={Number(fill.closedPnl) >= 0 ? "trade-status-chip is-ok" : "trade-status-chip is-rejected"}>
+                          closed {fill.closedPnl}
+                        </span>
+                      </div>
+                      <small>
+                        fee {fill.fee} · {formatUtc(new Date(fill.time).toISOString())}
+                      </small>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="trade-note">No fills on this account yet.</p>
+              )}
+              <p className="trade-field-hint">
+                Source: Hyperliquid {network} public info endpoint · read-only. Positions and PnL
+                are the venue&apos;s values, not Klurien estimates.
+              </p>
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* -------------------------------------------------------- Mainnet */}
       <section className="trade-panel">
         <div className="trade-panel-head">
-          <span>MAINNET EXECUTION LOCK</span>
-          <em>HARD-LOCKED IN CODE</em>
+          <span>MAINNET EXECUTION AUTHORIZATION</span>
+          <em>{mainnetAuthorized ? "AUTHORIZED · OWNER OPERATED" : "NOT AUTHORIZED"}</em>
         </div>
         <p className="trade-note">
-          {mainnetNet?.reason ??
-            "Real-money mainnet execution is locked pending legal, security and operational review gates. No configuration setting can enable it."}
+          {mainnetAuthorized
+            ? "An explicit owner authorization is active for this account. Mainnet orders still require your wallet signature for every action. The review gates below remain external processes; authorization is a recorded owner decision, not a claim that they are complete."
+            : (mainnetNet?.reason ??
+              "Real-money mainnet execution requires an explicit owner authorization recorded for your account. No configuration setting can grant it.")}
         </p>
+        {mainnetAuth?.authorization ? (
+          <p className="trade-field-hint">
+            Authorized {formatUtc(mainnetAuth.authorization.authorized_at)} · scope{" "}
+            {mainnetAuth.authorization.scope} · acknowledged gates:{" "}
+            {mainnetAuth.authorization.acknowledged_gates.length > 0
+              ? mainnetAuth.authorization.acknowledged_gates.join(", ")
+              : "none"}
+            {mainnetAuth.authorization.note ? ` · ${mainnetAuth.authorization.note}` : ""}
+          </p>
+        ) : null}
         {mainnetGates.length > 0 ? (
           <details className="trade-gates">
             <summary>
@@ -1423,8 +1954,10 @@ export default function TradeRail({
           </details>
         ) : null}
         <p className="trade-note">
-          Testnet signing uses {venueTestnet?.sdk ?? "@nktkas/hyperliquid"} with direct wallet L1
-          actions. {capabilities?.disclosures[3] ?? "Testnet orders use mock funds and are not real-money trades."}
+          Signing uses {venueTestnet?.sdk ?? "@nktkas/hyperliquid"} with direct wallet L1 actions.
+          {isMainnet
+            ? " Mainnet orders move real funds; Klurien never holds them."
+            : " Testnet orders use mock funds and are not real-money trades."}
         </p>
       </section>
 

@@ -53,15 +53,19 @@ class Settings(BaseSettings):
     # Unset means the route refuses to run.
     cron_secret: str | None = None
 
-    # Non-custodial execution workflow. Testnet is enabled; real-money/mainnet
-    # execution stays hard-locked in app/services/execution/guard.py until the
-    # legal, security and operational review gates exist. No setting can
-    # unlock mainnet.
+    # Non-custodial execution workflow. Testnet is enabled by default.
+    # Real-money/mainnet execution requires an explicit per-user owner
+    # authorization recorded in the database (see guard.py); no environment
+    # setting can grant it. execution_mainnet_enabled is a disable-only kill
+    # switch for an authorized deployment.
     execution_testnet_enabled: bool = True
+    execution_mainnet_enabled: bool = True
     execution_hyperliquid_testnet_url: str = "https://api.hyperliquid-testnet.xyz"
+    execution_hyperliquid_mainnet_url: str = "https://api.hyperliquid.xyz"
     execution_http_timeout_s: float = 10.0
     execution_intent_ttl_s: int = 300
     execution_testnet_max_notional_usd: float = 10_000.0
+    execution_mainnet_max_notional_usd: float = 1_000.0
     wallet_challenge_ttl_s: int = 600
 
     # Optional providers are reported as not_configured when these are absent.

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import OrderIntent, OrderIntentEvent, User, WalletLink
 from app.services.auth import api_error
-from app.services.execution.contracts import VenueAdapter, VenueAdapterError
+from app.services.execution.contracts import PerpAsset, VenueAdapter, VenueAdapterError
 from app.services.execution.guard import assert_execution_allowed
 from app.services.execution.risk import (
     OrderRiskInput,
@@ -134,6 +134,49 @@ def expire_if_stale(db: Session, intent: OrderIntent) -> bool:
     return True
 
 
+def _mainnet_margin(
+    adapter: VenueAdapter,
+    wallet_address: str,
+    *,
+    notional: Decimal | None,
+    leverage: Decimal | None,
+    asset: PerpAsset | None,
+) -> tuple[Decimal | None, Decimal | None, str | None]:
+    """Read the owner's real venue account and compute free vs required margin.
+
+    Fails closed: any unreadable account state is returned as an error string
+    that the risk check turns into a rejection, never a pass.
+    """
+    required: Decimal | None = None
+    if notional is not None:
+        effective_leverage = leverage
+        if effective_leverage is None:
+            effective_leverage = Decimal(asset.max_leverage if asset is not None else 1)
+        if effective_leverage < 1:
+            effective_leverage = Decimal(1)
+        required = (notional / effective_leverage).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+
+    account_state = getattr(adapter, "account_state", None)
+    if account_state is None:
+        return None, required, "The venue adapter does not expose account state."
+    try:
+        payload = account_state(wallet_address)
+    except VenueAdapterError as exc:
+        return None, required, f"{exc.code}: {exc.message}"
+    state = payload.get("state") if isinstance(payload, dict) else None
+    summary = state.get("crossMarginSummary") if isinstance(state, dict) else None
+    if not isinstance(summary, dict):
+        return None, required, "Venue account state did not include a margin summary."
+    try:
+        account_value = Decimal(str(summary.get("accountValue")))
+        margin_used = Decimal(str(summary.get("totalMarginUsed")))
+    except Exception:  # noqa: BLE001 - invalid venue payload must fail closed
+        return None, required, "Venue account margin values were not numeric."
+    if not account_value.is_finite() or not margin_used.is_finite():
+        return None, required, "Venue account margin values were not finite."
+    return (account_value - margin_used), required, None
+
+
 def create_order_intent(
     db: Session,
     user: User,
@@ -153,7 +196,13 @@ def create_order_intent(
     leverage: Decimal | None,
     client_order_id: str | None,
 ) -> OrderIntent:
-    assert_execution_allowed(venue, network)
+    assert_execution_allowed(venue, network, db=db, user=user)
+    if order_type not in {"limit", "market"}:
+        raise api_error(422, "unsupported_order_type", f"Order type '{order_type}' is not supported.")
+    if order_type == "market":
+        # Hyperliquid has no native market order: it is an IOC limit at a
+        # marketable price, and the price is the user's worst acceptable fill.
+        time_in_force = "Ioc"
     wallet = _active_wallet(db, user, wallet_link_id)
     cloid = _normalize_cloid(client_order_id)
     duplicate = db.execute(
@@ -213,7 +262,24 @@ def create_order_intent(
     if effective_size is not None:
         notional = (effective_size * limit_price).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
 
-    max_notional = Decimal(str(settings.execution_testnet_max_notional_usd))
+    max_notional = Decimal(
+        str(
+            settings.execution_mainnet_max_notional_usd
+            if network == "mainnet"
+            else settings.execution_testnet_max_notional_usd
+        )
+    )
+    available_margin: Decimal | None = None
+    required_margin: Decimal | None = None
+    account_state_error: str | None = None
+    if network == "mainnet":
+        available_margin, required_margin, account_state_error = _mainnet_margin(
+            adapter,
+            wallet.address,
+            notional=notional,
+            leverage=leverage,
+            asset=asset,
+        )
     report = evaluate_order_risk(
         OrderRiskInput(
             asset=asset,
@@ -225,6 +291,10 @@ def create_order_intent(
             wallet_verified=wallet.revoked_at is None and wallet.verified_at is not None,
             network_allowed=True,
             asset_error=asset_error,
+            network=network,
+            available_margin_usd=available_margin,
+            required_margin_usd=required_margin,
+            account_state_error=account_state_error,
         )
     )
     status = "awaiting_signature" if report.passed else "rejected"
@@ -247,6 +317,7 @@ def create_order_intent(
             "available": True,
             "venue": venue,
             "network": network,
+            "order_type": order_type,
             "action": {"type": "order", "orders": [request], "grouping": "na"},
             "request": request,
             "cloid": cloid,
@@ -261,7 +332,7 @@ def create_order_intent(
                     "chainId": 1337,
                     "verifyingContract": "0x0000000000000000000000000000000000000000",
                 },
-                "is_testnet": True,
+                "is_testnet": network == "testnet",
                 "sdk": "@nktkas/hyperliquid",
                 "server_can_sign": False,
                 "signature_storage": "not_stored",
@@ -271,8 +342,20 @@ def create_order_intent(
                 "Klurien does not relay or submit the order; the browser sends it directly to the venue.",
                 "Requested leverage is a margin-preview input only; venue account leverage is unchanged "
                 "by this order action.",
-                "Testnet only: no real-money funds can move with this intent.",
-            ],
+                (
+                    "Testnet only: no real-money funds can move with this intent."
+                    if network == "testnet"
+                    else "MAINNET: this action moves real funds once signed and submitted by your wallet."
+                ),
+            ]
+            + (
+                [
+                    "Market order: signed as an IOC limit at the displayed worst acceptable price; "
+                    "unfilled size is cancelled by the venue."
+                ]
+                if order_type == "market"
+                else []
+            ),
         }
     else:
         action_preview = {
@@ -396,6 +479,83 @@ def cancel_order_intent(db: Session, user: User, intent_id: str) -> OrderIntent:
     _event(db, intent.id, "cancelled", user.id, {})
     db.commit()
     db.refresh(intent)
+    return intent
+
+
+def record_venue_cancel(
+    db: Session,
+    user: User,
+    intent_id: str,
+    *,
+    outcome: str,
+    venue_response: dict[str, Any],
+    adapter: VenueAdapter,
+) -> OrderIntent:
+    """Record the browser wallet's signed venue-side cancel and reconcile it.
+
+    The cancel itself is signed and submitted by the user's wallet; the server
+    only stores the reported outcome and verifies it against the venue's
+    public orderStatus by cloid.
+    """
+    intent = _get_owned_intent(db, user, intent_id, for_update=True)
+    if intent.status not in {"submitted", "confirmed_open", "submission_unknown"}:
+        raise api_error(
+            409,
+            "intent_not_cancellable_at_venue",
+            f"Intent is '{intent.status}' and has no venue order to cancel.",
+        )
+    if intent.venue_oid is None:
+        raise api_error(
+            409,
+            "venue_order_id_unknown",
+            "The venue order id is unknown. Reconcile the intent before cancelling.",
+        )
+    try:
+        encoded = json.dumps(venue_response, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        raise api_error(422, "invalid_venue_response", "venue_response must be a JSON object.") from exc
+    if len(encoded.encode("utf-8")) > MAX_VENUE_RESPONSE_BYTES:
+        raise api_error(413, "venue_response_too_large", "venue_response exceeds the 32 KB audit limit.")
+
+    cancel_status = {"ok": "reported_ok", "error": "reported_failed", "unknown": "unknown"}[outcome]
+    now = _now()
+    intent.cancel_status = cancel_status
+    intent.cancel_venue_response = venue_response
+    intent.cancel_reported_at = now
+    _event(
+        db,
+        intent.id,
+        "venue_cancel_reported",
+        user.id,
+        {
+            "outcome": outcome,
+            "cancel_status": cancel_status,
+            "oid": intent.venue_oid,
+            "cloid": intent.cloid,
+            "server_verified": False,
+        },
+    )
+    db.commit()
+    db.refresh(intent)
+
+    if outcome == "ok":
+        try:
+            intent = reconcile_intent(db, user, intent_id, adapter=adapter, _intent=intent)
+        except Exception:  # noqa: BLE001 - reported cancel stays recorded; reconcile is best effort
+            db.rollback()
+            return get_order_intent(db, user, intent_id)
+        if intent.status == "confirmed_closed":
+            intent.cancel_status = "confirmed_cancelled"
+            intent.cancel_reconciled_at = _now()
+            _event(
+                db,
+                intent.id,
+                "venue_cancel_confirmed",
+                user.id,
+                {"oid": intent.venue_oid, "cloid": intent.cloid},
+            )
+            db.commit()
+            db.refresh(intent)
     return intent
 
 
@@ -696,6 +856,12 @@ def intent_out(intent: OrderIntent, events: list[OrderIntentEvent] | None = None
         "reconciliation": intent.reconciliation,
         "reconciled_at": iso_utc(intent.reconciled_at),
         "submitted_at": iso_utc(intent.submitted_at),
+        "cancel": {
+            "status": intent.cancel_status,
+            "venue_response": intent.cancel_venue_response,
+            "reported_at": iso_utc(intent.cancel_reported_at),
+            "reconciled_at": iso_utc(intent.cancel_reconciled_at),
+        },
         "created_at": iso_utc(intent.created_at),
         "execution_path": {
             "signing": "user_browser_wallet_only",

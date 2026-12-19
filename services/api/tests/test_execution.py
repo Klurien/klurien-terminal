@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -39,17 +40,35 @@ class FakeAdapter:
         self.calls: list[str] = []
         self.cloid_override: str | None = None
         self.omit_cloid = False
-        self.mid = "44989.5"
+        self.mid_price = "44989.5"
         self.mid_error: VenueAdapterError | None = None
+        self.account_value = "100000"
+        self.account_margin_used = "0"
+        self.account_state_error: VenueAdapterError | None = None
 
-    def testnet_mid(self, symbol: str) -> VenueMid:
-        self.calls.append(f"testnet_mid:{symbol}")
+    def account_state(self, wallet_address: str) -> dict:
+        self.calls.append(f"account_state:{wallet_address}")
+        if self.account_state_error is not None:
+            raise self.account_state_error
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "state": {
+                "crossMarginSummary": {
+                    "accountValue": self.account_value,
+                    "totalMarginUsed": self.account_margin_used,
+                }
+            },
+        }
+
+    def mid(self, symbol: str) -> VenueMid:
+        self.calls.append(f"mid:{symbol}")
         if self.mid_error is not None:
             raise self.mid_error
         if "BTC" in symbol.upper():
             return VenueMid(
                 asset="BTC",
-                mid=self.mid,
+                mid=self.mid_price,
                 retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
             )
         raise VenueAdapterError(
@@ -168,7 +187,7 @@ def _create_intent(client: TestClient, wallet_id: str, **overrides: object) -> t
     return response.status_code, response.json()
 
 
-def test_execution_capabilities_report_testnet_enabled_and_mainnet_locked(
+def test_execution_capabilities_report_testnet_enabled_and_mainnet_gated(
     client: TestClient,
 ) -> None:
     response = client.get("/api/v1/execution/capabilities")
@@ -180,17 +199,18 @@ def test_execution_capabilities_report_testnet_enabled_and_mainnet_locked(
     networks = {item["id"]: item for item in data["networks"]}
     assert networks["testnet"]["enabled"] is True
     assert networks["mainnet"]["enabled"] is False
-    assert networks["mainnet"]["venues"] == []
+    assert networks["mainnet"]["authorization_required"] is True
+    assert networks["mainnet"]["venues"] == ["hyperliquid"]
     assert len(networks["mainnet"]["gates"]) >= 4
     assert all(gate["status"] == "pending" for gate in networks["mainnet"]["gates"])
-    assert data["guard"]["mainnet_approved"] is False
+    assert data["guard"]["mainnet_authorization_model"] == "explicit_per_user_owner_authorization"
     assert data["guard"]["config_can_unlock_mainnet"] is False
     venue = data["venues"][0]
     assert venue["id"] == "hyperliquid"
     assert venue["networks"]["testnet"]["enabled"] is True
     assert venue["networks"]["testnet"]["signing_mode"] == "direct_wallet_l1_action"
     assert venue["networks"]["mainnet"]["enabled"] is False
-    assert venue["networks"]["mainnet"]["wired"] is False
+    assert venue["networks"]["mainnet"]["wired"] is True
     assert any("never asks for seed phrases" in item for item in data["disclosures"])
 
 
@@ -212,7 +232,7 @@ def test_testnet_mid_reference_endpoint_reports_provenance(
     }
     assert body["meta"]["reference_only"] is True
     assert body["meta"]["server_can_sign"] is False
-    assert fake_adapter.calls[-1] == "testnet_mid:BTC-USD"
+    assert fake_adapter.calls[-1] == "mid:BTC-USD"
 
     missing = client.get("/api/v1/execution/venues/hyperliquid/testnet/mid", params={"symbol": "NOPE-USD"})
     assert missing.status_code == 422
@@ -246,12 +266,13 @@ def test_testnet_mid_respects_execution_kill_switch(
     response = client.get("/api/v1/execution/venues/hyperliquid/testnet/mid", params={"symbol": "BTC-USD"})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "testnet_execution_disabled"
-    assert not any(call.startswith("testnet_mid:") for call in fake_adapter.calls)
+    assert not any(call.startswith("mid:") for call in fake_adapter.calls)
 
 
 def test_mainnet_guard_cannot_be_unlocked_by_config(monkeypatch: pytest.MonkeyPatch) -> None:
     for flag in (True, False):
         monkeypatch.setattr(settings, "execution_testnet_enabled", flag)
+        monkeypatch.setattr(settings, "execution_mainnet_enabled", True)
         with pytest.raises(HTTPException) as exc:
             assert_execution_allowed("hyperliquid", "mainnet")
         assert exc.value.status_code == 403
@@ -269,6 +290,59 @@ def test_mainnet_guard_cannot_be_unlocked_by_config(monkeypatch: pytest.MonkeyPa
     assert venue_exc.value.detail["error"]["code"] == "unsupported_venue"
 
 
+def test_mainnet_authorization_gate_and_kill_switch(
+    client: TestClient,
+    db_session,
+    fake_adapter: FakeAdapter,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    email = unique_email("mainnet-owner")
+    body = register(client, email)
+    user_id = body["data"]["user"]["id"]
+    _, wallet = link_wallet(client)
+    user = db_session.get(User, uuid.UUID(user_id))
+    assert user is not None
+    user.role = "admin"
+    db_session.commit()
+
+    # No authorization: blocked before adapter resolution.
+    status, payload = _create_intent(client, wallet["id"], network="mainnet", notional_usd="100")
+    assert status == 403
+    assert payload["error"]["code"] == "mainnet_execution_locked"
+
+    grant = client.post(
+        "/api/v1/admin/mainnet-authorizations",
+        json={
+            "user_id": user_id,
+            "acknowledged_gates": ["legal_regulatory_review", "independent_security_audit"],
+            "note": "Owner-operated pilot with explicit risk acceptance.",
+        },
+    )
+    assert grant.status_code == 201, grant.text
+    authorization_id = grant.json()["data"]["authorization"]["id"]
+
+    status, payload = _create_intent(client, wallet["id"], network="mainnet", notional_usd="100")
+    assert status == 201, payload
+    intent = payload["data"]["intent"]
+    assert intent["status"] == "awaiting_signature"
+    assert intent["network"] == "mainnet"
+    assert intent["action_preview"]["signing"]["is_testnet"] is False
+    assert any(check["code"] == "account_margin" for check in intent["risk_checks"])
+
+    # A configuration flag can only disable an authorized deployment.
+    monkeypatch.setattr(settings, "execution_mainnet_enabled", False)
+    status, payload = _create_intent(client, wallet["id"], network="mainnet", notional_usd="100")
+    assert status == 403
+    assert payload["error"]["code"] == "mainnet_execution_disabled"
+    monkeypatch.setattr(settings, "execution_mainnet_enabled", True)
+
+    revoke = client.delete(f"/api/v1/admin/mainnet-authorizations/{authorization_id}")
+    assert revoke.status_code == 200, revoke.text
+    status, payload = _create_intent(client, wallet["id"], network="mainnet", notional_usd="100")
+    assert status == 403
+    assert payload["error"]["code"] == "mainnet_execution_locked"
+
+
 def test_mainnet_intent_is_blocked_before_adapter_resolution(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,6 +357,55 @@ def test_mainnet_intent_is_blocked_before_adapter_resolution(
     status, body = _create_intent(client, wallet["id"], network="mainnet")
     assert status == 403
     assert body["error"]["code"] == "mainnet_execution_locked"
+
+
+def test_market_order_forces_ioc_and_venue_cancel_reconciles(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client, unique_email("market"))
+    _, wallet = link_wallet(client)
+    status, payload = _create_intent(client, wallet["id"], order_type="market", time_in_force="Gtc")
+    assert status == 201, payload
+    intent = payload["data"]["intent"]
+    assert intent["status"] == "awaiting_signature"
+    assert intent["time_in_force"] == "Ioc"
+    assert intent["action_preview"]["request"]["t"] == {"limit": {"tif": "Ioc"}}
+    assert any("Market order" in note for note in intent["action_preview"]["notes"])
+
+    fake_adapter.statuses = ["open"]
+    submission = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={
+            "outcome": "ok",
+            "venue_response": {
+                "status": "ok",
+                "response": {"data": {"statuses": [{"resting": {"oid": 777}}]}},
+            },
+        },
+    )
+    assert submission.status_code == 200, submission.text
+    updated = submission.json()["data"]["intent"]
+    assert updated["status"] == "confirmed_open"
+    assert updated["venue_oid"] == 777
+
+    fake_adapter.statuses = ["canceled"]
+    cancelled = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/venue-cancel",
+        json={"outcome": "ok", "venue_response": {"status": "ok"}},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    result = cancelled.json()["data"]["intent"]
+    assert result["cancel"]["status"] == "confirmed_cancelled"
+    assert result["status"] == "confirmed_closed"
+
+
+def test_adapter_is_wired_for_both_networks() -> None:
+    from app.services.execution.adapters import get_adapter
+
+    assert get_adapter("hyperliquid", "testnet").network == "testnet"
+    mainnet = get_adapter("hyperliquid", "mainnet")
+    assert mainnet.network == "mainnet"
+    assert mainnet.base_url == settings.execution_hyperliquid_mainnet_url.rstrip("/")
 
 
 def test_wallet_link_requires_session_and_proves_address_ownership(client: TestClient) -> None:

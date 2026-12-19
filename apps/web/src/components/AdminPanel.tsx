@@ -9,6 +9,7 @@ import type {
   AdminFetchRecord,
   AdminOverviewEnvelope,
   AdminUser,
+  MainnetAuthorizationRecord,
 } from "@/lib/types";
 import Dialog from "./Dialog";
 
@@ -43,6 +44,11 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
   const [overview, setOverview] = useState<AdminOverviewEnvelope["data"] | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [fetches, setFetches] = useState<AdminFetchRecord[]>([]);
+  const [mainnetAuths, setMainnetAuths] = useState<MainnetAuthorizationRecord[]>([]);
+  const [grantUserId, setGrantUserId] = useState("");
+  const [grantNote, setGrantNote] = useState("");
+  const [acknowledgeGates, setAcknowledgeGates] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [audit, setAudit] = useState<AdminAuditEvent[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditAppendOnly, setAuditAppendOnly] = useState(true);
@@ -52,12 +58,19 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
   useEffect(() => {
     if (!open) return;
     let active = true;
-    Promise.all([api.adminOverview(), api.adminUsers(), api.adminFetches(), api.adminAudit(20)])
-      .then(([overviewResponse, usersResponse, fetchesResponse, auditResponse]) => {
+    Promise.all([
+      api.adminOverview(),
+      api.adminUsers(),
+      api.adminFetches(),
+      api.adminMainnetAuthorizations(),
+      api.adminAudit(20),
+    ])
+      .then(([overviewResponse, usersResponse, fetchesResponse, authResponse, auditResponse]) => {
         if (!active) return;
         setOverview(overviewResponse.data);
         setUsers(usersResponse.data.users);
         setFetches(fetchesResponse.data.fetches);
+        setMainnetAuths(authResponse.data.authorizations);
         setAudit(auditResponse.data.events);
         setAuditTotal(auditResponse.meta.total);
         setAuditAppendOnly(auditResponse.meta.append_only);
@@ -72,6 +85,55 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
   }, [open]);
 
   if (!open) return null;
+
+  const refreshMainnetAuths = async () => {
+    const [authResponse, auditResponse] = await Promise.all([
+      api.adminMainnetAuthorizations(),
+      api.adminAudit(20),
+    ]);
+    setMainnetAuths(authResponse.data.authorizations);
+    setAudit(auditResponse.data.events);
+  };
+
+  const grantMainnet = async () => {
+    if (!grantUserId || !acknowledgeGates || authBusy) return;
+    setAuthBusy(true);
+    setError(null);
+    try {
+      await api.adminGrantMainnetAuthorization({
+        user_id: grantUserId,
+        acknowledged_gates: [
+          "legal_regulatory_review",
+          "independent_security_audit",
+          "transaction_authorization_review",
+          "operational_readiness",
+          "venue_commercial_terms",
+        ],
+        ...(grantNote.trim() ? { note: grantNote.trim() } : {}),
+      });
+      setGrantNote("");
+      setAcknowledgeGates(false);
+      await refreshMainnetAuths();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not grant mainnet authorization.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const revokeMainnet = async (id: string) => {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setError(null);
+    try {
+      await api.adminRevokeMainnetAuthorization(id);
+      await refreshMainnetAuths();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Could not revoke mainnet authorization.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const updateUser = async (user: AdminUser, patch: { role?: string; is_active?: boolean }) => {
     if (busyId) return;
@@ -217,6 +279,80 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
               </div>
             </section>
           </div>
+
+          <section className="admin-section" aria-label="Mainnet execution authorization">
+            <div className="alert-column-head">
+              <span>MAINNET EXECUTION AUTHORIZATION</span>
+              <span>{mainnetAuths.length} active</span>
+            </div>
+            <p className="command-hint">
+              Real-money mainnet execution is off unless an explicit authorization is recorded
+              here. The environment can only disable it. Granting it acknowledges the external
+              review gates as pending; it does not claim they are complete.
+            </p>
+            <div className="admin-user-row">
+              <select
+                className="admin-select"
+                value={grantUserId}
+                onChange={(event) => setGrantUserId(event.target.value)}
+                aria-label="User to authorize for mainnet"
+              >
+                <option value="">Select user…</option>
+                {users.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.email}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="admin-note-input"
+                type="text"
+                value={grantNote}
+                maxLength={500}
+                placeholder="Owner risk-acceptance note (optional)"
+                onChange={(event) => setGrantNote(event.target.value)}
+              />
+              <label className="trade-check">
+                <input
+                  type="checkbox"
+                  checked={acknowledgeGates}
+                  onChange={(event) => setAcknowledgeGates(event.target.checked)}
+                />
+                <span>ACKNOWLEDGE PENDING GATES</span>
+              </label>
+              <button
+                className="workspace-action"
+                onClick={() => void grantMainnet()}
+                disabled={!grantUserId || !acknowledgeGates || authBusy}
+              >
+                {authBusy ? "WORKING…" : "AUTHORIZE MAINNET"}
+              </button>
+            </div>
+            <div className="admin-table">
+              {mainnetAuths.length === 0 ? (
+                <p className="command-hint alert-empty">No active mainnet authorization.</p>
+              ) : (
+                mainnetAuths.map((auth) => (
+                  <div className="admin-user-row" key={auth.id}>
+                    <div className="admin-user-main">
+                      <span className="admin-user-email">{auth.user_email ?? auth.user_id}</span>
+                      <span className="admin-user-sub">
+                        {auth.scope} · authorized {formatUtc(auth.authorized_at)}
+                        {auth.note ? ` · ${auth.note}` : ""}
+                      </span>
+                    </div>
+                    <button
+                      className="workspace-action is-danger"
+                      onClick={() => void revokeMainnet(auth.id)}
+                      disabled={authBusy}
+                    >
+                      REVOKE
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
 
           <section className="admin-section admin-audit" aria-label="Administrative audit log">
             <div className="alert-column-head">

@@ -1,4 +1,9 @@
-"""Hyperliquid public testnet adapter (read-only metadata and reconciliation)."""
+"""Hyperliquid public adapter (read-only metadata, account intelligence and reconciliation).
+
+The adapter is network-aware (testnet or mainnet) but remains read-only: it
+never signs, never holds keys and never submits an order. The user's browser
+wallet signs and submits L1 actions through the venue SDK.
+"""
 
 from __future__ import annotations
 
@@ -21,13 +26,15 @@ from app.services.execution.contracts import (
 from app.services.provenance import iso_utc
 
 _META_TTL_S = 60.0
-_META_CACHE: tuple[float, dict[str, Any], datetime] | None = None
+_META_CACHE: tuple[float, dict[str, Any], datetime, str] | None = None
 _META_LOCK = threading.Lock()
 
 # Short-lived cache for the all-mids public reference read.
 _MIDS_TTL_S = 2.0
 _MIDS_CACHE: tuple[float, dict[str, Any], datetime, str] | None = None
 _MIDS_LOCK = threading.Lock()
+
+SUPPORTED_NETWORKS = ("testnet", "mainnet")
 
 
 def clear_meta_cache() -> None:
@@ -63,7 +70,7 @@ def resolve_perp_asset(symbol: str, meta: dict[str, Any]) -> tuple[PerpAsset, di
     if not isinstance(universe, list):
         raise VenueAdapterError(
             "venue_invalid_metadata",
-            "Hyperliquid testnet metadata did not contain a universe list.",
+            "Hyperliquid metadata did not contain a universe list.",
             502,
         )
     candidates = _symbol_candidates(symbol)
@@ -89,12 +96,12 @@ def resolve_perp_asset(symbol: str, meta: dict[str, Any]) -> tuple[PerpAsset, di
         if len(matches) > 1:
             raise VenueAdapterError(
                 "asset_ambiguous",
-                f"Symbol '{symbol}' matches multiple Hyperliquid testnet markets.",
+                f"Symbol '{symbol}' matches multiple Hyperliquid markets.",
                 422,
             )
     raise VenueAdapterError(
         "asset_not_listed",
-        f"Hyperliquid testnet does not list '{symbol}' as a perpetual market.",
+        f"Hyperliquid does not list '{symbol}' as a perpetual market.",
         422,
     )
 
@@ -136,12 +143,12 @@ def resolve_mid(symbol: str, mids: dict[str, Any]) -> tuple[str, str]:
         if len(matches) > 1:
             raise VenueAdapterError(
                 "asset_ambiguous",
-                f"Symbol '{symbol}' matches multiple Hyperliquid testnet markets.",
+                f"Symbol '{symbol}' matches multiple Hyperliquid markets.",
                 422,
             )
     raise VenueAdapterError(
         "asset_not_listed",
-        f"Hyperliquid testnet reported no mid for '{symbol}'.",
+        f"Hyperliquid reported no mid for '{symbol}'.",
         422,
     )
 
@@ -166,49 +173,63 @@ def _entry_to_asset(index: int, entry: dict[str, Any]) -> PerpAsset:
     )
 
 
-class HyperliquidTestnetAdapter:
-    """Read-only adapter for Hyperliquid testnet public info.
+class HyperliquidAdapter:
+    """Read-only adapter for Hyperliquid public info, on testnet or mainnet.
 
     Submission is deliberately absent: the user's browser wallet signs and
     submits the action through the venue SDK. This adapter only reads public
-    ``meta`` and ``orderStatus`` data for previews and reconciliation.
+    ``meta``, ``allMids``, account, order and market data for previews,
+    reconciliation and account intelligence.
     """
 
     venue = "hyperliquid"
-    network = "testnet"
+
+    def __init__(self, network: str = "testnet") -> None:
+        if network not in SUPPORTED_NETWORKS:
+            raise VenueAdapterError(
+                "unsupported_network",
+                f"Hyperliquid adapter does not support network '{network}'.",
+                422,
+            )
+        self.network = network
 
     @property
     def base_url(self) -> str:
+        if self.network == "mainnet":
+            return settings.execution_hyperliquid_mainnet_url.rstrip("/")
         return settings.execution_hyperliquid_testnet_url.rstrip("/")
 
-    def _post_info(self, body: dict[str, Any]) -> dict[str, Any]:
+    def _request_info(self, body: dict[str, Any]) -> Any:
         url = f"{self.base_url}/info"
         try:
             response = httpx.post(url, json=body, timeout=settings.execution_http_timeout_s)
         except httpx.HTTPError as exc:
             raise VenueAdapterError(
                 "venue_unreachable",
-                f"Hyperliquid testnet info request failed ({type(exc).__name__}).",
+                f"Hyperliquid {self.network} info request failed ({type(exc).__name__}).",
                 502,
             ) from exc
         if response.status_code >= 400:
             raise VenueAdapterError(
                 "venue_error",
-                f"Hyperliquid testnet returned HTTP {response.status_code}.",
+                f"Hyperliquid {self.network} returned HTTP {response.status_code}.",
                 502,
             )
         try:
-            data = response.json()
+            return response.json()
         except ValueError as exc:
             raise VenueAdapterError(
                 "venue_invalid_response",
-                "Hyperliquid testnet returned non-JSON data.",
+                f"Hyperliquid {self.network} returned non-JSON data.",
                 502,
             ) from exc
+
+    def _post_info(self, body: dict[str, Any]) -> dict[str, Any]:
+        data = self._request_info(body)
         if not isinstance(data, dict):
             raise VenueAdapterError(
                 "venue_invalid_response",
-                "Hyperliquid testnet returned an unexpected payload.",
+                f"Hyperliquid {self.network} returned an unexpected payload.",
                 502,
             )
         return data
@@ -217,15 +238,17 @@ class HyperliquidTestnetAdapter:
         global _META_CACHE
         with _META_LOCK:
             now_mono = time.monotonic()
-            if _META_CACHE is not None and now_mono - _META_CACHE[0] < _META_TTL_S:
-                if _META_CACHE[1].get("_endpoint") == self.base_url:
-                    return _META_CACHE[1], _META_CACHE[2]
+            if (
+                _META_CACHE is not None
+                and now_mono - _META_CACHE[0] < _META_TTL_S
+                and _META_CACHE[3] == self.base_url
+            ):
+                return _META_CACHE[1], _META_CACHE[2]
         data = self._post_info({"type": "meta"})
         fetched_at = datetime.now(UTC)
-        fingerprint = {**data, "_endpoint": self.base_url}
         with _META_LOCK:
-            _META_CACHE = (time.monotonic(), fingerprint, fetched_at)
-        return fingerprint, fetched_at
+            _META_CACHE = (time.monotonic(), data, fetched_at, self.base_url)
+        return data, fetched_at
 
     def _mids(self) -> tuple[dict[str, Any], datetime]:
         global _MIDS_CACHE
@@ -243,7 +266,7 @@ class HyperliquidTestnetAdapter:
             _MIDS_CACHE = (time.monotonic(), data, fetched_at, self.base_url)
         return data, fetched_at
 
-    def testnet_mid(self, symbol: str) -> VenueMid:
+    def mid(self, symbol: str) -> VenueMid:
         mids, fetched_at = self._mids()
         asset, mid = resolve_mid(symbol, mids)
         return VenueMid(
@@ -264,6 +287,58 @@ class HyperliquidTestnetAdapter:
             endpoint=self.base_url,
             universe_size=len(universe) if isinstance(universe, list) else 0,
         )
+
+    def account_state(self, wallet_address: str) -> dict[str, Any]:
+        state = self._post_info({"type": "clearinghouseState", "user": wallet_address})
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "state": state,
+            "retrieved_at": iso_utc(datetime.now(UTC)),
+            "source": 'POST /info {type: "clearinghouseState"}',
+        }
+
+    def spot_state(self, wallet_address: str) -> dict[str, Any]:
+        state = self._post_info({"type": "spotClearinghouseState", "user": wallet_address})
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "state": state,
+            "retrieved_at": iso_utc(datetime.now(UTC)),
+            "source": 'POST /info {type: "spotClearinghouseState"}',
+        }
+
+    def open_orders(self, wallet_address: str) -> dict[str, Any]:
+        data = self._request_info({"type": "openOrders", "user": wallet_address})
+        orders = data if isinstance(data, list) else (data.get("orders") if isinstance(data, dict) else [])
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "orders": orders if isinstance(orders, list) else [],
+            "retrieved_at": iso_utc(datetime.now(UTC)),
+            "source": 'POST /info {type: "openOrders"}',
+        }
+
+    def user_fills(self, wallet_address: str) -> dict[str, Any]:
+        data = self._request_info({"type": "userFills", "user": wallet_address})
+        fills = data if isinstance(data, list) else (data.get("fills") if isinstance(data, dict) else [])
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "fills": fills if isinstance(fills, list) else [],
+            "retrieved_at": iso_utc(datetime.now(UTC)),
+            "source": 'POST /info {type: "userFills"}',
+        }
+
+    def l2_book(self, coin: str) -> dict[str, Any]:
+        book = self._post_info({"type": "l2Book", "coin": coin})
+        return {
+            "network": self.network,
+            "coin": coin,
+            "book": book,
+            "retrieved_at": iso_utc(datetime.now(UTC)),
+            "source": 'POST /info {type: "l2Book"}',
+        }
 
     def order_status(self, wallet_address: str, cloid: str, oid: int | None = None) -> VenueOrderStatus:
         # Always query by the intent's cloid, never by a browser-reported oid:
@@ -305,3 +380,9 @@ class HyperliquidTestnetAdapter:
             "source": meta.source,
             "universe_size": meta.universe_size,
         }
+
+
+# Backwards-compatible name for callers that only ever used testnet.
+class HyperliquidTestnetAdapter(HyperliquidAdapter):
+    def __init__(self) -> None:
+        super().__init__("testnet")

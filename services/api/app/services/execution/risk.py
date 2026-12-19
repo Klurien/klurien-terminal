@@ -28,6 +28,10 @@ class OrderRiskInput:
     wallet_verified: bool
     network_allowed: bool
     asset_error: str | None = None
+    network: str = "testnet"
+    available_margin_usd: Decimal | None = None
+    required_margin_usd: Decimal | None = None
+    account_state_error: str | None = None
 
 
 def decimal_places(value: Decimal) -> int:
@@ -183,25 +187,45 @@ def evaluate_order_risk(inp: OrderRiskInput) -> RiskReport:
     if notional is None:
         min_detail = "Notional is unavailable because size could not be computed."
     elif min_ok:
-        min_detail = f"Notional ${decimal_to_wire(notional)} meets the $10 venue/testnet minimum."
+        min_detail = f"Notional ${decimal_to_wire(notional)} meets the $10 venue minimum."
     else:
         min_detail = f"Notional ${decimal_to_wire(notional)} is below the $10.00 minimum order value."
     add("min_notional", "Minimum notional ($10)", min_ok, min_detail)
 
+    cap_label = "Mainnet notional cap" if inp.network == "mainnet" else "Testnet notional cap"
     cap_ok = notional is not None and notional <= inp.max_notional_usd
     if notional is None:
         cap_detail = "Notional is unavailable because size could not be computed."
     elif cap_ok:
         cap_detail = (
-            f"Notional ${decimal_to_wire(notional)} is within the testnet safety cap "
+            f"Notional ${decimal_to_wire(notional)} is within the {inp.network} safety cap "
             f"${decimal_to_wire(inp.max_notional_usd)}."
         )
     else:
         cap_detail = (
-            f"Notional ${decimal_to_wire(notional)} exceeds the testnet safety cap "
+            f"Notional ${decimal_to_wire(notional)} exceeds the {inp.network} safety cap "
             f"${decimal_to_wire(inp.max_notional_usd)}."
         )
-    add("notional_cap", "Testnet notional cap", cap_ok, cap_detail)
+    add("notional_cap", cap_label, cap_ok, cap_detail)
+
+    # Real-money orders additionally require enough free margin on the
+    # signed-in owner's actual venue account. The check fails closed when the
+    # account state cannot be read.
+    if inp.network == "mainnet":
+        if inp.account_state_error:
+            margin_ok = False
+            margin_detail = f"Venue account state unavailable: {inp.account_state_error}"
+        elif inp.available_margin_usd is None or inp.required_margin_usd is None:
+            margin_ok = False
+            margin_detail = "Available or required margin could not be computed."
+        else:
+            margin_ok = inp.available_margin_usd >= inp.required_margin_usd
+            margin_detail = (
+                f"Available margin ${decimal_to_wire(inp.available_margin_usd)} "
+                f"{'covers' if margin_ok else 'is below'} the required "
+                f"${decimal_to_wire(inp.required_margin_usd)} for this order."
+            )
+        add("account_margin", "Mainnet account margin", margin_ok, margin_detail)
 
     # Leverage is a preview/risk input; the order action itself does not change
     # the account's leverage setting on Hyperliquid.

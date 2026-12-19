@@ -26,6 +26,9 @@ import type {
   CryptoOverviewEnvelope,
   ExecutionCapabilitiesEnvelope,
   HealthEnvelope,
+  MainnetAuthorizationEnvelope,
+  MainnetAuthorizationRecord,
+  MainnetAuthorizationsEnvelope,
   OhlcvEnvelope,
   OrderIntentEnvelope,
   OrderIntentsEnvelope,
@@ -38,7 +41,8 @@ import type {
   QuotesEnvelope,
   QuoteEnvelope,
   SearchEnvelope,
-  TestnetMidEnvelope,
+  VenueAccountEnvelope,
+  VenueMidEnvelope,
   WalletChallengeEnvelope,
   WalletEnvelope,
   WalletsEnvelope,
@@ -478,6 +482,37 @@ export const api = {
     return request<AdminFetchesEnvelope>("GET", "/api/v1/admin/fetches", { signal });
   },
 
+  adminMainnetAuthorizations(
+    includeRevoked = false,
+    signal?: AbortSignal,
+  ): Promise<MainnetAuthorizationsEnvelope> {
+    return request<MainnetAuthorizationsEnvelope>("GET", "/api/v1/admin/mainnet-authorizations", {
+      params: { include_revoked: String(includeRevoked) },
+      signal,
+    });
+  },
+
+  adminGrantMainnetAuthorization(payload: {
+    user_id: string;
+    acknowledged_gates: string[];
+    note?: string;
+  }): Promise<{ data: { authorization: MainnetAuthorizationRecord }; meta: Record<string, unknown> }> {
+    return request<{ data: { authorization: MainnetAuthorizationRecord }; meta: Record<string, unknown> }>(
+      "POST",
+      "/api/v1/admin/mainnet-authorizations",
+      { body: payload },
+    );
+  },
+
+  adminRevokeMainnetAuthorization(
+    id: string,
+  ): Promise<{ data: { authorization: MainnetAuthorizationRecord }; meta: Record<string, unknown> }> {
+    return request<{ data: { authorization: MainnetAuthorizationRecord }; meta: Record<string, unknown> }>(
+      "DELETE",
+      `/api/v1/admin/mainnet-authorizations/${id}`,
+    );
+  },
+
   adminAudit(
     limit = 20,
     offset = 0,
@@ -587,9 +622,31 @@ export const api = {
     });
   },
 
-  testnetMid(symbol: string, signal?: AbortSignal): Promise<TestnetMidEnvelope> {
-    return request<TestnetMidEnvelope>("GET", "/api/v1/execution/venues/hyperliquid/testnet/mid", {
-      params: { symbol },
+  venueMid(
+    symbol: string,
+    network: "testnet" | "mainnet" = "testnet",
+    signal?: AbortSignal,
+  ): Promise<VenueMidEnvelope> {
+    return request<VenueMidEnvelope>(
+      "GET",
+      `/api/v1/execution/venues/hyperliquid/${network}/mid`,
+      { params: { symbol }, signal },
+    );
+  },
+
+  mainnetAuthorization(signal?: AbortSignal): Promise<MainnetAuthorizationEnvelope> {
+    return request<MainnetAuthorizationEnvelope>("GET", "/api/v1/execution/mainnet-authorization", {
+      signal,
+    });
+  },
+
+  venueAccount(
+    walletLinkId: string,
+    network: "testnet" | "mainnet",
+    signal?: AbortSignal,
+  ): Promise<VenueAccountEnvelope> {
+    return request<VenueAccountEnvelope>("GET", "/api/v1/execution/account", {
+      params: { wallet_link_id: walletLinkId, network },
       signal,
     });
   },
@@ -631,6 +688,18 @@ export const api = {
     return request<OrderIntentEnvelope>(
       "POST",
       `/api/v1/execution/order-intents/${encodeURIComponent(id)}/cancel`,
+    );
+  },
+
+  venueCancelOrderIntent(
+    id: string,
+    outcome: "ok" | "error" | "unknown",
+    venueResponse: Record<string, unknown>,
+  ): Promise<OrderIntentEnvelope> {
+    return request<OrderIntentEnvelope>(
+      "POST",
+      `/api/v1/execution/order-intents/${encodeURIComponent(id)}/venue-cancel`,
+      { body: { outcome, venue_response: venueResponse } },
     );
   },
 

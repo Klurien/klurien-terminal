@@ -8534,3 +8534,40 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------- execution order book */
+.trade-book {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-family: var(--font-mono);
+  font-size: 8px;
+}
+
+.trade-book-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.trade-book-row.is-ask {
+  background: rgba(224, 90, 95, 0.06);
+  color: #d88387;
+}
+
+.trade-book-row.is-bid {
+  background: rgba(63, 191, 143, 0.06);
+  color: var(--up);
+}
+
+.trade-book-row b {
+  font-weight: 500;
+}
+
+.trade-book-mid {
+  padding: 2px 5px;
+  border-block: 1px solid #1d2025;
+  color: var(--fg);
+  text-align: center;
+}

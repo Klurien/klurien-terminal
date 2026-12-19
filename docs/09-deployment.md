@@ -88,22 +88,27 @@ Set on the Vercel project (Neon injects the database ones):
 | `ALLOW_OPEN_REGISTRATION` | `true` (current) | Set `false` for invite-only deployments |
 | `CRON_SECRET` | random 16+ char secret | Guards `GET/POST /api/v1/internal/alerts/evaluate`; unset disables it |
 
-Non-custodial execution defaults (testnet only; no setting unlocks mainnet):
+Non-custodial execution defaults. Mainnet is granted per user in Admin Center
+and audited; no environment setting can grant it (only disable it):
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `EXECUTION_TESTNET_ENABLED` | `true` | Kill switch for creating/submitting testnet intents and venue reads |
+| `EXECUTION_MAINNET_ENABLED` | `true` | Disable-only kill switch for an already authorized mainnet deployment |
 | `EXECUTION_HYPERLIQUID_TESTNET_URL` | `https://api.hyperliquid-testnet.xyz` | Hyperliquid testnet `/info` base URL |
+| `EXECUTION_HYPERLIQUID_MAINNET_URL` | `https://api.hyperliquid.xyz` | Hyperliquid mainnet `/info` base URL |
 | `EXECUTION_HTTP_TIMEOUT_S` | `10` | Venue read timeout |
 | `EXECUTION_INTENT_TTL_S` | `300` | Unsigned order-intent lifetime |
 | `EXECUTION_TESTNET_MAX_NOTIONAL_USD` | `10000` | Testnet safety cap |
+| `EXECUTION_MAINNET_MAX_NOTIONAL_USD` | `1000` | Mainnet safety cap per order |
 | `WALLET_CHALLENGE_TTL_S` | `600` | Wallet ownership challenge lifetime |
 
 The `@nktkas/hyperliquid` SDK is bundled only in the browser bundle and talks to
-Hyperliquid testnet directly when the user signs; the API never signs or
-submits. Mainnet/real-money execution is hard-locked in code and the database
-and requires legal, security and operational review gates before any change (see
-[12-execution-architecture.md](12-execution-architecture.md)).
+the selected Hyperliquid network directly when the user signs; the API never
+signs or submits. Real-money mainnet execution additionally requires an
+explicit per-user owner authorization recorded in `mainnet_authorizations`;
+the environment can only disable it. The external review gates remain listed in
+[12-execution-architecture.md](12-execution-architecture.md).
 
 No provider secret is exposed to the browser: all provider calls happen in the
 FastAPI service.
@@ -141,8 +146,10 @@ table from an unapplied migration returns a 500 (observed once with
 `research_runs`). The verification step after every deploy is therefore:
 apply migrations, then smoke-test the new endpoint against production.
 
-Current migration check: `012_auth_hardening.sql` (`sessions.csrf_token` and
-`admin_audit_events`) on top of `011_execution.sql` (wallet links, order
+Current migration check: `013_mainnet_authorization.sql` (mainnet
+authorizations, network/order-type constraints, venue-cancel columns,
+append-only execution events) on top of `012_auth_hardening.sql`
+(`sessions.csrf_token` and `admin_audit_events`) and `011_execution.sql` (wallet links, order
 intents). Apply both from an operator machine with the unpooled URL before
 deploying the API code:
 
@@ -150,7 +157,7 @@ deploying the API code:
 cd services/api
 DATABASE_URL="<unpooled url>" AUTO_MIGRATE=true .venv/bin/python -m app.seed
 # then confirm:
-psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version in ('011_execution','012_auth_hardening')"
+psql "$DATABASE_URL_UNPOOLED" -c "select version from schema_migrations where version in ('011_execution','012_auth_hardening','013_mainnet_authorization')"
 ```
 
 Then verify in production:

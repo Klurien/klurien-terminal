@@ -15,6 +15,7 @@ from app.models import (
     AlertEvent,
     ApiKey,
     BarSet,
+    MainnetAuthorization,
     PriceBar,
     ProviderFetch,
     SavedWorkspace,
@@ -22,7 +23,7 @@ from app.models import (
     UserSession,
     Watchlist,
 )
-from app.schemas import AdminEnvelope, AdminUserPatch
+from app.schemas import AdminEnvelope, AdminUserPatch, MainnetAuthorizationCreate
 from app.services.admin_audit import audit_event_out, record_admin_event
 from app.services.auth import api_error, get_admin_user
 from app.services.provenance import iso_utc
@@ -38,6 +39,20 @@ def _user_out(user: User) -> dict:
         "role": user.role,
         "is_active": user.is_active,
         "created_at": iso_utc(user.created_at) or "",
+    }
+
+
+def _mainnet_authorization_out(row: MainnetAuthorization, user: User | None = None) -> dict:
+    return {
+        "id": str(row.id),
+        "user_id": str(row.user_id),
+        "user_email": user.email if user is not None else None,
+        "scope": row.scope,
+        "acknowledged_gates": row.acknowledged_gates or [],
+        "note": row.note,
+        "created_by": str(row.created_by) if row.created_by else None,
+        "authorized_at": iso_utc(row.authorized_at),
+        "revoked_at": iso_utc(row.revoked_at),
     }
 
 
@@ -184,6 +199,128 @@ def update_user(
     return {
         "data": {"user": _user_out(target)},
         "meta": {"served_at": iso_utc(datetime.now(UTC)), "changed": True},
+    }
+
+
+@router.get(
+    "/mainnet-authorizations",
+    response_model=AdminEnvelope,
+    summary="List mainnet execution authorizations",
+)
+def list_mainnet_authorizations(
+    include_revoked: bool = Query(default=False),
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    statement = select(MainnetAuthorization).order_by(MainnetAuthorization.authorized_at.desc())
+    if not include_revoked:
+        statement = statement.where(MainnetAuthorization.revoked_at.is_(None))
+    rows = db.execute(statement.limit(200)).scalars().all()
+    user_ids = {row.user_id for row in rows}
+    users = (
+        {user.id: user for user in db.execute(select(User).where(User.id.in_(user_ids))).scalars()}
+        if user_ids
+        else {}
+    )
+    return {
+        "data": {"authorizations": [_mainnet_authorization_out(row, users.get(row.user_id)) for row in rows]},
+        "meta": {"served_at": iso_utc(datetime.now(UTC)), "count": len(rows)},
+    }
+
+
+@router.post(
+    "/mainnet-authorizations",
+    response_model=AdminEnvelope,
+    status_code=201,
+    summary="Authorize a user for real-money mainnet execution",
+)
+def create_mainnet_authorization(
+    payload: MainnetAuthorizationCreate,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        target_id = uuid.UUID(payload.user_id)
+    except ValueError as exc:
+        raise api_error(404, "user_not_found", "User not found.") from exc
+    target = db.get(User, target_id)
+    if target is None:
+        raise api_error(404, "user_not_found", "User not found.")
+    existing = db.execute(
+        select(MainnetAuthorization).where(
+            MainnetAuthorization.user_id == target.id,
+            MainnetAuthorization.revoked_at.is_(None),
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise api_error(
+            409,
+            "mainnet_already_authorized",
+            "This user already has an active mainnet authorization.",
+        )
+    authorization = MainnetAuthorization(
+        user_id=target.id,
+        scope="owner_operated",
+        acknowledged_gates=payload.acknowledged_gates,
+        note=payload.note,
+        created_by=admin.id,
+    )
+    db.add(authorization)
+    db.flush()
+    record_admin_event(
+        db,
+        action="execution.mainnet_authorized",
+        actor=admin,
+        target=target,
+        payload={
+            "authorization_id": str(authorization.id),
+            "scope": authorization.scope,
+            "acknowledged_gates": payload.acknowledged_gates,
+            "note": payload.note,
+        },
+    )
+    db.commit()
+    db.refresh(authorization)
+    return {
+        "data": {"authorization": _mainnet_authorization_out(authorization, target)},
+        "meta": {"served_at": iso_utc(datetime.now(UTC))},
+    }
+
+
+@router.delete(
+    "/mainnet-authorizations/{authorization_id}",
+    response_model=AdminEnvelope,
+    summary="Revoke a mainnet execution authorization",
+)
+def revoke_mainnet_authorization(
+    authorization_id: str,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        identifier = uuid.UUID(authorization_id)
+    except ValueError as exc:
+        raise api_error(404, "authorization_not_found", "Authorization not found.") from exc
+    authorization = db.get(MainnetAuthorization, identifier)
+    if authorization is None:
+        raise api_error(404, "authorization_not_found", "Authorization not found.")
+    if authorization.revoked_at is not None:
+        raise api_error(409, "authorization_already_revoked", "Authorization is already revoked.")
+    target = db.get(User, authorization.user_id)
+    authorization.revoked_at = datetime.now(UTC)
+    authorization.revoked_by = admin.id
+    record_admin_event(
+        db,
+        action="execution.mainnet_revoked",
+        actor=admin,
+        target=target,
+        payload={"authorization_id": str(authorization.id)},
+    )
+    db.commit()
+    db.refresh(authorization)
+    return {
+        "data": {"authorization": _mainnet_authorization_out(authorization, target)},
+        "meta": {"served_at": iso_utc(datetime.now(UTC))},
     }
 
 

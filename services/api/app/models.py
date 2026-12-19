@@ -519,11 +519,45 @@ class OrderIntent(Base):
     reconciliation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_status: Mapped[str | None] = mapped_column(Text)
+    cancel_venue_response: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    cancel_reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+
+class MainnetAuthorization(Base):
+    """Explicit owner authorization for real-money mainnet execution.
+
+    There is no environment flag that can create one of these rows: they are
+    written only by an administrator through an audited endpoint. The row
+    records which review gates the owner acknowledged as pending.
+    """
+
+    __tablename__ = "mainnet_authorizations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    scope: Mapped[str] = mapped_column(Text, nullable=False, default="owner_operated")
+    acknowledged_gates: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"))
+    authorized_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
     )
 
 

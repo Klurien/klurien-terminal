@@ -944,6 +944,23 @@ export interface AdminFetchesEnvelope {
   meta: { count: number; limit: number; status: string | null };
 }
 
+export interface MainnetAuthorizationRecord {
+  id: string;
+  user_id: string;
+  user_email: string | null;
+  scope: string;
+  acknowledged_gates: string[];
+  note: string | null;
+  created_by: string | null;
+  authorized_at: string;
+  revoked_at: string | null;
+}
+
+export interface MainnetAuthorizationsEnvelope {
+  data: { authorizations: MainnetAuthorizationRecord[] };
+  meta: Record<string, unknown>;
+}
+
 /* --------------------------------------------------------------------- alerts */
 
 export type AlertKind =
@@ -1122,6 +1139,8 @@ export interface ExecutionNetworkCapability {
   id: "testnet" | "mainnet";
   label: string;
   enabled: boolean;
+  available_with_authorization?: boolean;
+  authorization_required?: boolean;
   reason: string | null;
   venues: string[];
   gates?: ExecutionGate[];
@@ -1129,6 +1148,7 @@ export interface ExecutionNetworkCapability {
 
 export interface ExecutionVenueNetwork {
   enabled: boolean;
+  available_with_authorization?: boolean;
   endpoint?: string | null;
   participant?: string;
   account_requirement?: string;
@@ -1164,15 +1184,18 @@ export interface ExecutionCapabilities {
   time_in_force: string[];
   risk_limits: {
     testnet_max_notional_usd: number;
+    mainnet_max_notional_usd?: number;
     min_notional_usd: number;
     intent_ttl_s: number;
     leverage_note: string;
   };
   guard: {
-    mainnet_approved: boolean;
+    mainnet_authorization_model: string;
     config_can_unlock_mainnet: boolean;
     database_constraint: string;
     reference: string;
+    deployment_kill_switch?: string;
+    authorization_table?: string;
   };
   disclosures: string[];
 }
@@ -1182,19 +1205,97 @@ export interface ExecutionCapabilitiesEnvelope {
   meta: Record<string, unknown>;
 }
 
-export interface TestnetMid {
+export interface VenueMid {
   venue: "hyperliquid";
-  network: "testnet";
+  network: "testnet" | "mainnet";
   symbol: string;
   asset: string;
   mid: string;
   source: string;
   retrieved_at: string;
-  funds: "mock";
+  funds: "mock" | "real";
 }
 
-export interface TestnetMidEnvelope {
-  data: TestnetMid;
+export interface VenueMidEnvelope {
+  data: VenueMid;
+  meta: Record<string, unknown>;
+}
+
+export interface MainnetAuthorizationStatus {
+  authorized: boolean;
+  authorization: {
+    id: string;
+    scope: string;
+    acknowledged_gates: string[];
+    note: string | null;
+    authorized_at: string;
+  } | null;
+  deployment_enabled: boolean;
+  gates: ExecutionGate[];
+  limits: {
+    mainnet_max_notional_usd: number;
+    intent_ttl_s: number;
+  };
+}
+
+export interface MainnetAuthorizationEnvelope {
+  data: MainnetAuthorizationStatus;
+  meta: Record<string, unknown>;
+}
+
+export interface VenueAccountEnvelope {
+  data: {
+    wallet: { link_id: string; address: string };
+    network: "testnet" | "mainnet";
+    perps: Record<string, unknown> & {
+      state: {
+        marginSummary?: { accountValue?: string; totalMarginUsed?: string };
+        crossMarginSummary?: { accountValue?: string; totalMarginUsed?: string };
+        withdrawable?: string;
+        assetPositions?: Array<{
+          position: {
+            coin: string;
+            szi: string;
+            entryPx?: string | null;
+            positionValue: string;
+            unrealizedPnl: string;
+            returnOnEquity?: string;
+            liquidationPx?: string | null;
+            marginUsed?: string;
+            leverage?: { type: string; value: number };
+          };
+        }>;
+      };
+    };
+    spot: Record<string, unknown> & {
+      state: {
+        balances?: Array<{ coin: string; hold: string; total: string; entryNtl?: string }>;
+      };
+    };
+    open_orders: Record<string, unknown> & {
+      orders: Array<{
+        coin: string;
+        oid: number;
+        side: string;
+        sz: string;
+        limitPx: string;
+        timestamp: number;
+      }>;
+    };
+    fills: Record<string, unknown> & {
+      fills: Array<{
+        coin: string;
+        oid: number;
+        side: string;
+        sz: string;
+        px: string;
+        closedPnl: string;
+        fee: string;
+        time: number;
+        dir?: string;
+      }>;
+    };
+  };
   meta: Record<string, unknown>;
 }
 
@@ -1293,7 +1394,7 @@ export interface OrderIntent {
   venue_asset: string | null;
   asset_index: number | null;
   side: OrderSide;
-  order_type: "limit";
+  order_type: "limit" | "market";
   time_in_force: TimeInForce;
   size: string | null;
   limit_price: string;
@@ -1314,6 +1415,12 @@ export interface OrderIntent {
   reconciliation: OrderReconciliation | null;
   reconciled_at: string | null;
   submitted_at: string | null;
+  cancel: {
+    status: "reported_ok" | "reported_failed" | "unknown" | "confirmed_cancelled" | null;
+    venue_response: Record<string, unknown> | null;
+    reported_at: string | null;
+    reconciled_at: string | null;
+  };
   created_at: string;
   execution_path: {
     signing: string;
@@ -1331,7 +1438,7 @@ export interface CreateOrderIntentRequest {
   wallet_link_id: string;
   symbol: string;
   side: OrderSide;
-  order_type?: "limit";
+  order_type?: "limit" | "market";
   time_in_force?: TimeInForce;
   size?: string;
   notional_usd?: string;

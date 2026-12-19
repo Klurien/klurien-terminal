@@ -1,29 +1,31 @@
-"""Execution capability declaration and hard mainnet feature lock.
+"""Execution capability declaration and mainnet authorization gate.
 
 Six concerns stay separate in this package:
 
 1. wallet connectivity  -> ``wallets.py`` (public address ownership proof)
 2. authentication       -> existing sessions / API keys (never used for signing)
 3. transaction authorization -> user's wallet signs typed data in the browser
-4. execution infrastructure  -> ``adapters.py`` / ``hyperliquid.py`` (testnet)
+4. execution infrastructure  -> ``adapters.py`` / ``hyperliquid.py`` (read-only, both networks)
 5. account intelligence      -> public read-only account endpoints
 6. execution interface       -> API routes and the Trade/Wallet UI
 
-Mainnet real-money submission is not a configuration toggle. It is locked in
-code here and by the ``order_intents.network = 'testnet'`` database constraint.
-Unlocking it requires a reviewed code change, completion of the gates below,
-and a forward migration.
+Mainnet real-money submission is not a configuration toggle. It requires an
+explicit, audited per-user owner authorization stored in the database
+(``mainnet_authorizations``); an environment variable can only *disable* it.
+Mainnet also remains bounded by the review gates below, which are external
+processes rather than code.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from app.config import settings
-from app.services.auth import api_error
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-# Code-level gate. No environment variable can make this True.
-MAINNET_EXECUTION_APPROVED = False
+from app.config import settings
+from app.models import MainnetAuthorization, User
+from app.services.auth import api_error
 
 MAINNET_REVIEW_GATES: tuple[dict[str, str], ...] = (
     {
@@ -82,18 +84,49 @@ VENUES: dict[str, dict[str, Any]] = {
 }
 
 
-def assert_execution_allowed(venue: str, network: str) -> None:
-    """Reject unsupported venues and always lock mainnet real-money execution."""
+def active_mainnet_authorization(db: Session, user: User) -> MainnetAuthorization | None:
+    """Return the caller's active mainnet authorization, if any."""
+    return db.execute(
+        select(MainnetAuthorization)
+        .where(
+            MainnetAuthorization.user_id == user.id,
+            MainnetAuthorization.revoked_at.is_(None),
+        )
+        .order_by(MainnetAuthorization.authorized_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def assert_execution_allowed(
+    venue: str,
+    network: str,
+    *,
+    db: Session | None = None,
+    user: User | None = None,
+) -> None:
+    """Reject unsupported venues and enforce network execution gates.
+
+    Mainnet requires an active per-user owner authorization. There is no
+    environment flag that grants it; ``EXECUTION_MAINNET_ENABLED`` can only
+    turn an already-authorized deployment off.
+    """
     if venue not in VENUES:
         raise api_error(422, "unsupported_venue", f"Venue '{venue}' is not supported.")
     if network == "mainnet":
-        # Deliberately independent of settings: there is no env flag to bypass.
-        raise api_error(
-            403,
-            "mainnet_execution_locked",
-            "Real-money mainnet execution is locked pending legal, security and operational "
-            "review gates. Testnet workflows are available.",
-        )
+        if not settings.execution_mainnet_enabled:
+            raise api_error(
+                403,
+                "mainnet_execution_disabled",
+                "Mainnet execution is disabled by the deployment kill switch.",
+            )
+        if db is None or user is None or active_mainnet_authorization(db, user) is None:
+            raise api_error(
+                403,
+                "mainnet_execution_locked",
+                "Real-money mainnet execution requires an explicit owner authorization "
+                "recorded for your account. Testnet workflows remain available.",
+            )
+        return
     if network != "testnet":
         raise api_error(422, "unsupported_network", f"Network '{network}' is not supported.")
     if not settings.execution_testnet_enabled:
@@ -105,8 +138,14 @@ def assert_execution_allowed(venue: str, network: str) -> None:
 
 
 def execution_capabilities() -> dict[str, Any]:
-    """Public capability declaration consumed by the terminal UI."""
+    """Public capability declaration consumed by the terminal UI.
+
+    Mainnet is never reported as enabled anonymously. A signed-in owner with an
+    active authorization sees the real state through
+    ``GET /api/v1/execution/mainnet-authorization``.
+    """
     testnet_enabled = bool(settings.execution_testnet_enabled)
+    mainnet_switch = bool(settings.execution_mainnet_enabled)
     return {
         "custody": "non_custodial",
         "stores_private_keys": False,
@@ -114,7 +153,7 @@ def execution_capabilities() -> dict[str, Any]:
         "signing": {
             "model": "user_wallet_only",
             "standard": "EIP-712 typed data / EIP-191 ownership proof",
-            "agent_keys": "not_used_in_testnet_workflow",
+            "agent_keys": "not_used",
         },
         "networks": [
             {
@@ -128,11 +167,15 @@ def execution_capabilities() -> dict[str, Any]:
                 "id": "mainnet",
                 "label": "Mainnet",
                 "enabled": False,
+                "available_with_authorization": mainnet_switch,
+                "authorization_required": True,
                 "reason": (
-                    "Real-money mainnet execution is hard-locked in code pending review gates. "
-                    "No configuration setting can enable it."
+                    "Real-money mainnet execution requires an explicit per-user owner "
+                    "authorization. There is no configuration setting that grants it."
+                    if mainnet_switch
+                    else "Mainnet execution is disabled by the deployment kill switch."
                 ),
-                "venues": [],
+                "venues": ["hyperliquid"] if mainnet_switch else [],
                 "gates": [dict(gate) for gate in MAINNET_REVIEW_GATES],
             },
         ],
@@ -160,26 +203,33 @@ def execution_capabilities() -> dict[str, Any]:
                     },
                     "mainnet": {
                         "enabled": False,
-                        "endpoint": None,
-                        "wired": False,
+                        "available_with_authorization": mainnet_switch,
+                        "endpoint": (settings.execution_hyperliquid_mainnet_url if mainnet_switch else None),
+                        "wired": True,
+                        "signing_mode": "direct_wallet_l1_action",
+                        "sdk": "@nktkas/hyperliquid",
                     },
                 },
             }
         ],
-        "order_types": ["limit"],
+        "order_types": ["limit", "market"],
         "time_in_force": ["Gtc", "Ioc", "Alo"],
         "risk_limits": {
             "testnet_max_notional_usd": float(settings.execution_testnet_max_notional_usd),
+            "mainnet_max_notional_usd": float(settings.execution_mainnet_max_notional_usd),
             "min_notional_usd": 10.0,
             "intent_ttl_s": settings.execution_intent_ttl_s,
             "leverage_note": (
-                "Leverage is a margin-preview input; the order action does not change venue leverage."
+                "Leverage is a margin-preview input; setting venue leverage is a separate "
+                "wallet-signed action."
             ),
         },
         "guard": {
-            "mainnet_approved": MAINNET_EXECUTION_APPROVED,
+            "mainnet_authorization_model": "explicit_per_user_owner_authorization",
             "config_can_unlock_mainnet": False,
-            "database_constraint": "order_intents.network = 'testnet'",
+            "deployment_kill_switch": "EXECUTION_MAINNET_ENABLED (disable only)",
+            "database_constraint": "order_intents.network IN ('testnet','mainnet')",
+            "authorization_table": "mainnet_authorizations",
             "reference": "docs/12-execution-architecture.md",
         },
         "disclosures": [
@@ -187,5 +237,6 @@ def execution_capabilities() -> dict[str, Any]:
             "Wallet linking is a signature-based ownership proof, not a transaction authorization.",
             "Every order is previewed as an immutable intent and must be signed in the user's wallet.",
             "Testnet orders use mock funds and are not real-money trades.",
+            "Mainnet orders move real funds and require an explicit owner authorization.",
         ],
     }

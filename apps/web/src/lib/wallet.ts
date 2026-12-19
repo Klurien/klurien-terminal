@@ -21,7 +21,22 @@ declare global {
 }
 
 export type WalletAddress = `0x${string}`;
+export type HyperliquidNetwork = "testnet" | "mainnet";
 export type HyperliquidOrderParams = Parameters<ExchangeClient["order"]>[0];
+export type HyperliquidCancelParams = Parameters<ExchangeClient["cancel"]>[0];
+export type HyperliquidLeverageParams = Parameters<ExchangeClient["updateLeverage"]>[0];
+
+export interface HyperliquidBookLevel {
+  px: string;
+  sz: string;
+  n: number;
+}
+
+export interface HyperliquidBook {
+  coin: string;
+  time: number;
+  levels: [HyperliquidBookLevel[], HyperliquidBookLevel[]];
+}
 
 export type HyperliquidSubmissionStage = "venue" | "wallet" | "transport";
 
@@ -275,22 +290,24 @@ function venueErrorMessage(error: unknown, response: Record<string, unknown> | n
 }
 
 /**
- * Sign and submit a Hyperliquid testnet order directly from the browser using
- * the official community TypeScript SDK. The order endpoint is hard-coded to
- * testnet by `HttpTransport({ isTestnet: true })`; mainnet is unreachable here.
+ * Sign and submit a Hyperliquid order directly from the browser using the
+ * official community TypeScript SDK. The network is chosen by the immutable
+ * server intent (`testnet` or authorized `mainnet`); this function never
+ * invents it.
  *
  * Distinguishes wallet rejection (nothing sent), structured venue errors, and
  * transport ambiguity (nothing observed from the venue) so the caller can
  * report each outcome honestly.
  */
-export async function submitHyperliquidTestnetOrder(
+export async function submitHyperliquidOrder(
   provider: Eip1193Provider,
   address: WalletAddress,
   params: HyperliquidOrderParams,
+  network: HyperliquidNetwork,
 ): Promise<HyperliquidSubmitResult> {
   try {
     const { ExchangeClient, HttpTransport } = await import("@nktkas/hyperliquid");
-    const transport = new HttpTransport({ isTestnet: true, timeout: 15_000 });
+    const transport = new HttpTransport({ isTestnet: network === "testnet", timeout: 15_000 });
     const exchange = new ExchangeClient({
       transport,
       wallet: createHyperliquidWallet(provider, address),
@@ -369,12 +386,167 @@ export async function submitHyperliquidTestnetOrder(
     const message =
       error instanceof Error && error.message
         ? error.message
-        : "The testnet request failed without a venue response.";
+        : `The ${network} request failed without a venue response.`;
     return {
       acceptedBySdk: false,
       venueResponse: null,
       stage: "transport",
       message,
+    };
+  }
+}
+
+/**
+ * Sign and submit a venue-side cancel for existing open orders. The wallet
+ * signs the cancel action; Klurien never holds the key or relays it.
+ */
+export async function cancelHyperliquidOrders(
+  provider: Eip1193Provider,
+  address: WalletAddress,
+  params: HyperliquidCancelParams,
+  network: HyperliquidNetwork,
+): Promise<HyperliquidSubmitResult> {
+  try {
+    const { ExchangeClient, HttpTransport } = await import("@nktkas/hyperliquid");
+    const transport = new HttpTransport({ isTestnet: network === "testnet", timeout: 15_000 });
+    const exchange = new ExchangeClient({
+      transport,
+      wallet: createHyperliquidWallet(provider, address),
+    });
+    const response = await exchange.cancel(params);
+    if (!isRecord(response)) {
+      return {
+        acceptedBySdk: false,
+        venueResponse: null,
+        stage: "transport",
+        message: "Hyperliquid returned an unexpected cancel response shape.",
+      };
+    }
+    return {
+      acceptedBySdk: true,
+      venueResponse: response,
+      stage: "venue",
+      message: "Hyperliquid accepted the cancel request.",
+    };
+  } catch (error) {
+    const walletFailure = errorInCauseChain(
+      error,
+      (candidate) =>
+        candidate instanceof WalletSignatureError ||
+        walletErrorCode(candidate) === 4001 ||
+        walletErrorCode(candidate) === "ACTION_REJECTED" ||
+        errorName(candidate) === "AbstractWalletError",
+    );
+    if (walletFailure) {
+      return {
+        acceptedBySdk: false,
+        venueResponse: null,
+        stage: "wallet",
+        message: "The wallet could not sign the cancel request. Nothing was sent.",
+      };
+    }
+    const isVenueApiError =
+      typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "ApiRequestError";
+    if (isVenueApiError) {
+      const rawResponse = (error as { response?: unknown }).response;
+      const response = isRecord(rawResponse) ? rawResponse : null;
+      return {
+        acceptedBySdk: false,
+        venueResponse: response ?? (rawResponse != null ? { detail: String(rawResponse) } : null),
+        stage: "venue",
+        message: venueErrorMessage(error, response),
+      };
+    }
+    return {
+      acceptedBySdk: false,
+      venueResponse: null,
+      stage: "transport",
+      message: error instanceof Error ? error.message : "The cancel request failed without a venue response.",
+    };
+  }
+}
+
+/** Public L2 order-book snapshot for the selected network. No wallet involved. */
+export async function fetchHyperliquidBook(
+  coin: string,
+  network: HyperliquidNetwork,
+): Promise<HyperliquidBook> {
+  const { HttpTransport, InfoClient } = await import("@nktkas/hyperliquid");
+  const transport = new HttpTransport({ isTestnet: network === "testnet", timeout: 10_000 });
+  const info = new InfoClient({ transport });
+  const book = await info.l2Book({ coin });
+  if (!book) throw new Error(`Hyperliquid ${network} returned no order book for ${coin}.`);
+  return book as HyperliquidBook;
+}
+
+/** Wallet-signed venue leverage change. The venue account is the source of truth. */
+export async function setHyperliquidLeverage(
+  provider: Eip1193Provider,
+  address: WalletAddress,
+  params: HyperliquidLeverageParams,
+  network: HyperliquidNetwork,
+): Promise<HyperliquidSubmitResult> {
+  try {
+    const { ExchangeClient, HttpTransport } = await import("@nktkas/hyperliquid");
+    const transport = new HttpTransport({ isTestnet: network === "testnet", timeout: 15_000 });
+    const exchange = new ExchangeClient({
+      transport,
+      wallet: createHyperliquidWallet(provider, address),
+    });
+    const response = await exchange.updateLeverage(params);
+    if (!isRecord(response)) {
+      return {
+        acceptedBySdk: false,
+        venueResponse: null,
+        stage: "transport",
+        message: "Hyperliquid returned an unexpected leverage response shape.",
+      };
+    }
+    return {
+      acceptedBySdk: true,
+      venueResponse: response,
+      stage: "venue",
+      message: "Hyperliquid accepted the leverage update.",
+    };
+  } catch (error) {
+    const walletFailure = errorInCauseChain(
+      error,
+      (candidate) =>
+        candidate instanceof WalletSignatureError ||
+        walletErrorCode(candidate) === 4001 ||
+        walletErrorCode(candidate) === "ACTION_REJECTED" ||
+        errorName(candidate) === "AbstractWalletError",
+    );
+    if (walletFailure) {
+      return {
+        acceptedBySdk: false,
+        venueResponse: null,
+        stage: "wallet",
+        message: "The wallet could not sign the leverage update. Nothing was sent.",
+      };
+    }
+    const isVenueApiError =
+      typeof error === "object" &&
+      error !== null &&
+      (error as { name?: unknown }).name === "ApiRequestError";
+    if (isVenueApiError) {
+      const rawResponse = (error as { response?: unknown }).response;
+      const response = isRecord(rawResponse) ? rawResponse : null;
+      return {
+        acceptedBySdk: false,
+        venueResponse: response ?? (rawResponse != null ? { detail: String(rawResponse) } : null),
+        stage: "venue",
+        message: venueErrorMessage(error, response),
+      };
+    }
+    return {
+      acceptedBySdk: false,
+      venueResponse: null,
+      stage: "transport",
+      message:
+        error instanceof Error ? error.message : "The leverage update failed without a venue response.",
     };
   }
 }
