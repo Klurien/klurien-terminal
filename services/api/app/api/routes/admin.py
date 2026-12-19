@@ -15,6 +15,7 @@ from app.models import (
     AlertEvent,
     ApiKey,
     BarSet,
+    ExecutionAlert,
     MainnetAuthorization,
     PriceBar,
     ProviderFetch,
@@ -26,6 +27,7 @@ from app.models import (
 from app.schemas import AdminEnvelope, AdminUserPatch, MainnetAuthorizationCreate
 from app.services.admin_audit import audit_event_out, record_admin_event
 from app.services.auth import api_error, get_admin_user
+from app.services.execution.alerts import alert_out
 from app.services.provenance import iso_utc
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -320,6 +322,66 @@ def revoke_mainnet_authorization(
     db.refresh(authorization)
     return {
         "data": {"authorization": _mainnet_authorization_out(authorization, target)},
+        "meta": {"served_at": iso_utc(datetime.now(UTC))},
+    }
+
+
+@router.get(
+    "/execution-alerts",
+    response_model=AdminEnvelope,
+    summary="List execution integrity alerts",
+)
+def list_execution_alerts(
+    status: Literal["open", "acknowledged", "resolved"] | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    _: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    statement = select(ExecutionAlert).order_by(ExecutionAlert.id.desc()).limit(limit)
+    if status:
+        statement = statement.where(ExecutionAlert.status == status)
+    rows = db.execute(statement).scalars().all()
+    counts = dict(
+        db.execute(select(ExecutionAlert.status, func.count()).group_by(ExecutionAlert.status)).all()
+    )
+    return {
+        "data": {"alerts": [alert_out(row) for row in rows]},
+        "meta": {
+            "counts": counts,
+            "status": status,
+            "served_at": iso_utc(datetime.now(UTC)),
+        },
+    }
+
+
+@router.post(
+    "/execution-alerts/{alert_id}/resolve",
+    response_model=AdminEnvelope,
+    summary="Resolve an execution integrity alert",
+)
+def resolve_execution_alert(
+    alert_id: int,
+    admin: User = Depends(get_admin_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    alert = db.get(ExecutionAlert, alert_id)
+    if alert is None:
+        raise api_error(404, "execution_alert_not_found", "Execution alert not found.")
+    if alert.status == "resolved":
+        raise api_error(409, "execution_alert_already_resolved", "Alert is already resolved.")
+    previous = alert.status
+    alert.status = "resolved"
+    alert.updated_at = datetime.now(UTC)
+    record_admin_event(
+        db,
+        action="execution.alert_resolved",
+        actor=admin,
+        payload={"alert_id": alert.id, "kind": alert.kind, "previous_status": previous},
+    )
+    db.commit()
+    db.refresh(alert)
+    return {
+        "data": {"alert": alert_out(alert)},
         "meta": {"served_at": iso_utc(datetime.now(UTC))},
     }
 

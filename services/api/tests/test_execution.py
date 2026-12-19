@@ -36,6 +36,7 @@ class FakeAdapter:
 
     def __init__(self) -> None:
         self.statuses: list[str] = []
+        self.default_status = "open"
         self.status_error: VenueAdapterError | None = None
         self.calls: list[str] = []
         self.cloid_override: str | None = None
@@ -69,6 +70,12 @@ class FakeAdapter:
             return VenueMid(
                 asset="BTC",
                 mid=self.mid_price,
+                retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
+            )
+        if "ETH" in symbol.upper():
+            return VenueMid(
+                asset="ETH",
+                mid="2500",
                 retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
             )
         raise VenueAdapterError(
@@ -106,7 +113,7 @@ class FakeAdapter:
         self.calls.append(f"order_status:{cloid}")
         if self.status_error is not None:
             raise self.status_error
-        status = self.statuses.pop(0) if self.statuses else "open"
+        status = self.statuses.pop(0) if self.statuses else self.default_status
         resolved_oid = oid if oid is not None else 777
         raw = {
             "status": "order" if status != "unknownOid" else "unknownOid",
@@ -397,6 +404,101 @@ def test_market_order_forces_ioc_and_venue_cancel_reconciles(
     result = cancelled.json()["data"]["intent"]
     assert result["cancel"]["status"] == "confirmed_cancelled"
     assert result["status"] == "confirmed_closed"
+
+
+def test_reconcile_cannot_downgrade_terminal_state_from_a_stale_session(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    from app.services.execution.intents import reconcile_intent
+
+    body = register(client, unique_email("race"))
+    user_id = body["data"]["user"]["id"]
+    _, wallet = link_wallet(client)
+    intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+
+    fake_adapter.statuses = ["open"]
+    submitted = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={
+            "outcome": "ok",
+            "venue_response": {
+                "status": "ok",
+                "response": {"data": {"statuses": [{"resting": {"oid": 777}}]}},
+            },
+        },
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["data"]["intent"]["status"] == "confirmed_open"
+
+    with SessionLocal() as stale_db:
+        stale_user = stale_db.get(User, uuid.UUID(user_id))
+        stale_intent = stale_db.execute(
+            select(OrderIntent).where(OrderIntent.id == uuid.UUID(intent["id"]))
+        ).scalar_one()
+        assert stale_intent.status == "confirmed_open"
+
+        # A concurrent session confirms the fill first.
+        fake_adapter.statuses = ["filled"]
+        confirmed = client.post(f"/api/v1/execution/order-intents/{intent['id']}/reconcile")
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["data"]["intent"]["status"] == "confirmed_filled"
+
+        # The stale session now sees an older "open" response. It must not
+        # downgrade the confirmed fill or overwrite its evidence.
+        fake_adapter.statuses = ["open"]
+        result = reconcile_intent(
+            stale_db, stale_user, intent["id"], adapter=fake_adapter, _intent=stale_intent
+        )
+        assert result.status == "confirmed_filled"
+        assert result.reconciliation["venue_status"] == "filled"
+
+
+def test_per_user_intent_velocity_limit(
+    client: TestClient, fake_adapter: FakeAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    register(client, unique_email("velocity"))
+    _, wallet = link_wallet(client)
+    monkeypatch.setattr(settings, "execution_max_intents_per_minute", 2)
+    for _ in range(2):
+        status, payload = _create_intent(client, wallet["id"], notional_usd="100")
+        assert status == 201, payload
+    limited = client.post(
+        "/api/v1/execution/order-intents", json=_intent_payload(wallet["id"], notional_usd="100")
+    )
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "intent_rate_limited"
+
+
+def test_venue_cancel_racing_a_fill_is_not_reported_as_cancelled(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client, unique_email("cancel-race"))
+    _, wallet = link_wallet(client)
+    intent = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
+
+    fake_adapter.statuses = ["open"]
+    submitted = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={
+            "outcome": "ok",
+            "venue_response": {
+                "status": "ok",
+                "response": {"data": {"statuses": [{"resting": {"oid": 777}}]}},
+            },
+        },
+    )
+    assert submitted.json()["data"]["intent"]["status"] == "confirmed_open"
+
+    # The cancel is accepted by the wallet/venue, but the order filled first.
+    fake_adapter.statuses = ["filled"]
+    cancelled = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/venue-cancel",
+        json={"outcome": "ok", "venue_response": {"status": "ok"}},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    result = cancelled.json()["data"]["intent"]
+    assert result["status"] == "confirmed_filled"
+    assert result["cancel"]["status"] == "filled_before_cancel"
 
 
 def test_adapter_is_wired_for_both_networks() -> None:
@@ -722,7 +824,7 @@ def test_order_intent_submission_reconciliation_and_failure_paths(
         json={"outcome": "ok", "venue_response": venue_response},
     )
     assert resubmit.status_code == 409
-    assert resubmit.json()["error"]["code"] == "intent_not_awaiting_signature"
+    assert resubmit.json()["error"]["code"] == "intent_already_recorded"
 
     filled = client.post(f"/api/v1/execution/order-intents/{intent['id']}/reconcile")
     assert filled.status_code == 200
@@ -816,28 +918,34 @@ def test_order_intent_submission_reconciliation_and_failure_paths(
         row = db.execute(select(OrderIntent).where(OrderIntent.id == expiring["id"])).scalar_one()
         row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
         db.commit()
+    fake_adapter.statuses = ["open"]
     expired_submission = client.post(
         f"/api/v1/execution/order-intents/{expiring['id']}/submission",
         json={"outcome": "ok", "venue_response": venue_response},
     )
-    assert expired_submission.status_code == 409
-    assert expired_submission.json()["error"]["code"] == "intent_expired"
-    assert (
-        client.get(f"/api/v1/execution/order-intents/{expiring['id']}").json()["data"]["intent"]["status"]
-        == "expired"
-    )
+    # A signed submission that lands after the TTL must still be recorded and
+    # reconciled; discarding it would leave a possible venue order untracked.
+    assert expired_submission.status_code == 200, expired_submission.text
+    expired_intent = expired_submission.json()["data"]["intent"]
+    assert expired_intent["status"] == "confirmed_open"
+    assert "submission_after_expiry" in [event["type"] for event in expired_intent["events"]]
 
     cancellable = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)[1]["data"]["intent"]
     cancelled = client.post(f"/api/v1/execution/order-intents/{cancellable['id']}/cancel")
     assert cancelled.status_code == 200
     assert cancelled.json()["data"]["intent"]["status"] == "cancelled"
-    assert (
-        client.post(
-            f"/api/v1/execution/order-intents/{cancellable['id']}/submission",
-            json={"outcome": "ok", "venue_response": venue_response},
-        ).status_code
-        == 409
+    # A cancel races with a wallet submission: the signed result is recorded,
+    # not dropped, and the audit trail says the cancel came first.
+    fake_adapter.statuses = ["open"]
+    after_cancel = client.post(
+        f"/api/v1/execution/order-intents/{cancellable['id']}/submission",
+        json={"outcome": "ok", "venue_response": venue_response},
     )
+    assert after_cancel.status_code == 200, after_cancel.text
+    assert after_cancel.json()["data"]["intent"]["status"] == "confirmed_open"
+    assert "submission_after_cancel" in [
+        event["type"] for event in after_cancel.json()["data"]["intent"]["events"]
+    ]
 
     # A user only sees their own intents.
     with CsrfTestClient(client.app) as other:
@@ -893,7 +1001,9 @@ def test_order_intent_submission_reconciliation_and_failure_paths(
     assert invalid_number.status_code == 422, invalid_number.text
 
 
-def test_submission_rejects_revoked_wallet_link(client: TestClient, fake_adapter: FakeAdapter) -> None:
+def test_submission_after_wallet_revocation_is_recorded_not_dropped(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
     register(client, unique_email("revoked-submit"))
     _, wallet = link_wallet(client)
     status_code, body = _create_intent(client, wallet["id"], size="0.1", notional_usd=None)
@@ -903,17 +1013,20 @@ def test_submission_rejects_revoked_wallet_link(client: TestClient, fake_adapter
 
     revoked = client.delete(f"/api/v1/wallets/{wallet['id']}")
     assert revoked.status_code == 200, revoked.text
+    fake_adapter.statuses = ["open"]
     submitted = client.post(
         f"/api/v1/execution/order-intents/{intent['id']}/submission",
         json={"outcome": "ok", "venue_response": {"status": "ok", "response": {"type": "order"}}},
     )
-    assert submitted.status_code == 409
-    assert submitted.json()["error"]["code"] == "wallet_revoked"
-    # The unsigned intent is not mutated into a submitted state.
-    fetched = client.get(f"/api/v1/execution/order-intents/{intent['id']}")
-    assert fetched.status_code == 200
-    assert fetched.json()["data"]["intent"]["status"] == "awaiting_signature"
-    assert fetched.json()["data"]["intent"]["venue_response"] is None
+    # The wallet may already have signed and sent the order. Dropping the
+    # report would leave an untracked order at the venue, so it is recorded
+    # with an explicit flag and reconciled instead.
+    assert submitted.status_code == 200, submitted.text
+    recorded = submitted.json()["data"]["intent"]
+    assert recorded["status"] == "confirmed_open"
+    assert recorded["venue_response"] is not None
+    event_types = [event["type"] for event in recorded["events"]]
+    assert "submission_after_wallet_revocation" in event_types
 
 
 def test_client_order_id_is_scoped_per_wallet(client: TestClient, fake_adapter: FakeAdapter) -> None:

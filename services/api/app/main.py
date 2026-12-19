@@ -37,6 +37,7 @@ from app.providers.base import ProviderError
 from app.providers.registry import registry
 from app.ratelimit import RateLimitMiddleware
 from app.services.alerts import alert_loop
+from app.services.execution.reconciler import reconciliation_loop
 from app.services.provenance import iso_utc
 
 logger = logging.getLogger(__name__)
@@ -58,13 +59,17 @@ async def lifespan(_: FastAPI):
         # managed database; cold starts only connect.
         logger.info("Startup migrations disabled (AUTO_MIGRATE=false)")
     alert_task = asyncio.create_task(alert_loop()) if settings.alerts_enabled else None
+    reconcile_task = (
+        asyncio.create_task(reconciliation_loop()) if settings.execution_reconcile_enabled else None
+    )
     try:
         yield
     finally:
-        if alert_task is not None:
-            alert_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await alert_task
+        for task in (alert_task, reconcile_task):
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
         registry.close_all()
         engine.dispose()
         logger.info("Shutdown complete")

@@ -17,13 +17,14 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import OrderIntent, OrderIntentEvent, User, WalletLink
 from app.services.auth import api_error
+from app.services.execution.alerts import record_execution_alert
 from app.services.execution.contracts import PerpAsset, VenueAdapter, VenueAdapterError
 from app.services.execution.guard import assert_execution_allowed
 from app.services.execution.risk import (
@@ -114,8 +115,13 @@ def _get_owned_intent(db: Session, user: User, intent_id: str, *, for_update: bo
     return intent
 
 
-def expire_if_stale(db: Session, intent: OrderIntent) -> bool:
-    """Move an unsigned, expired intent to the terminal ``expired`` state."""
+def expire_if_stale(db: Session, intent: OrderIntent, *, commit: bool = True) -> bool:
+    """Move an unsigned, expired intent to the terminal ``expired`` state.
+
+    ``commit=False`` keeps the caller's row lock and transaction open, for
+    flows that must record an already-signed submission instead of discarding
+    it just because the signing window elapsed.
+    """
     if intent.status != "awaiting_signature":
         return False
     expires_at = _aware(intent.expires_at)
@@ -129,8 +135,9 @@ def expire_if_stale(db: Session, intent: OrderIntent) -> bool:
         intent.user_id,
         {"expired_at": iso_utc(expires_at)},
     )
-    db.commit()
-    db.refresh(intent)
+    if commit:
+        db.commit()
+        db.refresh(intent)
     return True
 
 
@@ -215,6 +222,20 @@ def create_order_intent(
         raise api_error(409, "duplicate_client_order_id", "That client order id has already been used.")
 
     now = _now()
+    recent_intents = db.execute(
+        select(func.count())
+        .select_from(OrderIntent)
+        .where(
+            OrderIntent.user_id == user.id,
+            OrderIntent.created_at >= now - timedelta(minutes=1),
+        )
+    ).scalar_one()
+    if recent_intents >= settings.execution_max_intents_per_minute:
+        raise api_error(
+            429,
+            "intent_rate_limited",
+            "Too many order intents in the last minute. Wait before creating another.",
+        )
     asset = None
     asset_error: str | None = None
     venue_metadata: dict[str, Any] = {"venue": venue, "network": network}
@@ -262,6 +283,18 @@ def create_order_intent(
     if effective_size is not None:
         notional = (effective_size * limit_price).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
 
+    reference_mid: Decimal | None = None
+    reference_error: str | None = None
+    if order_type == "market":
+        try:
+            reference_mid = Decimal(adapter.mid(symbol).mid)
+        except (VenueAdapterError, ArithmeticError) as exc:
+            reference_error = (
+                f"{exc.code}: {exc.message}"
+                if isinstance(exc, VenueAdapterError)
+                else "Venue mid was not a valid decimal."
+            )
+
     max_notional = Decimal(
         str(
             settings.execution_mainnet_max_notional_usd
@@ -292,6 +325,11 @@ def create_order_intent(
             network_allowed=True,
             asset_error=asset_error,
             network=network,
+            side=side,
+            market_order=order_type == "market",
+            reference_mid=reference_mid,
+            max_slippage_bps=Decimal(str(settings.execution_max_slippage_bps)),
+            reference_error=reference_error,
             available_margin_usd=available_margin,
             required_margin_usd=required_margin,
             account_state_error=account_state_error,
@@ -556,6 +594,28 @@ def record_venue_cancel(
             )
             db.commit()
             db.refresh(intent)
+        elif intent.status == "confirmed_filled":
+            # The cancel may have been accepted, but the venue filled the order
+            # first. Never leave "reported_ok" next to a filled order.
+            intent.cancel_status = "filled_before_cancel"
+            intent.cancel_reconciled_at = _now()
+            _event(
+                db,
+                intent.id,
+                "venue_cancel_superseded_by_fill",
+                user.id,
+                {"oid": intent.venue_oid, "cloid": intent.cloid},
+            )
+            record_execution_alert(
+                db,
+                kind="cancel_superseded_by_fill",
+                severity="medium",
+                message="A wallet-signed cancel was reported, but the venue filled the order first.",
+                intent_id=intent.id,
+                payload={"oid": intent.venue_oid, "cloid": intent.cloid},
+            )
+            db.commit()
+            db.refresh(intent)
     return intent
 
 
@@ -615,26 +675,32 @@ def record_submission(
     adapter: VenueAdapter,
 ) -> OrderIntent:
     # Lock the intent row before validating status so parallel submissions
-    # cannot both pass the awaiting_signature check.
+    # cannot both pass the check.
     intent = _get_owned_intent(db, user, intent_id, for_update=True)
-    expire_if_stale(db, intent)
-    if intent.status == "expired":
-        raise api_error(
-            409,
-            "intent_expired",
-            "This order intent has expired. Create and preview a new one.",
-        )
-    if intent.status == "rejected":
+    previous_status = intent.status
+    if previous_status == "rejected":
         raise api_error(409, "intent_rejected", "This intent failed risk checks and cannot be signed.")
-    if intent.status != "awaiting_signature":
+    if previous_status in {
+        "submitted",
+        "submission_unknown",
+        "confirmed_open",
+        "confirmed_filled",
+        "confirmed_closed",
+        "venue_rejected",
+        "submit_failed",
+    }:
         raise api_error(
             409,
-            "intent_not_awaiting_signature",
-            f"Intent is '{intent.status}' and cannot accept a new submission.",
+            "intent_already_recorded",
+            f"Intent is '{previous_status}' and already has a recorded submission.",
         )
+
+    # TTL expiry and wallet revocation must never discard an already-signed
+    # submission: the order may exist at the venue. Record the flag in the
+    # audit trail and continue to an honest, reconcilable state instead.
+    ttl_expired = expire_if_stale(db, intent, commit=False)
     wallet = db.get(WalletLink, intent.wallet_link_id)
-    if wallet is None or wallet.revoked_at is not None:
-        raise api_error(409, "wallet_revoked", "The wallet link was revoked before submission.")
+    wallet_revoked = wallet is None or wallet.revoked_at is not None
 
     try:
         encoded = json.dumps(venue_response, separators=(",", ":"))
@@ -642,6 +708,55 @@ def record_submission(
         raise api_error(422, "invalid_venue_response", "venue_response must be a JSON object.") from exc
     if len(encoded.encode("utf-8")) > MAX_VENUE_RESPONSE_BYTES:
         raise api_error(413, "venue_response_too_large", "venue_response exceeds the 32 KB audit limit.")
+
+    if ttl_expired:
+        _event(
+            db,
+            intent.id,
+            "submission_after_expiry",
+            user.id,
+            {
+                "previous_status": previous_status,
+                "note": "The signing window elapsed before the result was recorded.",
+            },
+        )
+        record_execution_alert(
+            db,
+            kind="submission_after_expiry",
+            severity="high",
+            message=(
+                "A signed order result arrived after the intent TTL; it was recorded and is reconcilable."
+            ),
+            intent_id=intent.id,
+            payload={"previous_status": previous_status},
+        )
+    if wallet_revoked:
+        _event(
+            db,
+            intent.id,
+            "submission_after_wallet_revocation",
+            user.id,
+            {"wallet_link_id": str(intent.wallet_link_id)},
+        )
+        record_execution_alert(
+            db,
+            kind="submission_after_wallet_revocation",
+            severity="high",
+            message=(
+                "A signed order result arrived after the wallet link was revoked; it was "
+                "recorded and is reconcilable."
+            ),
+            intent_id=intent.id,
+            payload={"wallet_link_id": str(intent.wallet_link_id)},
+        )
+    if previous_status == "cancelled":
+        _event(
+            db,
+            intent.id,
+            "submission_after_cancel",
+            user.id,
+            {"note": "An unsigned-intent cancel raced with a wallet submission."},
+        )
 
     accepted, message, oid = _interpret_venue_response(outcome, venue_response)
     now = _now()
@@ -700,6 +815,19 @@ def record_submission(
     return intent
 
 
+def _lock_intent(db: Session, user: User, intent_id: uuid.UUID) -> OrderIntent:
+    """Re-read the intent under a row lock, bypassing stale identity-map state."""
+    row = db.execute(
+        select(OrderIntent)
+        .where(OrderIntent.id == intent_id, OrderIntent.user_id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if row is None:
+        raise api_error(404, "intent_not_found", "Order intent not found.")
+    return row
+
+
 def reconcile_intent(
     db: Session,
     user: User,
@@ -715,10 +843,20 @@ def reconcile_intent(
             "intent_not_submitted",
             f"Intent is '{intent.status}' and has no accepted submission to reconcile.",
         )
+    intent_id_value = intent.id
+    wallet_address = intent.wallet_address
+    cloid = intent.cloid
+    venue_oid = intent.venue_oid
     now = _now()
     try:
-        venue_status = adapter.order_status(intent.wallet_address, intent.cloid, intent.venue_oid)
+        venue_status = adapter.order_status(wallet_address, cloid, venue_oid)
     except VenueAdapterError as exc:
+        # Re-read under the lock before writing: a concurrent reconcile may
+        # have advanced this intent while the venue call was in flight.
+        intent = _lock_intent(db, user, intent_id_value)
+        if intent.status not in RECONCILABLE_STATUSES:
+            db.rollback()
+            return intent
         intent.reconciliation = {
             "status": "unavailable",
             "error_code": exc.code,
@@ -733,16 +871,31 @@ def reconcile_intent(
             user.id,
             {"code": exc.code, "message": exc.message},
         )
+        record_execution_alert(
+            db,
+            kind="reconcile_unavailable",
+            severity="medium",
+            message="The venue could not be reached to reconcile a submitted order.",
+            intent_id=intent.id,
+            payload={"code": exc.code, "message": exc.message},
+        )
         db.commit()
         db.refresh(intent)
         return intent
 
+    # Serialize state application and re-read: never apply a result computed
+    # from a stale row. This prevents an older "open" response from
+    # overwriting a newer "filled"/"canceled" terminal state.
+    intent = _lock_intent(db, user, intent_id_value)
+    if intent.status not in RECONCILABLE_STATUSES:
+        db.rollback()
+        return intent
     previous = intent.status
     venue_state = venue_status.status
     reported_cloid = venue_status.cloid
     # A confirmation must prove it belongs to this intent: the venue response
     # has to carry the same cloid. Omitting it is not a match.
-    cloid_matches = reported_cloid is not None and reported_cloid.lower() == intent.cloid.lower()
+    cloid_matches = reported_cloid is not None and reported_cloid.lower() == cloid.lower()
     if venue_state == "unknownOid":
         reconciliation_status = "not_found"
         new_status = previous
@@ -750,6 +903,14 @@ def reconcile_intent(
         # Never confirm a status returned for a different order than the intent.
         reconciliation_status = "cloid_mismatch"
         new_status = previous
+        record_execution_alert(
+            db,
+            kind="cloid_mismatch",
+            severity="high",
+            message="The venue returned an order whose cloid does not match this intent.",
+            intent_id=intent.id,
+            payload={"reported_cloid": reported_cloid, "intent_cloid": intent.cloid},
+        )
     elif venue_state == "open":
         reconciliation_status = "found"
         new_status = "confirmed_open"
@@ -767,9 +928,33 @@ def reconcile_intent(
         new_status = previous
 
     # Once an order is confirmed final at the venue, reconciliation never
-    # downgrades it based on stale or inconsistent info responses.
-    if previous in FINAL_STATUSES:
-        new_status = previous
+    # downgrades it based on stale or inconsistent info responses. A
+    # conflicting terminal response is recorded as an anomaly event without
+    # overwriting the confirmed state or its evidence.
+    if previous in FINAL_STATUSES and new_status != previous:
+        _event(
+            db,
+            intent.id,
+            "reconcile_conflict_ignored",
+            user.id,
+            {
+                "previous_status": previous,
+                "observed_venue_status": venue_state,
+                "observed_reported_cloid": reported_cloid,
+                "oid": venue_status.oid,
+            },
+        )
+        record_execution_alert(
+            db,
+            kind="reconcile_conflict",
+            severity="high",
+            message="Conflicting terminal venue states were observed; the first confirmed state was kept.",
+            intent_id=intent.id,
+            payload={"previous_status": previous, "observed_venue_status": venue_state},
+        )
+        db.commit()
+        db.refresh(intent)
+        return intent
 
     intent.status = new_status
     if venue_status.oid is not None:

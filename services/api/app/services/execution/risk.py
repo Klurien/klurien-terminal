@@ -29,6 +29,11 @@ class OrderRiskInput:
     network_allowed: bool
     asset_error: str | None = None
     network: str = "testnet"
+    side: str = "buy"
+    market_order: bool = False
+    reference_mid: Decimal | None = None
+    max_slippage_bps: Decimal = Decimal("100")
+    reference_error: str | None = None
     available_margin_usd: Decimal | None = None
     required_margin_usd: Decimal | None = None
     account_state_error: str | None = None
@@ -207,6 +212,34 @@ def evaluate_order_risk(inp: OrderRiskInput) -> RiskReport:
             f"${decimal_to_wire(inp.max_notional_usd)}."
         )
     add("notional_cap", cap_label, cap_ok, cap_detail)
+
+    # A market order is an IOC limit at the user's worst acceptable price.
+    # Validate that price against a *server-fetched* mid so a stale or
+    # manipulated browser quote cannot widen slippage arbitrarily.
+    if inp.market_order:
+        if inp.reference_error:
+            slippage_ok = False
+            slippage_detail = f"Venue mid unavailable: {inp.reference_error}"
+        elif inp.reference_mid is None or inp.reference_mid <= 0:
+            slippage_ok = False
+            slippage_detail = "A positive venue mid is required to bound market-order slippage."
+        else:
+            mid = inp.reference_mid
+            if inp.side == "buy":
+                deviation = (inp.limit_price - mid) / mid * Decimal(10000)
+                marketable = inp.limit_price >= mid
+            else:
+                deviation = (mid - inp.limit_price) / mid * Decimal(10000)
+                marketable = inp.limit_price <= mid
+            slippage_ok = marketable and deviation <= inp.max_slippage_bps
+            slippage_detail = (
+                f"Worst price {decimal_to_wire(inp.limit_price)} vs venue mid {decimal_to_wire(mid)} "
+                f"= {decimal_to_wire(deviation.quantize(Decimal('0.01')))} bps "
+                f"({'within' if slippage_ok else 'outside'} the "
+                f"{decimal_to_wire(inp.max_slippage_bps)} bps bound"
+                f"{'' if marketable else '; price is not marketable'})."
+            )
+        add("market_slippage", "Market-order slippage bound", slippage_ok, slippage_detail)
 
     # Real-money orders additionally require enough free margin on the
     # signed-in owner's actual venue account. The check fails closed when the

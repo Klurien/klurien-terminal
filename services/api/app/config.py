@@ -66,6 +66,15 @@ class Settings(BaseSettings):
     execution_intent_ttl_s: int = 300
     execution_testnet_max_notional_usd: float = 10_000.0
     execution_mainnet_max_notional_usd: float = 1_000.0
+    execution_max_slippage_bps: float = 100.0
+    execution_max_intents_per_minute: int = 20
+    # Persistent reconciliation: safe under an advisory lock from a scheduler
+    # or several serverless instances. The in-process loop is opt-in.
+    execution_reconcile_enabled: bool = False
+    execution_reconcile_interval_s: int = 60
+    execution_reconcile_min_age_s: int = 60
+    execution_reconcile_batch_size: int = 25
+    execution_unknown_alert_after_s: int = 300
     wallet_challenge_ttl_s: int = 600
 
     # Optional providers are reported as not_configured when these are absent.

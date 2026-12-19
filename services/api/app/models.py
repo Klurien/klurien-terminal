@@ -531,6 +531,28 @@ class OrderIntent(Base):
     )
 
 
+class ExecutionAlert(Base):
+    """Durable inbox for execution integrity and reconciliation anomalies."""
+
+    __tablename__ = "execution_alerts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    intent_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("order_intents.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[str] = mapped_column(Text, nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="open")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, server_default=text("now()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_now, onupdate=_now
+    )
+
+
 class MainnetAuthorization(Base):
     """Explicit owner authorization for real-money mainnet execution.
 

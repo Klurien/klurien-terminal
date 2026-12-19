@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request
 from app.config import settings
 from app.services.alerts import run_evaluation_cycle
 from app.services.auth import api_error
+from app.services.execution.reconciler import run_reconciliation_cycle
 from app.services.provenance import iso_utc
 
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -32,6 +33,25 @@ def _require_cron_secret(request: Request) -> None:
     supplied = request.headers.get("authorization", "")
     if not secrets.compare_digest(supplied, f"Bearer {configured}"):
         raise api_error(401, "invalid_cron_secret", "A valid cron bearer secret is required.")
+
+
+@router.api_route(
+    "/execution/reconcile",
+    methods=["GET", "POST"],
+    summary="Reconcile unresolved execution intents once (scheduler)",
+)
+def reconcile_execution_once(request: Request) -> dict:
+    _require_cron_secret(request)
+    counts = run_reconciliation_cycle()
+    return {
+        "data": counts,
+        "meta": {
+            "dataset": "execution.reconciliation",
+            "served_at": iso_utc(datetime.now(UTC)),
+            "scheduler": "external",
+            "lock": "postgres advisory",
+        },
+    }
 
 
 @router.api_route(
