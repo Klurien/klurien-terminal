@@ -11,7 +11,7 @@ from app.db import get_db
 from app.models import ApiKey, User
 from app.schemas import ApiKeyCreate, ApiKeysEnvelope
 from app.security import new_api_key
-from app.services.auth import api_error, get_current_user, get_write_user
+from app.services.auth import api_error, get_current_user, get_session_user
 from app.services.provenance import iso_utc
 
 router = APIRouter(prefix="/api-keys", tags=["api-keys"])
@@ -55,7 +55,7 @@ def list_api_keys(user: User = Depends(get_current_user), db: Session = Depends(
 @router.post("", response_model=ApiKeysEnvelope, status_code=201, summary="Create an API key")
 def create_api_key(
     payload: ApiKeyCreate,
-    user: User = Depends(get_write_user),
+    user: User = Depends(get_session_user),
     db: Session = Depends(get_db),
 ) -> dict:
     active = db.execute(
@@ -96,7 +96,7 @@ def create_api_key(
 @router.delete("/{key_id}", response_model=ApiKeysEnvelope, summary="Revoke an API key")
 def revoke_api_key(
     key_id: str,
-    user: User = Depends(get_write_user),
+    user: User = Depends(get_session_user),
     db: Session = Depends(get_db),
 ) -> dict:
     try:

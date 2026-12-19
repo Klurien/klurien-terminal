@@ -18,7 +18,8 @@ def set_role(email: str, role: str) -> None:
 
 
 def test_api_key_scopes_and_revocation(client: TestClient) -> None:
-    register(client, unique_email("keys"))
+    email = unique_email("keys")
+    register(client, email)
 
     read_key = client.post("/api/v1/api-keys", json={"name": "read key", "scopes": ["read"]})
     assert read_key.status_code == 201, read_key.text
@@ -68,10 +69,21 @@ def test_api_key_scopes_and_revocation(client: TestClient) -> None:
     )
     assert allowed.status_code == 200
 
-    # A read-only key cannot revoke keys; a write key can.
+    # Key management is session-only: neither a read nor a write key can
+    # mint or revoke credentials (a leaked write key must not persist itself).
     assert client.delete(f"/api/v1/api-keys/{read_id}", headers=read_headers).status_code == 403
-    revoked = client.delete(f"/api/v1/api-keys/{read_id}", headers=write_headers)
+    write_revoke = client.delete(f"/api/v1/api-keys/{read_id}", headers=write_headers)
+    assert write_revoke.status_code == 403
+    assert write_revoke.json()["error"]["code"] == "session_required"
+    minted = client.post("/api/v1/api-keys", json={"name": "from write key"}, headers=write_headers)
+    assert minted.status_code == 403
+    assert minted.json()["error"]["code"] == "session_required"
+
+    login = client.post("/api/v1/auth/login", json={"email": email, "password": "correct-horse-battery"})
+    assert login.status_code == 200, login.text
+    revoked = client.delete(f"/api/v1/api-keys/{read_id}")
     assert revoked.status_code == 200
+    client.cookies.clear()
     assert client.get("/api/v1/watchlists", headers=read_headers).status_code == 401
 
 
