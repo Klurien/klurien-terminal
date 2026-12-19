@@ -136,7 +136,7 @@ function chartOption(
     backgroundColor: "transparent",
     axisPointer: {
       link: [{ xAxisIndex: "all" }],
-      label: { backgroundColor: "#c9a86a", color: "#07090c" },
+      label: { backgroundColor: "#4ade9a", color: "#07090c" },
     },
     tooltip: {
       trigger: "axis",
@@ -152,8 +152,10 @@ function chartOption(
       formatter: (params: unknown) => tooltipFor(params, bars, symbol, precision, isIntraday),
     },
     grid: [
-      { left: 10, right: 64, top: 14, height: "62%" },
-      { left: 10, right: 64, top: "78%", height: "13%" },
+      // Leave a real gutter for the price scale and the last-price tag so
+      // neither is clipped, and reserve the bottom band for labels + slider.
+      { left: 12, right: 88, top: 14, height: "58%" },
+      { left: 12, right: 88, top: "74%", height: "12%" },
     ],
     xAxis: [
       {
@@ -175,9 +177,9 @@ function chartOption(
         axisLine: { lineStyle: { color: "#1b2028" } },
         axisTick: { show: false },
         axisLabel: {
-          color: "#77808f",
+          color: "#8b95a3",
           fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-          fontSize: 9,
+          fontSize: 10,
           hideOverlap: true,
         },
         splitLine: { show: false },
@@ -193,9 +195,10 @@ function chartOption(
         axisTick: { show: false },
         splitLine: { lineStyle: { color: "#11151b" } },
         axisLabel: {
-          color: "#77808f",
+          color: "#8b95a3",
           fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-          fontSize: 9,
+          fontSize: 10,
+          margin: 8,
           formatter: (value: number) => formatPrice(value, unit),
         },
       },
@@ -220,18 +223,18 @@ function chartOption(
         height: 15,
         borderColor: "#1b2028",
         backgroundColor: "#0a0d11",
-        fillerColor: "rgba(201, 168, 106, 0.12)",
-        handleStyle: { color: "#806b45", borderColor: "#c9a86a" },
-        moveHandleStyle: { color: "#806b45" },
+        fillerColor: "rgba(74, 222, 154, 0.12)",
+        handleStyle: { color: "#2f7a5c", borderColor: "#4ade9a" },
+        moveHandleStyle: { color: "#2f7a5c" },
         dataBackground: {
           lineStyle: { color: "#28313d" },
           areaStyle: { color: "#121821" },
         },
         selectedDataBackground: {
-          lineStyle: { color: "#c9a86a" },
-          areaStyle: { color: "rgba(201, 168, 106, 0.16)" },
+          lineStyle: { color: "#4ade9a" },
+          areaStyle: { color: "rgba(74, 222, 154, 0.16)" },
         },
-        textStyle: { color: "#4f5967", fontSize: 8 },
+        textStyle: { color: "#4f5967", fontSize: 9 },
       },
     ],
     series: [
@@ -256,7 +259,11 @@ function chartOption(
             position: "end",
             formatter: lastPrice != null ? `${lineTitle} ${formatPrice(lastPrice, unit)}` : "",
             color: lineColor,
-            fontSize: 9,
+            fontSize: 10,
+            distance: 6,
+            padding: [2, 5],
+            borderRadius: 3,
+            backgroundColor: "#070b0f",
             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
           },
           data: lastPrice != null ? [{ yAxis: lastPrice }] : [],

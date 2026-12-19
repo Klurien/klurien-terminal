@@ -545,11 +545,12 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         ) : null}
 
         <div className="wallet-lock">
-          <b>MAINNET EXECUTION LOCKED · TESTNET TICKET IN TRADE</b>
+          <b>MAINNET EXECUTION GATED · OWNER AUTHORIZATION REQUIRED</b>
           <span>
-            This view only reads public accounts and verifies ownership. Testnet limit orders are
-            previewed and signed in the Trade workspace with your browser wallet. Real-money mainnet
-            execution is locked pending legal, security and operational review gates.
+            This view only reads public accounts and verifies ownership. Testnet limit and market
+            orders are previewed and signed in the Trade workspace with your browser wallet.
+            Real-money mainnet execution requires an explicit owner authorization recorded in the
+            Admin Center; no deployment setting can grant it.
           </span>
         </div>
 

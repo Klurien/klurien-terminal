@@ -33,11 +33,11 @@ test("mainnet gate and testnet ticket render without console errors", async ({
   await page.getByRole("tab", { name: "TRADE" }).click();
 
   await expect(page.getByText("HYPERLIQUID TESTNET TICKET", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /MAINNET · REAL FUNDS/ }).click();
+  await page.getByRole("button", { name: /MAINNET · REAL/ }).click();
   await expect(page.getByText("MAINNET NOT AUTHORIZED")).toBeVisible();
   await expect(page.getByText(/Admin Center → Mainnet authorization/)).toBeVisible();
 
-  await page.getByRole("button", { name: /TESTNET · MOCK FUNDS/ }).click();
+  await page.getByRole("button", { name: /TESTNET · MOCK/ }).click();
   await expect(page.getByText("VERIFIED WALLET REQUIRED")).toBeVisible();
 
   expect(errors).toEqual([]);

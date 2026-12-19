@@ -988,7 +988,7 @@ export default function TradeRail({
             disabled={controlsDisabled}
             aria-pressed={!isMainnet}
           >
-            TESTNET · MOCK FUNDS
+            TESTNET · MOCK
           </button>
           <button
             type="button"
@@ -1002,7 +1002,7 @@ export default function TradeRail({
             disabled={controlsDisabled}
             aria-pressed={isMainnet}
           >
-            MAINNET · REAL FUNDS{mainnetAuthorized ? "" : " · LOCKED"}
+            MAINNET · REAL{mainnetAuthorized ? "" : " · LOCKED"}
           </button>
         </div>
 
@@ -1024,10 +1024,10 @@ export default function TradeRail({
           </small>
         </div>
 
-        <div className="trade-field-block">
-          <span className="trade-subhead">
+        <details className="trade-details">
+          <summary>
             ORDER BOOK · L2 · {bookState.book?.coin ?? currentMid?.asset ?? "…"}
-          </span>
+          </summary>
           {bookState.key !== `${network}:${currentMid?.asset ?? ""}` ? (
             <small className="trade-field-hint">READING BOOK…</small>
           ) : bookState.error ? (
@@ -1054,30 +1054,32 @@ export default function TradeRail({
               ))}
             </div>
           ) : null}
-        </div>
+        </details>
 
-        <div className="trade-reference">
-          <span>MARKET REFERENCE · {fresh ? "FRESH" : "STALE"}</span>
+        <div className="trade-reference is-inline">
+          <span>REFERENCE · {fresh ? "FRESH" : "STALE"}</span>
           <b>{price != null ? formatPrice(price, "price") : "—"}</b>
           <small>
-            {priceSource ?? "NO SOURCE"} · {at ? formatUtc(new Date(at).toISOString()) : "NO TIMESTAMP"} ·
-            not used for order execution
+            {priceSource ?? "NO SOURCE"} · {at ? formatUtc(new Date(at).toISOString()) : "NO TIMESTAMP"}
           </small>
         </div>
 
-        <p className="trade-note">
-          {isMainnet
-            ? "Mainnet uses real funds in your own Hyperliquid account. The price you enter is the worst acceptable fill; your wallet signs every order and Klurien cannot move funds."
-            : "Testnet books can diverge from market reference prices; your limit price is what the order action carries. Testnet uses mock funds and requires an existing funded Hyperliquid testnet account."}{" "}
-          {!isMainnet ? (
-            <>
-              <a href={faucetUrl} target="_blank" rel="noreferrer noopener">
-                Official faucet
-              </a>{" "}
-              requires a mainnet deposit with the same address.
-            </>
-          ) : null}
-        </p>
+        <details className="trade-details">
+          <summary>ABOUT THIS TICKET</summary>
+          <p className="trade-note">
+            {isMainnet
+              ? "Mainnet uses real funds in your own Hyperliquid account. The price you enter is the worst acceptable fill; your wallet signs every order and Klurien cannot move funds."
+              : "Testnet books can diverge from market reference prices; your limit price is what the order action carries. Testnet uses mock funds and requires an existing funded Hyperliquid testnet account."}{" "}
+            {!isMainnet ? (
+              <>
+                <a href={faucetUrl} target="_blank" rel="noreferrer noopener">
+                  Official faucet
+                </a>{" "}
+                requires a mainnet deposit with the same address.
+              </>
+            ) : null}
+          </p>
+        </details>
       </section>
 
       {/* -------------------------------------------------- Session gates */}

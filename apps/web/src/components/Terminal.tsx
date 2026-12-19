@@ -708,7 +708,10 @@ export default function Terminal() {
           />
         ) : null}
 
-        <section className="workspace" aria-label="Market workspace">
+        <section
+          className={`workspace ${workspaceView === "market" ? "workspace-trade" : ""}`}
+          aria-label="Market workspace"
+        >
           {workspaceView === "crypto" ||
           workspaceView === "overview" ||
           workspaceView === "markets" ||
