@@ -182,6 +182,16 @@ export interface RealtimeTicker {
   symbol: string;
   price: number;
   at: number;
+  /** Rolling session open reported by the venue stream, when available. */
+  open?: number | null;
+  high?: number | null;
+  low?: number | null;
+  /** Base-asset 24h volume. */
+  volume?: number | null;
+  /** Quote-asset (USD) 24h volume. */
+  quoteVolume?: number | null;
+  /** Rolling 24h change in percent, when the venue provides an open. */
+  changePct?: number | null;
 }
 
 export type RealtimeStatus =
@@ -218,21 +228,189 @@ const BINANCE_STREAMS: Record<string, string> = {
 interface BinancePair {
   pair: string;
   quote: string;
+  /** Units of the underlying asset in one pair unit (the 1000 in
+   * 1000PEPEUSDT). Absent means 1. */
+  scale?: number;
 }
 
-/** Resolve a Binance spot pair without guessing. Majors use the static map;
- * everything else comes from Binance's own directory (or nothing). */
-function binanceVenueFor(symbol: string): BinancePair | undefined {
-  const key = symbol.toUpperCase();
-  const staticPair = BINANCE_STREAMS[key];
-  if (staticPair) return { pair: staticPair, quote: "USDT" };
-  const asset = cachedBinanceCatalog().find((item) => item.symbol === key);
+type BinancePairMap = Record<string, BinancePair>;
+
+// Binance quotes several assets as 1000X or 1MX so the price sits in a
+// readable range. Normalise them back to the symbol the desk uses.
+const BINANCE_MULTIPLIERS: Array<{ prefix: string; scale: number }> = [
+  { prefix: "1000000", scale: 1_000_000 },
+  { prefix: "1000", scale: 1_000 },
+  { prefix: "1M", scale: 1_000_000 },
+];
+// Preference order for pair discovery: USDT first, then other USD-like
+// quotes and the majors. Never mix a 1000X pair ahead of an unscaled one.
+const BINANCE_QUOTE_PRIORITY = ["USDT", "USDC", "FDUSD", "TUSD", "BTC", "ETH", "BNB"];
+
+const BINANCE_PAIR_CACHE_KEY = "klurien.binancePairs.v1";
+const BINANCE_PAIR_TTL_MS = 24 * 60 * 60 * 1000;
+
+let binancePairMemory: BinancePairMap | null = null;
+let binancePairDirectoryPromise: Promise<BinancePairMap> | null = null;
+
+function readStoredBinancePairs(): BinancePairMap | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(BINANCE_PAIR_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { storedAt?: unknown; pairs?: unknown };
+    if (
+      typeof parsed.storedAt !== "number" ||
+      Date.now() - parsed.storedAt > BINANCE_PAIR_TTL_MS ||
+      !parsed.pairs ||
+      typeof parsed.pairs !== "object"
+    ) {
+      return null;
+    }
+    return parsed.pairs as BinancePairMap;
+  } catch {
+    return null;
+  }
+}
+
+function storeBinancePairs(pairs: BinancePairMap): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      BINANCE_PAIR_CACHE_KEY,
+      JSON.stringify({ storedAt: Date.now(), pairs }),
+    );
+  } catch {
+    // Quota or privacy mode: the in-memory map still serves this tab.
+  }
+}
+
+/** Read the persisted pair map at most once per tab. Only ever called from
+ * effects, never during server or first client render. */
+function hydrateBinancePairs(): BinancePairMap {
+  if (binancePairMemory) return binancePairMemory;
+  binancePairMemory = readStoredBinancePairs() ?? {};
+  return binancePairMemory;
+}
+
+function catalogBinancePair(symbol: string): BinancePair | undefined {
+  const asset = cachedBinanceCatalog().find((item) => item.symbol === symbol);
   const venue = asset?.venues.binance;
   return venue ? { pair: venue.symbol, quote: venue.quote } : undefined;
 }
 
+/** Streaming pair lookup. Deliberately does not read localStorage during
+ * render, so server and first client render agree. */
+function streamVenueFor(symbol: string): BinancePair | undefined {
+  const key = symbol.toUpperCase();
+  const staticPair = BINANCE_STREAMS[key];
+  if (staticPair) return { pair: staticPair, quote: "USDT" };
+  const cached = binancePairMemory?.[key];
+  if (cached) return cached;
+  return catalogBinancePair(key);
+}
+
+/** Chart lookup: scaled pairs (1000PEPEUSDT etc.) cannot feed raw klines. */
+function binanceVenueFor(symbol: string): BinancePair | undefined {
+  const pair = streamVenueFor(symbol);
+  if (!pair) return undefined;
+  return pair.scale && pair.scale !== 1 ? undefined : pair;
+}
+
 export function hasBinanceRealtime(symbol: string): boolean {
-  return Boolean(binanceVenueFor(symbol));
+  return Boolean(streamVenueFor(symbol));
+}
+
+function parseBinancePair(
+  pair: string,
+): { pair: string; base: string; quote: string; scale: number } | null {
+  const upper = pair.toUpperCase();
+  for (const quote of BINANCE_QUOTE_PRIORITY) {
+    if (!upper.endsWith(quote) || upper.length <= quote.length) continue;
+    let base = upper.slice(0, -quote.length);
+    let scale = 1;
+    for (const multiplier of BINANCE_MULTIPLIERS) {
+      if (base.startsWith(multiplier.prefix) && base.length > multiplier.prefix.length) {
+        base = base.slice(multiplier.prefix.length);
+        scale = multiplier.scale;
+        break;
+      }
+    }
+    return { pair: upper, base, quote, scale };
+  }
+  return null;
+}
+
+/** One lightweight (~160 KB) request replaces the 18 MB exchangeInfo download
+ * for streaming and chart pair resolution. Cached per browser for 24 hours. */
+function fetchBinancePairDirectory(): Promise<BinancePairMap> {
+  if (binancePairDirectoryPromise) return binancePairDirectoryPromise;
+  binancePairDirectoryPromise = fetch("https://api.binance.com/api/v3/ticker/price")
+    .then((response) => {
+      if (!response.ok) throw new Error(`Binance HTTP ${response.status}`);
+      return response.json() as Promise<unknown>;
+    })
+    .then((payload) => {
+      if (!Array.isArray(payload)) throw new Error("Binance returned no symbols.");
+      const best = new Map<string, { rank: number; pair: BinancePair }>();
+      for (const raw of payload) {
+        const symbol = String((raw as { symbol?: unknown })?.symbol ?? "");
+        const parsed = parseBinancePair(symbol);
+        if (!parsed) continue;
+        const rank =
+          BINANCE_QUOTE_PRIORITY.indexOf(parsed.quote) * 2 + (parsed.scale === 1 ? 0 : 1);
+        const previous = best.get(parsed.base);
+        if (previous && previous.rank <= rank) continue;
+        best.set(parsed.base, {
+          rank,
+          pair: {
+            pair: parsed.pair,
+            quote: parsed.quote,
+            ...(parsed.scale === 1 ? {} : { scale: parsed.scale }),
+          },
+        });
+      }
+      const directory: BinancePairMap = {};
+      for (const [base, value] of best) directory[`${base}-USD`] = value.pair;
+      const memory = hydrateBinancePairs();
+      Object.assign(memory, directory);
+      storeBinancePairs(memory);
+      return directory;
+    })
+    .catch((error) => {
+      binancePairDirectoryPromise = null;
+      throw error;
+    });
+  return binancePairDirectoryPromise;
+}
+
+async function resolveBinancePairs(symbols: string[]): Promise<BinancePairMap> {
+  const upper = Array.from(new Set(symbols.map((symbol) => symbol.toUpperCase())));
+  const resolved: BinancePairMap = {};
+  const memory = hydrateBinancePairs();
+
+  for (const symbol of upper) {
+    const pair = streamVenueFor(symbol);
+    if (pair) resolved[symbol] = pair;
+  }
+
+  const missing = upper.filter((symbol) => !resolved[symbol]);
+  if (missing.length === 0) return resolved;
+
+  try {
+    const directory = await fetchBinancePairDirectory();
+    for (const symbol of missing) {
+      const pair = directory[symbol] ?? streamVenueFor(symbol);
+      if (pair) resolved[symbol] = pair;
+    }
+  } catch {
+    // Binance's REST directory is unreachable. Static majors and cached pairs
+    // still stream; unresolved symbols keep the aggregate snapshot.
+  }
+  // Another hook instance may have resolved more pairs while we awaited.
+  for (const symbol of upper) {
+    if (!resolved[symbol] && memory[symbol]) resolved[symbol] = memory[symbol];
+  }
+  return resolved;
 }
 
 interface RealtimeTickersInternal extends RealtimeTickersState {
@@ -249,42 +427,70 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     status: "idle",
     detail: null,
   });
-  const [directoryTick, setDirectoryTick] = useState(0);
+  const [pairMap, setPairMap] = useState<BinancePairMap>(() => {
+    const initial: BinancePairMap = {};
+    for (const symbol of key.split(",").filter(Boolean)) {
+      const pair = streamVenueFor(symbol);
+      if (pair) initial[symbol] = pair;
+    }
+    return initial;
+  });
+  const [resolvedKey, setResolvedKey] = useState("");
 
-  const requested = key.split(",").filter(Boolean);
-  const streams = requested
-    .map((symbol) => ({ symbol, venue: binanceVenueFor(symbol) }))
-    .filter((item): item is { symbol: string; venue: BinancePair } => Boolean(item.venue));
-  const streamKey = streams
-    .map((item) => `${item.symbol}=${item.venue.pair}`)
-    .sort()
-    .join(",");
-
-  // Non-major watchlist symbols need Binance's directory before we subscribe.
-  // Failed/blocked directory loads simply leave those symbols without a stream.
   useEffect(() => {
-    if (cachedBinanceCatalog().length > 0) return;
-    const upper = key.split(",").filter(Boolean);
-    if (!upper.some((symbol) => !BINANCE_STREAMS[symbol])) return;
     let active = true;
-    loadBinanceDirectory()
-      .then(() => {
-        if (active) setDirectoryTick((tick) => tick + 1);
-      })
-      .catch(() => undefined);
+    const requested = key.split(",").filter(Boolean);
+    resolveBinancePairs(requested)
+      .catch((): BinancePairMap => ({}))
+      .then((pairs) => {
+        if (!active) return;
+        setPairMap((previous) => {
+          const next: BinancePairMap = {};
+          for (const symbol of requested) {
+            const pair = pairs[symbol] ?? streamVenueFor(symbol);
+            if (pair) next[symbol] = pair;
+          }
+          const same =
+            Object.keys(previous).length === Object.keys(next).length &&
+            Object.entries(next).every(
+              ([symbol, pair]) =>
+                previous[symbol]?.pair === pair.pair &&
+                previous[symbol]?.quote === pair.quote &&
+                previous[symbol]?.scale === pair.scale,
+            );
+          return same ? previous : next;
+        });
+        setResolvedKey(key);
+      });
     return () => {
       active = false;
     };
-  }, [key, directoryTick]);
+  }, [key]);
+
+  const requested = key.split(",").filter(Boolean);
+  const streams = requested
+    .map((symbol) => ({ symbol, venue: pairMap[symbol] }))
+    .filter((item): item is { symbol: string; venue: BinancePair } => Boolean(item.venue));
+  const streamKey = streams
+    .map((item) => `${item.symbol}=${item.venue.pair}|${item.venue.scale ?? 1}`)
+    .sort()
+    .join(",");
+  const resolving = resolvedKey !== key;
 
   useEffect(() => {
     if (!streamKey) return;
     const items = streamKey.split(",").map((part) => {
       const separator = part.indexOf("=");
-      return { symbol: part.slice(0, separator), pair: part.slice(separator + 1) };
+      const pairSpec = part.slice(separator + 1);
+      const bar = pairSpec.indexOf("|");
+      const pair = bar === -1 ? pairSpec : pairSpec.slice(0, bar);
+      const scale = bar === -1 ? 1 : Number(pairSpec.slice(bar + 1)) || 1;
+      return { symbol: part.slice(0, separator), pair, scale };
     });
-    const byPair: Record<string, string> = {};
-    for (const item of items) byPair[item.pair.toUpperCase()] = item.symbol;
+    const byPair: Record<string, { symbol: string; scale: number }> = {};
+    for (const item of items) {
+      byPair[item.pair.toUpperCase()] = { symbol: item.symbol, scale: item.scale };
+    }
 
     let disposed = false;
     let socket: WebSocket | null = null;
@@ -306,9 +512,9 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
         bySymbol: { ...previous.bySymbol, ...latest },
       }));
     };
-    // Trade streams can emit many frames per second. Coalesce them into one
-    // render per second so the terminal stays responsive.
-    const flushTimer = window.setInterval(flush, 1_000);
+    // Mini-ticker frames arrive once per second per pair; coalesce bursts so
+    // a hundred rows update together in a few renders per second.
+    const flushTimer = window.setInterval(flush, 250);
 
     const releaseSocket = () => {
       const current = socket;
@@ -345,7 +551,7 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     const connect = () => {
       if (disposed) return;
       const url = `wss://stream.binance.com:443/stream?streams=${items
-        .map((item) => `${item.pair.toLowerCase()}@trade`)
+        .map((item) => `${item.pair.toLowerCase()}@miniTicker`)
         .join("/")}`;
       let ws: WebSocket;
       try {
@@ -376,19 +582,41 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
         if (disposed || socket !== ws) return;
         try {
           const payload = JSON.parse(String(event.data)) as {
-            data?: { s?: string; p?: string; T?: number };
+            data?: {
+              s?: string;
+              c?: string;
+              o?: string;
+              h?: string;
+              l?: string;
+              v?: string;
+              q?: string;
+              E?: number;
+            };
           };
           const streamSymbol = payload.data?.s?.toUpperCase();
-          const symbol = streamSymbol ? byPair[streamSymbol] : undefined;
-          const price = Number(payload.data?.p);
-          if (!symbol || !Number.isFinite(price) || price <= 0) return;
-          pending[symbol] = {
-            symbol,
+          const item = streamSymbol ? byPair[streamSymbol] : undefined;
+          const rawPrice = Number(payload.data?.c);
+          if (!item || !Number.isFinite(rawPrice) || rawPrice <= 0) return;
+          const { scale } = item;
+          const price = rawPrice / scale;
+          const open = Number(payload.data?.o) / scale;
+          const high = Number(payload.data?.h) / scale;
+          const low = Number(payload.data?.l) / scale;
+          const volume = Number(payload.data?.v) * scale;
+          const quoteVolume = Number(payload.data?.q);
+          pending[item.symbol] = {
+            symbol: item.symbol,
             price,
-            at: Number(payload.data?.T) || Date.now(),
+            at: Number(payload.data?.E) || Date.now(),
+            open: Number.isFinite(open) ? open : null,
+            high: Number.isFinite(high) ? high : null,
+            low: Number.isFinite(low) ? low : null,
+            volume: Number.isFinite(volume) ? volume : null,
+            quoteVolume: Number.isFinite(quoteVolume) ? quoteVolume : null,
+            changePct: Number.isFinite(open) && open > 0 ? (price / open - 1) * 100 : null,
           };
         } catch {
-          // A malformed frame is ignored; the next valid trade replaces it.
+          // A malformed frame is ignored; the next valid tick replaces it.
         }
       };
       ws.onerror = () => {
@@ -426,7 +654,11 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     };
   }, [streamKey]);
 
-  if (streams.length === 0) return { bySymbol: {}, status: "idle", detail: null };
+  if (streams.length === 0) {
+    return resolving
+      ? { bySymbol: {}, status: "connecting", detail: null }
+      : { bySymbol: {}, status: "idle", detail: null };
+  }
   const bySymbol = Object.fromEntries(
     Object.entries(state.bySymbol).filter(([symbol]) => requested.includes(symbol)),
   );
@@ -997,24 +1229,65 @@ export interface CryptoAssetState extends CryptoResourceState<CryptoAssetEnvelop
   reload: () => void;
 }
 
-export function useCryptoOverview(): CryptoResourceState<CryptoOverviewEnvelope> {
+export interface CryptoOverviewState extends CryptoResourceState<CryptoOverviewEnvelope> {
+  refreshing: boolean;
+  reload: () => void;
+}
+
+export function useCryptoOverview(refreshMs = 60_000): CryptoOverviewState {
+  const [tick, setTick] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [state, setState] = useState<CryptoResourceState<CryptoOverviewEnvelope>>({
     data: null,
     loading: true,
     error: null,
   });
   useEffect(() => {
-    const controller = new AbortController();
-    api
-      .cryptoOverview(controller.signal)
-      .then((data) => setState({ data, loading: false, error: null }))
-      .catch((error) => {
+    let cancelled = false;
+    let inFlight = false;
+    let controller = new AbortController();
+    const load = async (background: boolean) => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      controller = new AbortController();
+      if (background) setRefreshing(true);
+      try {
+        const data = await api.cryptoOverview(controller.signal);
+        if (!cancelled) setState({ data, loading: false, error: null });
+      } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setState({ data: null, loading: false, error: errorMessage(error) });
-      });
-    return () => controller.abort();
-  }, []);
-  return state;
+        if (cancelled) return;
+        // Keep the last good overview on a failed background refresh.
+        setState((previous) =>
+          background && previous.data
+            ? { ...previous, error: errorMessage(error) }
+            : { data: null, loading: false, error: errorMessage(error) },
+        );
+      } finally {
+        inFlight = false;
+        if (!cancelled && background) setRefreshing(false);
+      }
+    };
+    void load(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(true);
+    }, refreshMs);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshMs, tick]);
+  return {
+    ...state,
+    refreshing,
+    reload: () => setTick((value) => value + 1),
+  };
 }
 
 export interface CryptoMarketsState extends CryptoResourceState<CryptoMarketsEnvelope> {
@@ -1534,15 +1807,15 @@ export function useBars(
           };
 
           // Prefer a venue-native series. A known Hyperliquid market is used
-          // immediately when no static Binance pair exists, avoiding an 18 MB
-          // directory download; otherwise resolve Binance's exact pair from its
-          // directory instead of guessing symbols that may not be listed.
+          // immediately when no static Binance pair exists; otherwise resolve
+          // Binance's exact pair from its lightweight price directory (~160 KB
+          // instead of the 18 MB exchangeInfo download) rather than guessing.
           if (!binanceVenue && hyperCoin) {
             if (await tryHyperliquid()) return;
           }
           if (!binanceVenue) {
             try {
-              await loadBinanceDirectory();
+              await resolveBinancePairs([symbol]);
             } catch {
               // Blocked or offline: fall through to other venues or aggregate.
             }

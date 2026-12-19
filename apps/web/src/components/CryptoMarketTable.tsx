@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { formatCompact, formatPct, formatPrice } from "@/lib/format";
+import type { RealtimeTicker } from "@/lib/hooks";
 import type { CryptoMarketRow } from "@/lib/types";
 import Sparkline from "./Sparkline";
 
@@ -21,8 +22,8 @@ interface CryptoMarketTableProps {
   onSelect: (row: CryptoMarketRow) => void;
   loading?: boolean;
   emptyLabel?: string;
-  /** Last-trade prices keyed by uppercase asset symbol (e.g. BTC). */
-  livePrices?: Record<string, number>;
+  /** Live venue tickers keyed by uppercase pair symbol (e.g. BTC-USD). */
+  liveTickers?: Record<string, RealtimeTicker>;
 }
 
 const COLUMNS: Array<{ key: SortKey | null; label: string; numeric?: boolean }> = [
@@ -48,7 +49,7 @@ export default function CryptoMarketTable({
   onSelect,
   loading = false,
   emptyLabel = "No assets returned by the source.",
-  livePrices = {},
+  liveTickers = {},
 }: CryptoMarketTableProps) {
   const [sort, setSort] = useState<{ key: SortKey; direction: "asc" | "desc" }>({
     key: "market_cap_rank",
@@ -113,14 +114,19 @@ export default function CryptoMarketTable({
                 </tr>
               ))
             : sorted.map((row) => {
-                const live = row.symbol ? livePrices[row.symbol.toUpperCase()] : undefined;
+                const ticker = row.symbol
+                  ? liveTickers[`${row.symbol.toUpperCase()}-USD`]
+                  : undefined;
+                const live = ticker?.price;
+                const change24 = ticker?.changePct ?? row.price_change_pct_24h;
+                const volume24 = ticker?.quoteVolume ?? row.total_volume;
                 const sparkline =
                   live != null && row.sparkline_7d?.length
                     ? [...row.sparkline_7d.slice(0, -1), live]
                     : row.sparkline_7d;
                 return (
                 <tr
-                  className="market-row"
+                  className={`market-row ${ticker ? "is-live" : ""}`}
                   key={`${row.id}-${row.symbol}`}
                   onClick={() => onSelect(row)}
                 >
@@ -132,7 +138,16 @@ export default function CryptoMarketTable({
                       </span>
                       <span className="market-asset-ident">
                         <b>{row.name ?? row.symbol ?? "Unknown"}</b>
-                        <small>{row.symbol ?? "—"}</small>
+                        <small>
+                          {ticker ? (
+                            <span
+                              className="market-live-dot"
+                              title="Live Binance spot stream"
+                              aria-label="Live"
+                            />
+                          ) : null}
+                          {row.symbol ?? "—"}
+                        </small>
                       </span>
                     </button>
                   </td>
@@ -148,8 +163,8 @@ export default function CryptoMarketTable({
                   <td className={`is-numeric ${changeTone(row.price_change_pct_1h)}`}>
                     {formatPct(row.price_change_pct_1h)}
                   </td>
-                  <td className={`is-numeric ${changeTone(row.price_change_pct_24h)}`}>
-                    {formatPct(row.price_change_pct_24h)}
+                  <td className={`is-numeric ${changeTone(change24)}`}>
+                    {formatPct(change24)}
                   </td>
                   <td className={`is-numeric ${changeTone(row.price_change_pct_7d)}`}>
                     {formatPct(row.price_change_pct_7d)}
@@ -161,7 +176,7 @@ export default function CryptoMarketTable({
                     {row.market_cap != null ? `$${formatCompact(row.market_cap)}` : "—"}
                   </td>
                   <td className="is-numeric">
-                    {row.total_volume != null ? `$${formatCompact(row.total_volume)}` : "—"}
+                    {volume24 != null ? `$${formatCompact(volume24)}` : "—"}
                   </td>
                   <td className="market-spark">
                     <Sparkline values={sparkline} width={104} height={28} />

@@ -55,10 +55,7 @@ export default function Watchlist({
           const ws =
             ticker && (now === 0 || now - ticker.at < 15_000) ? ticker : null;
           const price = ws?.price ?? quote?.data.price ?? null;
-          const change =
-            ws && quote?.data.previous_close
-              ? (ws.price / quote.data.previous_close - 1) * 100
-              : (quote?.data.change_pct ?? null);
+          const change = ws?.changePct ?? quote?.data.change_pct ?? null;
           const tone = change == null ? "" : change >= 0 ? "value-up" : "value-down";
           return (
             <div

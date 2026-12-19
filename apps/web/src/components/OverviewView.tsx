@@ -1,7 +1,7 @@
 "use client";
 
 import { formatCompact, formatPct, formatUtc } from "@/lib/format";
-import { useCryptoCategories, useCryptoOverview } from "@/lib/hooks";
+import { useBinanceTickers, useCryptoCategories, useCryptoOverview } from "@/lib/hooks";
 import type { CryptoMarketRow } from "@/lib/types";
 import CryptoMarketTable from "./CryptoMarketTable";
 
@@ -26,6 +26,11 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
   const global = data?.global;
   const markets = data?.markets ?? [];
   const trending = data?.trending ?? [];
+  const liveSymbols = markets
+    .slice(0, 15)
+    .map((row) => (row.symbol ? `${row.symbol.toUpperCase()}-USD` : ""))
+    .filter(Boolean);
+  const tickers = useBinanceTickers(liveSymbols);
   const gainers = [...markets]
     .filter((row) => row.price_change_pct_24h != null)
     .sort((left, right) => (right.price_change_pct_24h ?? 0) - (left.price_change_pct_24h ?? 0))
@@ -45,9 +50,17 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
           <p>Global aggregates, narratives and the assets leading the market.</p>
         </div>
         <div className="overview-source">
-          <span>AGGREGATED</span>
+          <span>AGGREGATED · AUTO 60s</span>
           <b>CoinGecko</b>
-          <small>{overview.data ? formatUtc(overview.data.meta.retrieved_at) : "loading…"}</small>
+          <small>
+            {overview.refreshing
+              ? "refreshing…"
+              : overview.data
+                ? formatUtc(overview.data.meta.retrieved_at)
+                : overview.error
+                  ? "unavailable"
+                  : "loading…"}
+          </small>
         </div>
       </header>
 
@@ -207,6 +220,7 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
         </div>
         <CryptoMarketTable
           rows={markets.slice(0, 15)}
+          liveTickers={tickers.bySymbol}
           onSelect={onOpenAsset}
           loading={overview.loading}
           emptyLabel="No market rows returned by CoinGecko."

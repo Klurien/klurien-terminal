@@ -8923,3 +8923,36 @@ body {
 .workspace-trade .workspace-notes {
   display: none;
 }
+
+/* Per-row live venue indicator in market tables and asset details. */
+.market-live-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--accent-bright);
+  box-shadow: 0 0 0 2px rgb(134 239 172 / 14%);
+  vertical-align: 1px;
+  animation: market-live-pulse 2.4s ease-in-out infinite;
+}
+
+.market-live-dot.is-after {
+  margin-right: 0;
+  margin-left: 6px;
+}
+
+.market-row.is-live .market-price {
+  color: #f4f7fa;
+}
+
+@keyframes market-live-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}

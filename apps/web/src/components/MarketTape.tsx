@@ -30,7 +30,7 @@ export default function MarketTape({
           const ticker = realtime[key];
           const ws = ticker && (now === 0 || now - ticker.at < 15_000) ? ticker : null;
           const price = ws?.price ?? quote?.data.price ?? null;
-          const change = quote?.data.change_pct ?? null;
+          const change = ws?.changePct ?? quote?.data.change_pct ?? null;
           const tone = change == null ? "" : change >= 0 ? "value-up" : "value-down";
           return (
             <button

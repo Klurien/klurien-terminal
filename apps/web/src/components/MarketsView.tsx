@@ -39,9 +39,10 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
     );
   }, [markets.data, query]);
 
-  // Live last-trade prices from Binance's public WebSocket for every loaded
-  // row that has a streamable pair. The table keeps the 30s aggregate refresh
-  // for market caps/changes, but the price cells tick in real time.
+  // Live tickers from Binance's public WebSocket for every loaded row that
+  // has a streamable spot pair. Prices, 24h change, 24h volume and the
+  // sparkline tick every second; the 30s aggregate refresh still supplies
+  // rankings, market caps and the longer-horizon columns.
   const liveSymbols = useMemo(
     () =>
       rows
@@ -50,22 +51,16 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
     [rows],
   );
   const tickers = useBinanceTickers(liveSymbols);
-  const livePrices = useMemo(() => {
-    const prices: Record<string, number> = {};
-    for (const row of rows) {
-      const symbol = row.symbol?.toUpperCase();
-      if (!symbol) continue;
-      const ticker = tickers.bySymbol[`${symbol}-USD`];
-      if (ticker) prices[symbol] = ticker.price;
-    }
-    return prices;
-  }, [rows, tickers.bySymbol]);
+  const liveCount = useMemo(
+    () => liveSymbols.filter((symbol) => tickers.bySymbol[symbol]).length,
+    [liveSymbols, tickers.bySymbol],
+  );
   const liveLabel =
     tickers.status === "connected"
-      ? "BINANCE WS · LIVE"
+      ? `BINANCE WS · LIVE · ${liveCount}/${liveSymbols.length}`
       : tickers.status === "idle"
         ? "BINANCE WS · IDLE"
-        : tickers.status.toUpperCase();
+        : `BINANCE WS · ${tickers.status.toUpperCase()}`;
 
   const changeOrder = (next: string) => {
     setOrder(next);
@@ -122,7 +117,11 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         <div>
           <span className="state-kicker">ASSET DISCOVERY</span>
           <h2>Markets</h2>
-          <p>The full ranked universe from the aggregate source, with venue data in the Desk.</p>
+          <p>
+            The full ranked universe from the aggregate source, refreshed every 30 seconds.
+            Rows with a Binance spot pair stream price, 24h change and volume live; the rest
+            use the aggregate snapshot.
+          </p>
         </div>
         <div className="overview-source">
           <span>AGGREGATED · AUTO 30s</span>
@@ -132,9 +131,11 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
               ? "refreshing…"
               : markets.data
                 ? formatUtc(markets.data.meta.retrieved_at)
-                : "loading…"}{" "}
-            · {liveLabel}
+                : markets.error
+                  ? "unavailable"
+                  : "loading…"}
           </small>
+          <small>{liveLabel}</small>
         </div>
       </header>
 
@@ -200,7 +201,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <CryptoMarketTable
         rows={rows}
-        livePrices={livePrices}
+        liveTickers={tickers.bySymbol}
         onSelect={onOpenAsset}
         loading={markets.loading}
         emptyLabel={

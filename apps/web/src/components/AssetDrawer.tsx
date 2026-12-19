@@ -1,7 +1,7 @@
 "use client";
 
 import { formatCompact, formatPct, formatPrice, formatUtc } from "@/lib/format";
-import { useCryptoAsset } from "@/lib/hooks";
+import { useBinanceTickers, useCryptoAsset } from "@/lib/hooks";
 import Dialog from "./Dialog";
 import Sparkline from "./Sparkline";
 
@@ -25,6 +25,14 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
   const data = asset.data?.data;
   const market = data?.market;
   const chartSymbol = data?.symbol ? `${data.symbol}-USD` : null;
+  const tickers = useBinanceTickers(chartSymbol ? [chartSymbol] : []);
+  const live = chartSymbol ? tickers.bySymbol[chartSymbol.toUpperCase()] : undefined;
+  const price = live?.price ?? market?.current_price;
+  const change24 = live?.changePct ?? market?.price_change_pct_24h;
+  const sparkline =
+    live?.price != null && data?.sparkline_7d?.length
+      ? [...data.sparkline_7d.slice(0, -1), live.price]
+      : (data?.sparkline_7d ?? []);
 
   return (
     <Dialog
@@ -82,10 +90,17 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
           </header>
 
           <div className="asset-detail-price">
-            <b>{formatPrice(market?.current_price, "price")}</b>
-            <span className={tone(market?.price_change_pct_24h)}>
-              {formatPct(market?.price_change_pct_24h)} 24h
-            </span>
+            <b>
+              {formatPrice(price, "price")}
+              {live ? (
+                <span
+                  className="market-live-dot is-after"
+                  title="Live Binance spot stream"
+                  aria-label="Live"
+                />
+              ) : null}
+            </b>
+            <span className={tone(change24)}>{formatPct(change24)} 24h</span>
           </div>
 
           <div className="asset-detail-stats">
@@ -95,7 +110,7 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
               ["30D", formatPct(market?.price_change_pct_30d)],
               ["1Y", formatPct(market?.price_change_pct_1y)],
               ["MARKET CAP", money(market?.market_cap)],
-              ["VOLUME 24H", money(market?.total_volume)],
+              ["VOLUME 24H", money(live?.quoteVolume ?? market?.total_volume)],
               ["ATH", formatPrice(market?.ath, "price")],
               ["ATL", formatPrice(market?.atl, "price")],
               ["CIRCULATING", market?.circulating_supply != null ? formatCompact(market.circulating_supply) : "—"],
@@ -112,7 +127,7 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
 
           <div className="asset-detail-spark">
             <span className="provider-section-label">7-DAY PRICE</span>
-            <Sparkline values={data.sparkline_7d} width={520} height={90} />
+            <Sparkline values={sparkline} width={520} height={90} />
           </div>
 
           {data.description ? (
