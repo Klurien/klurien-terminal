@@ -3,6 +3,7 @@ import { heikinAshi } from "@/lib/chartConfig";
 import { tableMatrix } from "./datasets";
 import {
   alignedReturns,
+  autocorrelation,
   correlationMatrix,
   drawdownSeries,
   efficientFrontier,
@@ -10,10 +11,12 @@ import {
   gaussianDensity,
   histogram,
   mean,
+  monteCarloFan,
   ols,
   pca2,
   qqNormal,
   riskContribution,
+  rollingCorrelation,
   rollingVolatility,
   simpleReturns,
   varEs,
@@ -67,11 +70,19 @@ function groupsOf(dataset: VizDataset): SeriesGroup[] {
   return dataset.kind === "series" ? dataset.groups : [];
 }
 
-function chosenGroup(dataset: VizDataset, params: Record<string, string | number | boolean>): SeriesGroup | null {
+function chosenGroup(
+  dataset: VizDataset,
+  params: Record<string, string | number | boolean>,
+  key = "group",
+  fallbackIndex = 0,
+): SeriesGroup | null {
   const groups = groupsOf(dataset);
   if (groups.length === 0) return null;
-  const requested = paramString(params, "group", "");
-  return groups.find((group) => group.label === requested) ?? groups[0];
+  const requested = paramString(params, key, "");
+  return (
+    groups.find((group) => group.label === requested) ??
+    groups[Math.min(fallbackIndex, groups.length - 1)]
+  );
 }
 
 function analysedValues(
@@ -166,6 +177,7 @@ function tableMatrixPayload(dataset: VizDataset): VizPayload | null {
     note: `${parsed.labels.length} rows × ${parsed.columns.length} numeric columns · ${dataset.provenance.source}`,
     labels: parsed.labels,
     values: parsed.values,
+    columnLabels: parsed.columns,
     min: minimum,
     max: maximum,
     format: minimum >= -1 && maximum <= 1 ? "corr" : "number",
@@ -590,6 +602,40 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
     },
   },
 
+  {
+    id: "stat-autocorrelation",
+    label: "Autocorrelation (ACF)",
+    family: "statistics",
+    description: "Lag-by-lag correlation of a series with its own past.",
+    method:
+      "Biased sample autocorrelation ρ_k = Σ(x_t − x̄)(x_{t−k} − x̄) / Σ(x_t − x̄)² on the selected input. At typical sample sizes, small bars are indistinguishable from noise.",
+    methodVersion: "1",
+    dataRequirements: ["Numeric series, ≥12 observations"],
+    params: [
+      GROUP_PARAM,
+      INPUT_PARAM,
+      { key: "lags", label: "Max lag", type: "number", default: 20, min: 5, max: 60, step: 1 },
+    ],
+    supports: seriesSupport(1),
+    build: (dataset, params) => {
+      const group = chosenGroup(dataset, params);
+      if (!group) throw new Error("group required");
+      const values = analysedValues(group, params);
+      const lags = autocorrelation(values, paramNumber(params, "lags", 20));
+      return {
+        kind: "bars",
+        title: `Autocorrelation · ${group.label}`,
+        note: `${values.length} observations · biased estimator · ${lags.length} lags`,
+        items: lags.map((value, index) => ({
+          label: `${index + 1}`,
+          value: value ?? 0,
+          tone: (value ?? 0) >= 0 ? "accent" : "down",
+        })),
+        format: "number",
+      };
+    },
+  },
+
   /* -------------------------------------------------------------------- risk */
   {
     id: "risk-drawdown",
@@ -774,6 +820,52 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
     },
   },
 
+  {
+    id: "risk-monte-carlo",
+    label: "Monte Carlo fan",
+    family: "risk",
+    description: "Simulated cumulative-return bands from the observed return distribution.",
+    method:
+      "Simple returns fitted to an iid normal (mean, sample σ); paths simulated with a seeded PRNG. Bands are p10/p25/p50/p75/p90 cumulative returns. This is a simulation of that assumption, not a forecast or a guarantee.",
+    methodVersion: "1",
+    dataRequirements: ["Numeric series, ≥10 returns"],
+    params: [
+      GROUP_PARAM,
+      { key: "horizon", label: "Horizon", type: "number", default: 30, min: 5, max: 250, step: 1 },
+      { key: "paths", label: "Paths", type: "number", default: 200, min: 50, max: 1000, step: 50 },
+    ],
+    supports: seriesSupport(1),
+    build: (dataset, params) => {
+      const group = chosenGroup(dataset, params);
+      if (!group) throw new Error("group required");
+      const returns = simpleReturns(group.points.map((point) => point.value));
+      const fan = monteCarloFan(
+        returns,
+        paramNumber(params, "horizon", 30),
+        paramNumber(params, "paths", 200),
+      );
+      if (!fan) throw new Error("not enough returns");
+      const colors = ["#e05a5f", "#d7a45a", "#4ade9a", "#72a7d8", "#a78bfa"];
+      return {
+        kind: "line",
+        title: `Monte Carlo fan · ${group.label}`,
+        note: `iid normal · ${returns.length} returns · ${fan.paths} paths · ${fan.horizon} steps · seed ${fan.seed} · simulation, not a forecast`,
+        xLabels: Array.from({ length: fan.horizon + 1 }, (_, index) => `+${index}`),
+        series: fan.bands.map((band, index) => ({
+          label: band.label,
+          color: colors[index % colors.length],
+          values: band.values,
+        })),
+        fillBetween: [
+          [0, 4],
+          [1, 3],
+        ],
+        format: "percent",
+        zeroLine: true,
+      };
+    },
+  },
+
   /* --------------------------------------------------------------- multivariate */
   {
     id: "multi-correlation",
@@ -808,6 +900,7 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
         note: "Pearson · aligned simple returns · pairwise complete observations",
         labels: matrix.labels,
         values: matrix.values,
+        columnLabels: matrix.labels,
         min: -1,
         max: 1,
         format: "corr",
@@ -883,6 +976,47 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
       });
       const payload = lineFromGroups(groups);
       return { ...payload, note: "Each series rebased to 100 at its first non-zero value." };
+    },
+  },
+
+  {
+    id: "multi-rolling-correlation",
+    label: "Rolling correlation",
+    family: "multivariate",
+    description: "How the relationship between two series changes over time.",
+    method:
+      "Common-date alignment, simple returns, Pearson r in a trailing window. Positions before the first full window are gaps, never zero. Correlation is not causation.",
+    methodVersion: "1",
+    dataRequirements: ["Series with ≥2 groups"],
+    params: [
+      GROUP_PARAM,
+      { ...GROUP_PARAM, key: "group2", label: "Second series" },
+      { key: "window", label: "Window", type: "number", default: 20, min: 5, max: 120, step: 1 },
+    ],
+    supports: seriesSupport(2),
+    build: (dataset, params) => {
+      const first = chosenGroup(dataset, params, "group", 0);
+      const second = chosenGroup(dataset, params, "group2", 1);
+      if (!first || !second || first.label === second.label) {
+        throw new Error("choose two different series");
+      }
+      const aligned = alignedReturns([first, second]);
+      if (aligned.matrix.length < 5) throw new Error("not enough aligned observations");
+      const window = paramNumber(params, "window", 20);
+      const values = rollingCorrelation(
+        aligned.matrix.map((row) => row[0]),
+        aligned.matrix.map((row) => row[1]),
+        window,
+      );
+      return {
+        kind: "line",
+        title: `Rolling correlation · ${first.label} vs ${second.label}`,
+        note: `Pearson r · ${window}-observation window · ${aligned.matrix.length} aligned returns`,
+        xLabels: aligned.dates,
+        series: [{ label: "r", color: COLORS[5], values }],
+        format: "number",
+        zeroLine: true,
+      };
     },
   },
 

@@ -31,6 +31,7 @@ import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import type { VenueTrade } from "@/lib/liveCandles";
+import type { AssistantAction } from "@/lib/types";
 import {
   CRYPTO_SYMBOLS,
   hasBinanceRealtime,
@@ -63,6 +64,19 @@ const DEFAULT_WATCHLIST = [
 
 const CHART_INTERVALS = new Set(["15s", "1m", "5m", "15m", "1h", "4h", "1d", "1wk"]);
 const CHART_RANGES = new Set(["1h", "6h", "24h", "7d", "30d", "all"]);
+// Navigation targets the assistant may propose. The server already drops
+// anything else; this is the client-side second check.
+const ASSISTANT_VIEWS = new Set([
+  "overview",
+  "markets",
+  "crypto",
+  "market",
+  "wallet",
+  "quant",
+  "research",
+  "news",
+  "learn",
+]);
 // Persisted values from earlier builds used provider ranges. Map them onto the
 // visible-history vocabulary instead of silently changing the window.
 const RANGE_ALIASES: Record<string, string> = {
@@ -701,6 +715,19 @@ export default function Terminal() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  const handleAssistantAction = useCallback(
+    (action: AssistantAction) => {
+      if (action.type === "open_view") {
+        if (ASSISTANT_VIEWS.has(action.view)) setStoredView(action.view);
+      } else {
+        setStoredActive(cleanSymbol(action.symbol));
+        setStoredView("market");
+      }
+      setAssistantOpen(false);
+    },
+    [setStoredActive, setStoredView],
+  );
+
   return (
     <div className="terminal-shell">
       <TopBar
@@ -1068,6 +1095,7 @@ export default function Terminal() {
           setAssistantOpen(false);
           setAuthOpen(true);
         }}
+        onAction={handleAssistantAction}
       />
 
       <CommandSearch

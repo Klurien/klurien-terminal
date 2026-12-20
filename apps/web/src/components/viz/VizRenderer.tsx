@@ -74,6 +74,8 @@ function Empty({ message }: { message: string }) {
   return <p className="viz-empty">{message}</p>;
 }
 
+const FALLBACK_COLORS = ["#4ade9a", "#72a7d8", "#d7a45a", "#e05a5f"];
+
 function LineView({ payload }: { payload: Extract<VizPayload, { kind: "line" }> }) {
   const allValues = payload.series.flatMap((series) => series.values);
   const yDomain = extent(allValues);
@@ -91,53 +93,104 @@ function LineView({ payload }: { payload: Extract<VizPayload, { kind: "line" }> 
       ),
     ),
   ).filter((index) => index >= 0 && index < payload.xLabels.length);
+  const finitePoints = allValues.filter((value) => value != null && Number.isFinite(value)).length;
   return (
-    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="viz-svg" role="img" aria-label={payload.title}>
-      {ticks(yDomain, 5).map((tick) => (
-        <g key={`y-${tick}`}>
-          <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(tick)} y2={y(tick)} className="viz-grid" />
-          <text x={PAD.left - 6} y={y(tick) + 3} textAnchor="end" className="viz-axis-label">
-            {formatValue(tick, payload.format)}
-          </text>
-        </g>
-      ))}
-      {payload.zeroLine && yDomain[0] <= 0 && yDomain[1] >= 0 ? (
-        <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(0)} y2={y(0)} className="viz-zero" />
-      ) : null}
-      {xTickIndexes.map((index) => (
-        <text
-          key={`x-${index}`}
-          x={x(index)}
-          y={HEIGHT - 10}
-          textAnchor={index === 0 ? "start" : index === payload.xLabels.length - 1 ? "end" : "middle"}
-          className="viz-axis-label"
-        >
-          {payload.xLabels[index]}
-        </text>
-      ))}
-      {payload.series.map((series, seriesIndex) => {
-        const color = series.color ?? ["#4ade9a", "#72a7d8", "#d7a45a", "#e05a5f"][seriesIndex % 4];
-        let path = "";
-        let open = false;
-        series.values.forEach((value, index) => {
-          if (value == null || !Number.isFinite(value)) {
-            open = false;
-            return;
-          }
-          path += `${open ? "L" : "M"}${x(index).toFixed(2)} ${y(value).toFixed(2)} `;
-          open = true;
-        });
-        const areaPath = payload.area
-          ? `${path} L${x(series.values.length - 1)} ${y(yDomain[0])} L${x(0)} ${y(yDomain[0])} Z`
-          : null;
-        return (
-          <g key={series.label}>
-            {areaPath ? <path d={areaPath} fill={color} opacity={0.1} /> : null}
-            <path d={path} fill="none" stroke={color} strokeWidth={1.6} />
+    <div className="viz-line">
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="viz-svg" role="img" aria-label={payload.title}>
+        {ticks(yDomain, 5).map((tick) => (
+          <g key={`y-${tick}`}>
+            <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(tick)} y2={y(tick)} className="viz-grid" />
+            <text x={PAD.left - 6} y={y(tick) + 3} textAnchor="end" className="viz-axis-label">
+              {formatValue(tick, payload.format)}
+            </text>
           </g>
-        );
-      })}
-    </svg>
+        ))}
+        {payload.zeroLine && yDomain[0] <= 0 && yDomain[1] >= 0 ? (
+          <line x1={PAD.left} x2={WIDTH - PAD.right} y1={y(0)} y2={y(0)} className="viz-zero" />
+        ) : null}
+        {xTickIndexes.map((index) => (
+          <text
+            key={`x-${index}`}
+            x={x(index)}
+            y={HEIGHT - 10}
+            textAnchor={index === 0 ? "start" : index === payload.xLabels.length - 1 ? "end" : "middle"}
+            className="viz-axis-label"
+          >
+            {payload.xLabels[index]}
+          </text>
+        ))}
+        {(payload.fillBetween ?? []).map(([lowerIndex, upperIndex], bandIndex) => {
+          const upper = payload.series[upperIndex];
+          const lower = payload.series[lowerIndex];
+          if (!upper || !lower) return null;
+          const commands: string[] = [];
+          upper.values.forEach((value, index) => {
+            if (value == null || !Number.isFinite(value)) return;
+            commands.push(`${commands.length === 0 ? "M" : "L"}${x(index).toFixed(2)} ${y(value).toFixed(2)}`);
+          });
+          for (let index = lower.values.length - 1; index >= 0; index -= 1) {
+            const value = lower.values[index];
+            if (value == null || !Number.isFinite(value)) continue;
+            commands.push(`L${x(index).toFixed(2)} ${y(value).toFixed(2)}`);
+          }
+          if (commands.length === 0) return null;
+          return (
+            <path
+              key={`band-${bandIndex}`}
+              d={`${commands.join(" ")} Z`}
+              fill={upper.color ?? FALLBACK_COLORS[upperIndex % FALLBACK_COLORS.length]}
+              opacity={0.12}
+            />
+          );
+        })}
+        {payload.series.map((series, seriesIndex) => {
+          const color = series.color ?? FALLBACK_COLORS[seriesIndex % FALLBACK_COLORS.length];
+          let path = "";
+          let open = false;
+          let firstIndex = -1;
+          let lastIndex = -1;
+          series.values.forEach((value, index) => {
+            if (value == null || !Number.isFinite(value)) {
+              open = false;
+              return;
+            }
+            if (firstIndex < 0) firstIndex = index;
+            lastIndex = index;
+            path += `${open ? "L" : "M"}${x(index).toFixed(2)} ${y(value).toFixed(2)} `;
+            open = true;
+          });
+          const areaPath =
+            payload.area && lastIndex >= 0
+              ? `${path} L${x(lastIndex).toFixed(2)} ${y(yDomain[0]).toFixed(2)} L${x(firstIndex).toFixed(2)} ${y(yDomain[0]).toFixed(2)} Z`
+              : null;
+          return (
+            <g key={series.label}>
+              {areaPath ? <path d={areaPath} fill={color} opacity={0.1} /> : null}
+              <path d={path} fill="none" stroke={color} strokeWidth={1.6} />
+              {finitePoints <= 400
+                ? series.values.map((value, index) =>
+                    value == null || !Number.isFinite(value) ? null : (
+                      <circle key={`hit-${index}`} cx={x(index)} cy={y(value)} r={5} fill="transparent">
+                        <title>{`${payload.xLabels[index] ?? index} · ${formatValue(value, payload.format)}`}</title>
+                      </circle>
+                    ),
+                  )
+                : null}
+            </g>
+          );
+        })}
+      </svg>
+      {payload.series.length > 1 ? (
+        <div className="viz-legend">
+          {payload.series.map((series, index) => (
+            <span key={series.label}>
+              <i style={{ background: series.color ?? FALLBACK_COLORS[index % FALLBACK_COLORS.length] }} />
+              {series.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -299,6 +352,11 @@ function colorFor(value: number | null, min: number, max: number, diverging: boo
 function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix" }> }) {
   const columns = payload.values[0]?.length ?? 0;
   if (columns === 0) return <Empty message="The matrix has no numeric columns." />;
+  const columnLabel = (index: number) => {
+    const label = payload.columnLabels?.[index];
+    if (!label) return String(index + 1);
+    return label.length > 16 ? `${label.slice(0, 15)}…` : label;
+  };
   const cellWidth = Math.min(96, (WIDTH - 140) / columns);
   const cellHeight = 26;
   const matrixWidth = cellWidth * columns;
@@ -331,7 +389,7 @@ function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix"
           transform={`rotate(-32 ${startX + columnIndex * cellWidth + cellWidth / 2} 40)`}
           className="viz-axis-label"
         >
-          {columnIndex + 1}
+          {columnLabel(columnIndex)}
         </text>
       ))}
       {payload.values.map((row, rowIndex) =>
@@ -345,7 +403,7 @@ function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix"
               rx={2}
               fill={colorFor(value, payload.min, payload.max, payload.format === "corr")}
             >
-              <title>{`${payload.labels[rowIndex]} × column ${columnIndex + 1}: ${value == null ? "n/a" : value.toFixed(4)}`}</title>
+              <title>{`${payload.labels[rowIndex]} × ${columnLabel(columnIndex)}: ${value == null ? "n/a" : value.toFixed(4)}`}</title>
             </rect>
             {cellWidth >= 44 && value != null ? (
               <text

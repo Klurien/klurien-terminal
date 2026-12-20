@@ -186,7 +186,9 @@ Git-connected production deploys use the same root (`master` branch).
 The assistant is a server-side proxy to any OpenAI-compatible
 `POST /chat/completions` endpoint. The browser never sees the model
 credentials, and the assistant is advisory only: it cannot place, sign or
-cancel orders.
+cancel orders. It can call read-only research tools (catalog search, quotes,
+candles, public news, the user's account summary) and propose navigation
+actions that only run when the user clicks them.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -194,6 +196,18 @@ cancel orders.
 | `ASSISTANT_BASE_URL` | `https://api.deepseek.com` | Any OpenAI-compatible base URL (legacy alias: `DEEPSEEK_BASE_URL`) |
 | `ASSISTANT_MODEL` | `deepseek-chat` | Model name sent to the endpoint (legacy alias: `DEEPSEEK_MODEL`) |
 | `ASSISTANT_TIMEOUT_S` | `45` | Upstream request timeout |
+
+Hugging Face Inference Providers serve DeepSeek models through an
+OpenAI-compatible router. Set `HF_TOKEN` in the server environment (it is used
+only when the base URL host is `router.huggingface.co`) or pass it as
+`ASSISTANT_API_KEY`; browse https://huggingface.co/inference/models for the
+current model id:
+
+```bash
+ASSISTANT_BASE_URL=https://router.huggingface.co/v1
+ASSISTANT_MODEL=deepseek-ai/DeepSeek-V4.1-Flash
+ASSISTANT_API_KEY=hf_...
+```
 
 A keyless endpoint on `localhost`, `127.0.0.1`, `::1` or
 `host.docker.internal` counts as configured, so a local model server works
@@ -206,7 +220,8 @@ ASSISTANT_MODEL=llama3.1
 ```
 
 Unset leaves the assistant disabled: the route returns `503
-assistant_not_configured` instead of inventing an answer.
+assistant_not_configured` instead of inventing an answer. Models without tool
+calling still answer; they just cannot read live data or propose actions.
 
 ## Database operations
 

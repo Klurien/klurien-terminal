@@ -89,6 +89,8 @@ export type VizPayload =
       note?: string;
       xLabels: string[];
       series: Array<{ label: string; color?: string; values: Array<number | null> }>;
+      /** Index pairs (lower, upper) to shade between, drawn under the lines. */
+      fillBetween?: Array<[number, number]>;
       format?: "number" | "percent" | "price";
       zeroLine?: boolean;
       area?: boolean;
@@ -119,6 +121,7 @@ export type VizPayload =
       note?: string;
       labels: string[];
       values: Array<Array<number | null>>;
+      columnLabels?: string[];
       min: number;
       max: number;
       format: "corr" | "number";

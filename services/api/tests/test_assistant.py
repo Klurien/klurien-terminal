@@ -20,6 +20,7 @@ def configure(monkeypatch: pytest.MonkeyPatch, *, base_url: str, api_key: str | 
     [
         ("https://api.deepseek.com", None, False, "deepseek"),
         ("https://api.deepseek.com", "sk-test", True, "deepseek"),
+        ("https://router.huggingface.co/v1", "hf-test", True, "huggingface"),
         ("http://127.0.0.1:11434/v1", None, True, "self-hosted"),
         ("http://localhost:8080/v1", "", True, "self-hosted"),
         ("https://models.example.com/v1", "key", True, "models.example.com"),
@@ -54,18 +55,22 @@ def test_unconfigured_remote_endpoint_fails_closed(
 
 
 class FakeResponse:
+    status_code = 200
+    text = ""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.payload = payload
+
     def raise_for_status(self) -> None:
         return None
 
     def json(self) -> dict[str, Any]:
-        return {
-            "model": "local-model",
-            "choices": [{"message": {"content": "Funding is a periodic perp payment."}}],
-        }
+        return self.payload
 
 
 class FakeClient:
     calls: list[dict[str, Any]] = []
+    responses: list[dict[str, Any]] = []
 
     def __init__(self, timeout: float | None = None) -> None:
         self.timeout = timeout
@@ -78,12 +83,44 @@ class FakeClient:
 
     def post(self, url: str, headers: dict[str, str], json: dict[str, Any]) -> FakeResponse:
         FakeClient.calls.append({"url": url, "headers": headers, "json": json})
-        return FakeResponse()
+        return FakeResponse(FakeClient.responses.pop(0))
+
+
+def final_message(content: str) -> dict[str, Any]:
+    return {"model": "scripted", "choices": [{"message": {"role": "assistant", "content": content}}]}
+
+
+def tool_call(name: str, arguments: str, call_id: str = "call_1") -> dict[str, Any]:
+    return {
+        "model": "scripted",
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {"name": name, "arguments": arguments},
+                        }
+                    ],
+                }
+            }
+        ],
+    }
+
+
+@pytest.fixture(autouse=True)
+def reset_fake_client() -> None:
+    FakeClient.calls = []
+    FakeClient.responses = []
 
 
 def test_local_endpoint_needs_no_key(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     configure(monkeypatch, base_url="http://127.0.0.1:11434/v1", api_key=None)
     monkeypatch.setattr(assistant_module.httpx, "Client", FakeClient)
+    FakeClient.responses = [final_message("Funding is a periodic perp payment.")]
     register(client)
     response = client.post(
         "/api/v1/assistant/chat",
@@ -92,9 +129,83 @@ def test_local_endpoint_needs_no_key(client: TestClient, monkeypatch: pytest.Mon
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["data"]["message"]["content"].startswith("Funding")
-    assert body["data"]["model"] == "local-model"
+    assert body["data"]["model"] == "scripted"
     assert body["meta"]["provider"] == "self-hosted"
     call = FakeClient.calls[-1]
     assert call["url"] == "http://127.0.0.1:11434/v1/chat/completions"
     assert "Authorization" not in call["headers"]
     assert call["json"]["model"] == settings.assistant_model
+
+
+def test_agent_runs_read_only_tool_and_reports_trace(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure(monkeypatch, base_url="https://router.huggingface.co/v1", api_key="hf-test")
+    monkeypatch.setattr(assistant_module.httpx, "Client", FakeClient)
+    FakeClient.responses = [
+        tool_call("search_market", '{"query": "BTC"}'),
+        final_message("BTC-USD is the spot crypto pair."),
+    ]
+    register(client)
+    response = client.post(
+        "/api/v1/assistant/chat",
+        json={"messages": [{"role": "user", "content": "Which symbol is bitcoin?"}]},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["agentic"] is True
+    assert data["actions"] == []
+    assert data["trace"][0]["tool"] == "search_market"
+    assert data["trace"][0]["ok"] is True
+    # The second call carries the tool result back to the model.
+    second = FakeClient.calls[-1]["json"]["messages"]
+    assert second[-1]["role"] == "tool"
+    assert second[-1]["tool_call_id"] == "call_1"
+    assert FakeClient.calls[0]["headers"]["Authorization"] == "Bearer hf-test"
+
+
+def test_agent_queues_whitelisted_ui_action(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    configure(monkeypatch, base_url="https://router.huggingface.co/v1", api_key="hf-test")
+    monkeypatch.setattr(assistant_module.httpx, "Client", FakeClient)
+    FakeClient.responses = [
+        tool_call("propose_ui_action", '{"type": "open_view", "view": "news"}'),
+        final_message("Opened the News chip."),
+    ]
+    register(client)
+    response = client.post(
+        "/api/v1/assistant/chat",
+        json={"messages": [{"role": "user", "content": "Show me the news"}]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["actions"] == [{"type": "open_view", "view": "news"}]
+
+
+def test_agent_rejects_unlisted_ui_action(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    configure(monkeypatch, base_url="https://router.huggingface.co/v1", api_key="hf-test")
+    monkeypatch.setattr(assistant_module.httpx, "Client", FakeClient)
+    FakeClient.responses = [
+        tool_call("propose_ui_action", '{"type": "open_view", "view": "admin"}'),
+        final_message("I cannot open that."),
+    ]
+    register(client)
+    response = client.post(
+        "/api/v1/assistant/chat",
+        json={"messages": [{"role": "user", "content": "Open admin"}]},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["actions"] == []
+    assert data["trace"][0]["ok"] is False
+
+
+def test_toolset_contains_no_execution_tools() -> None:
+    names = {schema["function"]["name"] for schema in assistant_module.TOOL_SCHEMAS}
+    assert names == set(assistant_module.TOOL_EXECUTORS)
+    for forbidden in ("place_order", "cancel_order", "submit_order", "sign_order", "transfer"):
+        assert forbidden not in names
+
+
+def test_tool_budget_is_bounded() -> None:
+    assert assistant_module.MAX_TOOL_ROUNDS <= 6
+    assert assistant_module.MAX_TOOL_CALLS <= 12
+    assert assistant_module.MAX_TOOL_RESULT_CHARS <= 8000

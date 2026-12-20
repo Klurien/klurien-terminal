@@ -190,8 +190,8 @@ def _fetch_news() -> dict:
     }
 
 
-@router.get("", summary="Recent crypto headlines from public RSS feeds")
-def news(limit: int = Query(default=40, ge=1, le=MAX_ITEMS)) -> dict:
+def cached_news() -> dict:
+    """Whole cached news envelope, fetched at most once per TTL."""
     now = time.monotonic()
     with _lock:
         payload = _cache["payload"]
@@ -210,6 +210,12 @@ def news(limit: int = Query(default=40, ge=1, le=MAX_ITEMS)) -> dict:
                 cached["meta"] = {**cached["meta"], "stale": True}
             else:
                 cached = fresh
+    return cached
+
+
+@router.get("", summary="Recent crypto headlines from public RSS feeds")
+def news(limit: int = Query(default=40, ge=1, le=MAX_ITEMS)) -> dict:
+    cached = cached_news()
     data = dict(cached["data"])
     data["items"] = data["items"][:limit]
     return {"data": data, "meta": cached["meta"]}

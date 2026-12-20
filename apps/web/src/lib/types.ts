@@ -1509,11 +1509,25 @@ export interface AssistantMessage {
   content: string;
 }
 
+export interface AssistantToolTrace {
+  tool: string;
+  args: Record<string, unknown>;
+  ok: boolean;
+  summary: string;
+}
+
+export type AssistantAction =
+  | { type: "open_view"; view: string }
+  | { type: "set_symbol"; symbol: string };
+
 export interface AssistantChatEnvelope {
   data: {
     message: AssistantMessage;
     model: string;
     usage: Record<string, unknown> | null;
+    trace?: AssistantToolTrace[];
+    actions?: AssistantAction[];
+    agentic?: boolean;
   };
   meta: {
     provider: string;

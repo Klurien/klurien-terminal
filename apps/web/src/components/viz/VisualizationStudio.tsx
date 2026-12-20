@@ -111,8 +111,13 @@ export default function VisualizationStudio({
       ...(paramsByViz[definition.id] ?? {}),
     };
     if (groupOptions.length > 0) {
-      const current = typeof base.group === "string" ? base.group : "";
-      if (!groupOptions.includes(current)) base.group = groupOptions[0];
+      for (const key of ["group", "group2"]) {
+        if (!definition.params.some((param) => param.key === key)) continue;
+        const current = typeof base[key] === "string" ? base[key] : "";
+        if (!groupOptions.includes(current)) {
+          base[key] = groupOptions[key === "group2" ? 1 : 0] ?? groupOptions[0];
+        }
+      }
     }
     return base;
   })();
@@ -298,7 +303,7 @@ export default function VisualizationStudio({
             <span className="viz-control-label">Parameters</span>
             {definition.params.map((param) => {
               const options =
-                param.key === "group" && groupOptions.length > 0
+                param.key.startsWith("group") && groupOptions.length > 0
                   ? groupOptions.map((group) => ({ value: group, label: group }))
                   : (param.options ?? []);
               const value = params[param.key] ?? param.default;

@@ -637,3 +637,107 @@ export function factorExposure(matrix: number[][], assets: string[]): FactorExpo
   });
   return output;
 }
+
+/**
+ * Rolling Pearson correlation of two equally long series, in a trailing
+ * window. Positions before the first full window are null, never zero.
+ */
+export function rollingCorrelation(
+  xs: number[],
+  ys: number[],
+  window: number,
+): Array<number | null> {
+  const length = Math.min(xs.length, ys.length);
+  const output: Array<number | null> = Array<number | null>(length).fill(null);
+  if (window < 3) return output;
+  for (let index = window - 1; index < length; index += 1) {
+    const correlation = pearson(
+      xs.slice(index - window + 1, index + 1),
+      ys.slice(index - window + 1, index + 1),
+    );
+    if (correlation != null) output[index] = correlation;
+  }
+  return output;
+}
+
+/**
+ * Sample autocorrelation at lags 1..maxLag using the standard (biased)
+ * estimator: ρ_k = Σ(x_t − x̄)(x_{t−k} − x̄) / Σ(x_t − x̄)².
+ */
+export function autocorrelation(values: number[], maxLag: number): Array<number | null> {
+  const average = mean(values);
+  if (average == null) return [];
+  const denominator = values.reduce((sum, value) => sum + (value - average) ** 2, 0);
+  const lags = Math.max(1, Math.min(maxLag, values.length - 2));
+  if (denominator === 0) return Array<number | null>(lags).fill(null);
+  const output: Array<number | null> = [];
+  for (let lag = 1; lag <= lags; lag += 1) {
+    let numerator = 0;
+    for (let index = lag; index < values.length; index += 1) {
+      numerator += (values[index] - average) * (values[index - lag] - average);
+    }
+    output.push(numerator / denominator);
+  }
+  return output;
+}
+
+/** Deterministic 32-bit PRNG so a saved artifact reproduces the same paths. */
+export function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export interface MonteCarloFan {
+  horizon: number;
+  paths: number;
+  seed: number;
+  bands: Array<{ label: string; quantile: number; values: number[] }>;
+}
+
+/**
+ * Monte Carlo fan of cumulative returns under an iid normal model fitted to
+ * the observed simple returns (mean and sample σ). This is a simulation of
+ * that assumption, not a forecast. Seeded, so the same input reproduces the
+ * same fan.
+ */
+export function monteCarloFan(
+  returns: number[],
+  horizon: number,
+  paths: number,
+  seed = 7,
+): MonteCarloFan | null {
+  if (returns.length < 10 || horizon < 1 || paths < 20) return null;
+  const mu = mean(returns);
+  const sigma = stdev(returns);
+  if (mu == null || sigma == null) return null;
+  const random = mulberry32(seed);
+  const simulations: number[][] = [];
+  for (let path = 0; path < paths; path += 1) {
+    let cumulative = 0;
+    const values = [0];
+    for (let step = 1; step <= horizon; step += 1) {
+      const u1 = Math.max(random(), 1e-12);
+      const u2 = random();
+      const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+      cumulative += mu + sigma * z;
+      values.push(cumulative);
+    }
+    simulations.push(values);
+  }
+  const quantiles = [0.1, 0.25, 0.5, 0.75, 0.9];
+  const bands = quantiles.map((q) => ({
+    label: `p${Math.round(q * 100)}`,
+    quantile: q,
+    values: Array.from({ length: horizon + 1 }, (_, step) => {
+      const column = simulations.map((values) => values[step]).sort((left, right) => left - right);
+      return quantileSorted(column, q) ?? 0;
+    }),
+  }));
+  return { horizon, paths, seed, bands };
+}

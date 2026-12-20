@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
-import type { AssistantMessage } from "@/lib/types";
+import type { AssistantAction, AssistantMessage, AssistantToolTrace } from "@/lib/types";
 
 interface AssistantPanelProps {
   open: boolean;
@@ -11,26 +11,29 @@ interface AssistantPanelProps {
   context: { view: string; symbol: string };
   onClose: () => void;
   onRequestSignIn: () => void;
+  onAction: (action: AssistantAction) => void;
 }
 
 interface ChatEntry extends AssistantMessage {
   id: number;
   model?: string;
   error?: boolean;
+  trace?: AssistantToolTrace[];
+  actions?: AssistantAction[];
 }
 
 const SUGGESTIONS = [
-  "What is the difference between the last trade and the active candle?",
+  "What's BTC-USD trading at right now?",
+  "Open the News page and summarise the top headlines.",
   "Explain funding on perpetual futures.",
-  "How do I read the order book ladder?",
-  "Where do I run a reproducible backtest?",
+  "How is my account set up?",
 ];
 
 const WELCOME: ChatEntry = {
   id: 0,
   role: "assistant",
   content:
-    "I'm the Klurien assistant. I can explain market concepts, help you read this workspace, and point you to the right module. I can't place or sign orders — that always happens in your own wallet. Model answers can be wrong; verify anything that matters.",
+    "I'm the Klurien assistant. I can read this terminal's market data, news and your read-only account summary, explain concepts and open workspace modules for you. I can't place or sign orders — that always happens in your own wallet. Model answers can be wrong; verify anything that matters.",
 };
 
 export default function AssistantPanel({
@@ -39,6 +42,7 @@ export default function AssistantPanel({
   context,
   onClose,
   onRequestSignIn,
+  onAction,
 }: AssistantPanelProps) {
   const [entries, setEntries] = useState<ChatEntry[]>([WELCOME]);
   const [input, setInput] = useState("");
@@ -93,6 +97,8 @@ export default function AssistantPanel({
           role: "assistant",
           content: response.data.message.content,
           model: response.data.model,
+          trace: response.data.trace ?? [],
+          actions: response.data.actions ?? [],
         },
       ]);
     } catch (error) {
@@ -143,6 +149,25 @@ export default function AssistantPanel({
               {entry.role === "user" ? "You" : entry.error ? "Assistant · error" : "Assistant"}
             </span>
             <p>{entry.content}</p>
+            {entry.trace && entry.trace.length > 0 ? (
+              <ul className="assistant-trace" aria-label="Research steps">
+                {entry.trace.map((step, index) => (
+                  <li key={`${entry.id}-${index}`} className={step.ok ? "" : "is-error"}>
+                    <span>{step.tool.replaceAll("_", " ")}</span> {step.summary}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {entry.actions && entry.actions.length > 0 ? (
+              <div className="assistant-actions">
+                {entry.actions.map((action, index) => (
+                  <button key={`${entry.id}-action-${index}`} onClick={() => onAction(action)}>
+                    {action.type === "open_view" ? `Open ${action.view}` : `Show ${action.symbol}`}
+                    <span aria-hidden="true"> →</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {entry.model ? <span className="assistant-model">{entry.model}</span> : null}
           </div>
         ))}
@@ -197,7 +222,10 @@ export default function AssistantPanel({
           aria-label="Message the assistant"
         />
         <div className="assistant-form-foot">
-          <span>Enter sends · Shift+Enter newline · context: {context.view}</span>
+          <span>
+            Enter sends · Shift+Enter newline · context: {context.view}
+            {context.symbol ? ` · ${context.symbol}` : ""}
+          </span>
           <button type="submit" disabled={busy || input.trim() === ""}>
             {busy ? "…" : "Send"}
           </button>
