@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import {
   cacheLabel,
   delayLabel,
@@ -14,6 +16,7 @@ interface ProvenancePanelProps {
   symbol: string;
   bars: BarsState;
   quote?: QuoteEnvelope;
+  resizeHandles?: ReactNode;
 }
 
 function Row({
@@ -70,7 +73,12 @@ function quoteRows(meta: ProvenanceMeta | undefined) {
   );
 }
 
-export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanelProps) {
+export default function ProvenancePanel({
+  symbol,
+  bars,
+  quote,
+  resizeHandles,
+}: ProvenancePanelProps) {
   const meta = bars.envelope?.meta;
   const quoteMeta = quote?.meta;
   const contentHash = typeof meta?.content_hash === "string" ? meta.content_hash : null;
@@ -256,6 +264,8 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
       )}
 
       {quoteRows(quoteMeta)}
+
+      {resizeHandles}
     </aside>
   );
 }

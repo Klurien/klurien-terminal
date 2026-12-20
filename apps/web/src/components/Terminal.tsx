@@ -139,9 +139,10 @@ function useEdgeResize(
   maximum: number,
   direction: 1 | -1,
   persist: (value: number) => void,
+  axis: "x" | "y" = "x",
 ) {
   const [drag, setDrag] = useState<number | null>(null);
-  const width = Math.min(maximum, Math.max(minimum, drag ?? initial));
+  const size = Math.min(maximum, Math.max(minimum, drag ?? initial));
   const clamp = useCallback(
     (value: number) => Math.min(maximum, Math.max(minimum, value)),
     [maximum, minimum],
@@ -150,41 +151,45 @@ function useEdgeResize(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
       event.preventDefault();
-      const startX = event.clientX;
-      const startWidth = width;
-      let latest = startWidth;
+      const start = axis === "x" ? event.clientX : event.clientY;
+      const startSize = size;
+      let latest = startSize;
       const onMove = (move: PointerEvent) => {
-        latest = clamp(startWidth + direction * (move.clientX - startX));
+        const current = axis === "x" ? move.clientX : move.clientY;
+        latest = clamp(startSize + direction * (current - start));
         setDrag(latest);
       };
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
-        document.body.classList.remove("is-resizing");
+        document.body.classList.remove("is-resizing", "is-resizing-y");
         persist(latest);
         setDrag(null);
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
       document.body.classList.add("is-resizing");
+      if (axis === "y") document.body.classList.add("is-resizing-y");
     },
-    [clamp, direction, persist, width],
+    [axis, clamp, direction, persist, size],
   );
   const onKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       const step = event.shiftKey ? 48 : 16;
+      const decreaseKey = axis === "x" ? "ArrowLeft" : "ArrowUp";
+      const increaseKey = axis === "x" ? "ArrowRight" : "ArrowDown";
       let next: number | null = null;
-      if (event.key === "ArrowLeft") next = clamp(width - step * direction);
-      if (event.key === "ArrowRight") next = clamp(width + step * direction);
+      if (event.key === decreaseKey) next = clamp(size - step * direction);
+      if (event.key === increaseKey) next = clamp(size + step * direction);
       if (event.key === "Home") next = minimum;
       if (event.key === "End") next = maximum;
       if (next == null) return;
       event.preventDefault();
       persist(next);
     },
-    [clamp, direction, maximum, minimum, persist, width],
+    [axis, clamp, direction, maximum, minimum, persist, size],
   );
-  return { width, onPointerDown, onKeyDown };
+  return { size, onPointerDown, onKeyDown };
 }
 
 export default function Terminal() {
@@ -217,6 +222,16 @@ export default function Terminal() {
   );
   const watchResize = useEdgeResize(storedWatchWidth, 200, 420, 1, setWatchWidth);
   const railResize = useEdgeResize(storedRailWidth, 280, 520, -1, setRailWidth);
+  const [storedProvWidth, setProvWidth] = usePersistentState<number>(
+    "klurien.provenanceWidth.v1",
+    304,
+  );
+  const [storedProvHeight, setProvHeight] = usePersistentState<number>(
+    "klurien.provenanceHeight.v1",
+    200,
+  );
+  const provWidthResize = useEdgeResize(storedProvWidth, 240, 520, -1, setProvWidth);
+  const provHeightResize = useEdgeResize(storedProvHeight, 140, 480, -1, setProvHeight, "y");
   const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
   const [chartFocus, setChartFocus] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -845,7 +860,13 @@ export default function Terminal() {
         className="terminal-grid"
         data-watchlist={watchlistOpen}
         data-provenance={provenanceOpen}
-        style={{ "--layout-watch-w": `${watchResize.width}px` } as CSSProperties}
+        style={
+          {
+            "--layout-watch-w": `${watchResize.size}px`,
+            "--layout-prov-w": `${provWidthResize.size}px`,
+            "--layout-prov-h": `${provHeightResize.size}px`,
+          } as CSSProperties
+        }
       >
         {watchlistOpen ? (
           <Watchlist
@@ -1037,7 +1058,7 @@ export default function Terminal() {
           ) : (
             <div
               className={`trade-layout ${tradeRailOpen ? "" : "is-rail-closed"}`}
-              style={{ "--trade-rail-w": `${railResize.width}px` } as CSSProperties}
+              style={{ "--trade-rail-w": `${railResize.size}px` } as CSSProperties}
             >
               {tradeRailOpen ? (
                 <TradeRail
@@ -1164,7 +1185,35 @@ export default function Terminal() {
         </section>
 
         {provenanceOpen ? (
-          <ProvenancePanel symbol={focusSymbol} bars={focusBars} quote={activeQuote} />
+          <ProvenancePanel
+            symbol={focusSymbol}
+            bars={focusBars}
+            quote={activeQuote}
+            resizeHandles={
+              <>
+                <div
+                  className="layout-resizer is-start"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize lineage panel"
+                  tabIndex={0}
+                  title="Drag or use arrow keys to resize"
+                  onPointerDown={provWidthResize.onPointerDown}
+                  onKeyDown={provWidthResize.onKeyDown}
+                />
+                <div
+                  className="layout-resizer is-top"
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize lineage panel height"
+                  tabIndex={0}
+                  title="Drag or use arrow keys to resize"
+                  onPointerDown={provHeightResize.onPointerDown}
+                  onKeyDown={provHeightResize.onKeyDown}
+                />
+              </>
+            }
+          />
         ) : null}
       </main>
 

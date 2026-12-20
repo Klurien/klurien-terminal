@@ -14659,7 +14659,7 @@ body {
   }
 
   .terminal-grid[data-provenance="true"] {
-    grid-template-rows: minmax(0, 1fr) 200px;
+    grid-template-rows: minmax(0, 1fr) var(--layout-prov-h, 200px);
   }
 
   .terminal-grid[data-watchlist="true"][data-provenance="true"] {
@@ -14672,7 +14672,7 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-content: start;
     height: auto;
-    max-height: 200px;
+    max-height: var(--layout-prov-h, 200px);
     min-height: 0;
     overflow-y: auto;
     border-top: 1px solid var(--border);
@@ -17982,5 +17982,43 @@ body.is-resizing {
 @media (max-width: 1180px) {
   .trade-rail .layout-resizer {
     display: none;
+  }
+}
+
+/* Provenance panel: width on the right column, height when docked below. */
+.provenance-panel > .layout-resizer {
+  display: none;
+}
+
+.layout-resizer.is-top {
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: auto;
+  height: 10px;
+  cursor: row-resize;
+}
+
+.layout-resizer.is-top::before {
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 3px;
+}
+
+body.is-resizing-y {
+  cursor: row-resize;
+}
+
+@media (min-width: 1281px) {
+  .provenance-panel > .layout-resizer.is-start {
+    display: block;
+  }
+}
+
+@media (max-width: 1280px) and (min-width: 981px) {
+  .provenance-panel > .layout-resizer.is-top {
+    display: block;
   }
 }
