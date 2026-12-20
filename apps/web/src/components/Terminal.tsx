@@ -11,6 +11,7 @@ import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
 import CryptoView from "./CryptoView";
 import DataCenter from "./DataCenter";
+import MarketActivity from "./MarketActivity";
 import MarketsView from "./MarketsView";
 import OverviewView from "./OverviewView";
 import InstrumentHeader from "./InstrumentHeader";
@@ -26,11 +27,13 @@ import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
+import type { VenueTrade } from "@/lib/liveCandles";
 import {
   CRYPTO_SYMBOLS,
   hasBinanceRealtime,
   useBars,
   useBinanceTickers,
+  useBinanceTrades,
   useHealth,
   usePersistentState,
   useQuotes,
@@ -55,9 +58,32 @@ const DEFAULT_WATCHLIST = [
   "LINK-USD",
 ];
 
-const SUB_MINUTE_INTERVALS = new Set(["10s", "15s", "45s"]);
-const INTRADAY_INTERVALS = new Set(["1h", "15m", "5m", "1m", "45s", "15s", "10s"]);
-const INTRADAY_RANGES = new Set(["1d", "5d"]);
+const CHART_INTERVALS = new Set(["15s", "1m", "5m", "15m", "1h", "4h", "1d", "1wk"]);
+const CHART_RANGES = new Set(["1h", "6h", "24h", "7d", "30d", "all"]);
+// Persisted values from earlier builds used provider ranges. Map them onto the
+// visible-history vocabulary instead of silently changing the window.
+const RANGE_ALIASES: Record<string, string> = {
+  "1d": "24h",
+  "5d": "7d",
+  "1mo": "30d",
+  "3mo": "30d",
+  "6mo": "30d",
+  ytd: "30d",
+  "1y": "30d",
+  "2y": "all",
+  "5y": "all",
+  "10y": "all",
+  max: "all",
+};
+
+function normalizeInterval(interval: string): string {
+  return CHART_INTERVALS.has(interval) ? interval : "5m";
+}
+
+function normalizeRange(range: string): string {
+  if (CHART_RANGES.has(range)) return range;
+  return RANGE_ALIASES[range] ?? "24h";
+}
 
 type SearchIntent = "view" | "add";
 type PanelFocus = "primary" | "secondary";
@@ -73,19 +99,11 @@ const DEFAULT_SECONDARY: SecondaryPanel = {
   enabled: false,
   symbol: "ETH-USD",
   interval: "5m",
-  range: "1d",
+  range: "24h",
 };
 
 function cleanSymbol(raw: string): string {
   return raw.trim().toUpperCase();
-}
-
-function normalizeRange(interval: string, range: string): string {
-  if (SUB_MINUTE_INTERVALS.has(interval)) return "1d";
-  if (INTRADAY_INTERVALS.has(interval)) {
-    return INTRADAY_RANGES.has(range) ? range : "1d";
-  }
-  return INTRADAY_RANGES.has(range) ? "3mo" : range;
 }
 
 export default function Terminal() {
@@ -100,8 +118,15 @@ export default function Terminal() {
   // Intraday by default: the free equity feeds are delayed, but a 5-minute
   // series still updates through the session instead of showing one frozen
   // end-of-day bar. Crypto additionally gets the Binance WebSocket overlay.
-  const [interval, setInterval] = usePersistentState<string>("klurien.interval.v2", "5m");
-  const [range, setRange] = usePersistentState<string>("klurien.range.v2", "1d");
+  const [storedInterval, setInterval] = usePersistentState<string>("klurien.interval.v2", "5m");
+  const interval = normalizeInterval(storedInterval);
+  const [storedRange, setRange] = usePersistentState<string>("klurien.range.v2", "24h");
+  const range = normalizeRange(storedRange);
+  const [tradeRailOpen, setTradeRailOpen] = usePersistentState<boolean>(
+    "klurien.tradeRail.v1",
+    true,
+  );
+  const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
   const [storedRecent, setStoredRecent] = usePersistentState<string[]>(
     "klurien.recentSymbols.v1",
     [],
@@ -204,8 +229,10 @@ export default function Terminal() {
         isCryptoSymbol(cleanSymbol(raw.symbol))
           ? cleanSymbol(raw.symbol)
           : DEFAULT_SECONDARY.symbol,
-      interval: typeof raw.interval === "string" ? raw.interval : DEFAULT_SECONDARY.interval,
-      range: typeof raw.range === "string" ? raw.range : DEFAULT_SECONDARY.range,
+      interval: normalizeInterval(
+        typeof raw.interval === "string" ? raw.interval : DEFAULT_SECONDARY.interval,
+      ),
+      range: normalizeRange(typeof raw.range === "string" ? raw.range : DEFAULT_SECONDARY.range),
     };
   }, [storedSecondary]);
 
@@ -267,8 +294,8 @@ export default function Terminal() {
 
   // Persisted preferences can be stale or contradictory (e.g. 15m + 3mo).
   // Normalise at read time instead of writing state from an effect.
-  const effectiveRange = normalizeRange(interval, range);
-  const secondaryRange = normalizeRange(secondary.interval, secondary.range);
+  const effectiveRange = range;
+  const secondaryRange = secondary.range;
 
   const panelBFocused = focusedPanel === "secondary" && secondary.enabled;
   const focusSymbol = panelBFocused ? secondary.symbol : active;
@@ -288,6 +315,8 @@ export default function Terminal() {
 
   const quotes = useQuotes(quoteSymbols, refreshTick);
   const realtime = useBinanceTickers(quoteSymbols);
+  // One aggregate-trade stream feeds both the chart markers and the tape.
+  const trades = useBinanceTrades(active);
   // The Crypto Desk has no candlestick panel, so do not spend an OHLCV
   // request (or a provider fallback chain) on a hidden chart.
   const bars = useBars(
@@ -446,20 +475,16 @@ export default function Terminal() {
 
   const changeInterval = useCallback(
     (next: string) => {
-      setRange(normalizeRange(next, range));
-      setInterval(next);
+      setInterval(normalizeInterval(next));
     },
-    [range, setInterval, setRange],
+    [setInterval],
   );
 
   const changeSecondaryInterval = useCallback(
     (next: string) => {
-      updateSecondary({
-        interval: next,
-        range: normalizeRange(next, secondary.range),
-      });
+      updateSecondary({ interval: normalizeInterval(next) });
     },
-    [secondary.range, updateSecondary],
+    [updateSecondary],
   );
 
   // When a session appears, the server's default watchlist becomes the source
@@ -795,6 +820,14 @@ export default function Terminal() {
                 >
                   Link symbols {linkPanels ? "on" : "off"}
                 </button>
+                <button
+                  className={`workspace-control ${tradeRailOpen ? "is-active" : ""}`}
+                  onClick={() => setTradeRailOpen((value) => !value)}
+                  aria-pressed={tradeRailOpen}
+                  title="Show or hide the order ticket and account rail"
+                >
+                  Ticket
+                </button>
                 <span className="workspace-focus" title="Alt+1 / Alt+2 switches the focused panel; Alt+L toggles symbol linking">
                   Panel {panelBFocused ? "B" : "A"} · Alt+1/2
                 </span>
@@ -839,6 +872,7 @@ export default function Terminal() {
           ) : workspaceView === "quant" ? (
             <QuantLabView
               symbol={focusSymbol}
+              bars={bars}
               signedIn={Boolean(session.user)}
               onRequestSignIn={() => setAuthOpen(true)}
               onOpenResearch={() => setStoredView("research")}
@@ -850,16 +884,18 @@ export default function Terminal() {
               onRequestSignIn={() => setAuthOpen(true)}
             />
           ) : (
-            <div className="trade-layout">
-              <TradeRail
-                symbol={active}
-                price={tradePrice}
-                priceSource={tradePriceSource}
-                at={tradeAt}
-                signedIn={Boolean(session.user)}
-                onRequestSignIn={() => setAuthOpen(true)}
-                onOpenWallet={() => setStoredView("wallet")}
-              />
+            <div className={`trade-layout ${tradeRailOpen ? "" : "is-rail-closed"}`}>
+              {tradeRailOpen ? (
+                <TradeRail
+                  symbol={active}
+                  price={tradePrice}
+                  priceSource={tradePriceSource}
+                  at={tradeAt}
+                  signedIn={Boolean(session.user)}
+                  onRequestSignIn={() => setAuthOpen(true)}
+                  onOpenWallet={() => setStoredView("wallet")}
+                />
+              ) : null}
               <div className="trade-chart-area">
           <div
             ref={chartStackRef}
@@ -886,6 +922,9 @@ export default function Terminal() {
               quote={panelAQuote}
               realtime={panelARealtime}
               realtimeStatus={panelARealtimeStatus}
+              trades={trades.trades}
+              tradesStatus={trades.status}
+              focusTrade={focusTrade}
               panelLabel="Primary chart"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
@@ -928,6 +967,13 @@ export default function Terminal() {
               </>
             ) : null}
           </div>
+          <MarketActivity
+            symbol={active}
+            trades={trades.trades}
+            tradesStatus={trades.status}
+            tradesDetail={trades.detail}
+            onSelectTrade={setFocusTrade}
+          />
           <div className="workspace-notes">
             <div className="workspace-note">
               <span className="note-kicker">DISPLAY POLICY</span>

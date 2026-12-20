@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { fetchBrowserBars, fetchHyperliquidBars } from "./browserBars";
 import { normalizeBinanceCatalog } from "./cryptoCatalog";
+import type { VenueTrade } from "./liveCandles";
 import type {
   CryptoAssetEnvelope,
   CryptoCatalogAsset,
@@ -954,7 +955,7 @@ interface OrderBookInternal extends OrderBookState {
 
 export function useBinanceDepth(symbol: string, binanceSymbol?: string): OrderBookState {
   const key = symbol.toUpperCase();
-  const stream = binanceSymbol ?? CRYPTO_VENUES[key]?.binance ?? "";
+  const stream = binanceSymbol ?? streamVenueFor(key)?.pair ?? CRYPTO_VENUES[key]?.binance ?? "";
   const [state, setState] = useState<OrderBookInternal>({
     stream: "",
     bids: [],
@@ -1049,6 +1050,211 @@ export function useBinanceDepth(symbol: string, binanceSymbol?: string): OrderBo
     return { bids: [], asks: [], at: null, status: "connecting" };
   }
   return { bids: state.bids, asks: state.asks, at: state.at, status: state.status };
+}
+
+export interface TradesState {
+  trades: VenueTrade[];
+  last: VenueTrade | null;
+  status: RealtimeStatus;
+  detail: string | null;
+  pair: string | null;
+}
+
+const MAX_VISIBLE_TRADES = 400;
+
+/**
+ * Binance aggregate-trade stream for one instrument.
+ *
+ * `aggTrade` is an aggregation of same-price, same-side fills performed by the
+ * matching engine, not an OHLC candle. It carries the aggressor flag (`m`,
+ * buyer-is-maker), so the side shown is provider-supplied: when `m` is true the
+ * seller was the taker, otherwise the buyer was. Nothing is inferred from the
+ * price direction. Ids are de-duplicated across reconnects and late frames.
+ */
+export function useBinanceTrades(symbol: string): TradesState {
+  const key = symbol.toUpperCase();
+  const [state, setState] = useState<TradesState>({
+    trades: [],
+    last: null,
+    status: "idle",
+    detail: null,
+    pair: null,
+  });
+  const [streamKey, setStreamKey] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let attempt = 0;
+    let buffer: VenueTrade[] = [];
+    const seen = new Set<string>();
+
+    const flushTimer = window.setInterval(() => {
+      if (buffer.length === 0) return;
+      const incoming = buffer;
+      buffer = [];
+      setState((previous) => {
+        const merged = [...previous.trades, ...incoming]
+          .sort((left, right) => left.tradeAt - right.tradeAt)
+          .slice(-MAX_VISIBLE_TRADES);
+        return {
+          ...previous,
+          trades: merged,
+          last: merged[merged.length - 1] ?? null,
+        };
+      });
+    }, 250);
+
+    resolveBinancePairs([key])
+      .catch((): BinancePairMap => ({}))
+      .then((pairs) => {
+        if (disposed) return;
+        const pair = pairs[key] ?? streamVenueFor(key);
+        if (!pair) {
+          setStreamKey(key);
+          setState({
+            trades: [],
+            last: null,
+            status: "unavailable",
+            detail: `No Binance spot pair is known for ${key}.`,
+            pair: null,
+          });
+          return;
+        }
+        const scale = pair.scale && pair.scale > 0 ? pair.scale : 1;
+        setStreamKey(key);
+        setState({
+          trades: [],
+          last: null,
+          status: "connecting",
+          detail: null,
+          pair: pair.pair,
+        });
+
+        const connect = () => {
+          if (disposed) return;
+          let ws: WebSocket;
+          try {
+            ws = new WebSocket(
+              `wss://stream.binance.com:9443/ws/${pair.pair.toLowerCase()}@aggTrade`,
+            );
+          } catch {
+            setState((previous) => ({
+              ...previous,
+              status: "unavailable",
+              detail: "The browser could not construct the Binance trade stream.",
+            }));
+            return;
+          }
+          socket = ws;
+          ws.onopen = () => {
+            if (disposed || socket !== ws) return;
+            attempt = 0;
+            setState((previous) => ({ ...previous, status: "connected", detail: null }));
+          };
+          ws.onmessage = (event) => {
+            if (disposed || socket !== ws) return;
+            try {
+              const payload = JSON.parse(String(event.data)) as {
+                e?: string;
+                a?: number;
+                p?: string;
+                q?: string;
+                T?: number;
+                E?: number;
+                m?: boolean;
+              };
+              if (payload.e !== "aggTrade") return;
+              const id = String(payload.a ?? "");
+              const price = Number(payload.p) / scale;
+              const qty = Number(payload.q) * scale;
+              const tradeAt = Number(payload.T);
+              const at = Number(payload.E) || tradeAt;
+              if (!id || seen.has(id)) return;
+              if (!Number.isFinite(price) || !Number.isFinite(qty) || !Number.isFinite(tradeAt))
+                return;
+              seen.add(id);
+              if (seen.size > 4_000) {
+                // Keep memory bounded on long sessions; the tape only retains
+                // the latest few hundred trades anyway.
+                const trimmed = Array.from(seen).slice(-2_000);
+                seen.clear();
+                for (const value of trimmed) seen.add(value);
+              }
+              buffer.push({
+                id,
+                symbol: key,
+                pair: pair.pair,
+                venue: "Binance",
+                price,
+                qty,
+                at,
+                tradeAt,
+                side: typeof payload.m === "boolean" ? (payload.m ? "sell" : "buy") : null,
+                sideSource:
+                  typeof payload.m === "boolean" ? "provider" : "unavailable",
+                source: "binance.aggTrade",
+              });
+            } catch {
+              // Malformed frame: ignored, the next valid one replaces it.
+            }
+          };
+          ws.onerror = () => {
+            if (disposed || socket !== ws) return;
+            setState((previous) => ({
+              ...previous,
+              detail: "Binance trade stream could not connect from this network.",
+            }));
+          };
+          ws.onclose = () => {
+            if (disposed || socket !== ws) return;
+            socket = null;
+            attempt += 1;
+            const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+            setState((previous) => ({
+              ...previous,
+              status: "reconnecting",
+              detail: previous.detail ?? "Binance trade stream disconnected; retrying.",
+            }));
+            reconnectTimer = window.setTimeout(connect, delay);
+          };
+        };
+        // Debounce like the ticker hook so rapid symbol changes never open a
+        // socket that is immediately discarded.
+        reconnectTimer = window.setTimeout(connect, 150);
+      });
+
+    return () => {
+      disposed = true;
+      window.clearInterval(flushTimer);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (socket) {
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        try {
+          socket.close();
+        } catch {
+          // Already closed.
+        }
+      }
+    };
+  }, [key]);
+
+  const trades = state.trades.filter((trade) => trade.symbol === key);
+  const current = streamKey === key;
+  return {
+    trades,
+    last:
+      current && state.last && state.last.symbol === key
+        ? state.last
+        : (trades[trades.length - 1] ?? null),
+    status: current ? state.status : key ? "connecting" : "idle",
+    detail: current ? state.detail : null,
+    pair: current ? state.pair : null,
+  };
 }
 
 export interface CryptoCatalogState {
@@ -1682,6 +1888,22 @@ export function barRefreshMs(interval: string): number {
   return BAR_REFRESH_MS[interval] ?? 300_000;
 }
 
+// The server-side aggregate fallback only understands the original range
+// vocabulary. Chart ranges are finer-grained, so map them to the nearest
+// documented aggregate window; the envelope still reports what was served.
+const API_RANGE: Record<string, string> = {
+  "1h": "1d",
+  "6h": "1d",
+  "24h": "1d",
+  "7d": "5d",
+  "30d": "1mo",
+  all: "max",
+};
+
+function apiRangeFor(range: string): string {
+  return API_RANGE[range] ?? range;
+}
+
 export function useBars(
   symbol: string,
   interval: string,
@@ -1828,7 +2050,10 @@ export function useBars(
           }
           if (controller.signal.aborted) return;
           try {
-            settle(await api.cryptoOhlcv(symbol, interval, range, controller.signal));
+            if (interval === "4h") {
+              throw new Error("the aggregate fallback has no 4H interval");
+            }
+            settle(await api.cryptoOhlcv(symbol, interval, apiRangeFor(range), controller.signal));
             return;
           } catch (error) {
             if (error instanceof DOMException && error.name === "AbortError") return;
@@ -1840,7 +2065,10 @@ export function useBars(
         // Kept for ad-hoc non-crypto API instruments; the terminal is crypto-first
         // and never sends crypto symbols to the rate-limited Yahoo fallback.
         try {
-          settle(await api.ohlcv(symbol, interval, range, controller.signal));
+          if (interval === "4h") {
+            throw new Error("the aggregate fallback has no 4H interval");
+          }
+          settle(await api.ohlcv(symbol, interval, apiRangeFor(range), controller.signal));
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") return;
           fail(errorMessage(error));

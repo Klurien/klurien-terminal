@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  assetLabel,
-  assetTone,
-  delayLabel,
-  formatPct,
-  formatPrice,
-  formatUtc,
-} from "@/lib/format";
+import { delayLabel, formatPct, formatPrice, formatUtc } from "@/lib/format";
 import {
   useNow,
   type BarsState,
@@ -57,57 +50,50 @@ export default function InstrumentHeader({
   const change =
     realtimeCurrent && previousClose != null
       ? realtimeCurrent.price - previousClose
-      : (quote?.data.change ?? null);
+      : realtimeCurrent && realtimeCurrent.open != null
+        ? realtimeCurrent.price - realtimeCurrent.open
+        : (quote?.data.change ?? null);
   const changePct =
     realtimeCurrent && previousClose
       ? (realtimeCurrent.price / previousClose - 1) * 100
-      : (quote?.data.change_pct ?? null);
+      : realtimeCurrent
+        ? (realtimeCurrent.changePct ?? quote?.data.change_pct ?? null)
+        : (quote?.data.change_pct ?? null);
   const up = (changePct ?? 0) >= 0;
   const displayTime = realtimeCurrent
     ? new Date(realtimeCurrent.at).toISOString()
     : (quote?.data.market_time ?? quote?.meta.market_time ?? null);
   const dateOnly = realtimeCurrent ? false : quote?.meta.market_time_precision === "date";
   const priceSource = realtimeCurrent
-    ? "Binance WS · Real-time"
-    : meta
-      ? delayLabel(meta.delay)
-      : "No source";
+    ? "Binance WS"
+    : quote
+      ? quote.meta.provider
+      : meta
+        ? delayLabel(meta.delay)
+        : "No source";
+  const base = symbol.split("-")[0] ?? symbol;
 
   return (
     <section className="instrument-header" aria-label="Active instrument">
       <div className="instrument-ident">
-        <div className="breadcrumb">
-          <span>Markets</span>
-          <span className="breadcrumb-sep">/</span>
-          <span>{assetLabel(instrument?.asset_class)}</span>
-          <span className="breadcrumb-sep">/</span>
-          <span className="breadcrumb-symbol">{symbol}</span>
-        </div>
-        <div className="instrument-title-row">
+        <span className="instrument-mark" aria-hidden="true">
+          {base.slice(0, 3)}
+        </span>
+        <div className="instrument-name-block">
           <h1 className="instrument-name">{name}</h1>
-          <span className={`asset-tag ${assetTone(instrument?.asset_class)}`}>
-            {assetLabel(instrument?.asset_class)}
-          </span>
-          {instrument?.exchange ? <span className="exchange-tag">{instrument.exchange}</span> : null}
-          {meta ? <span className="delay-tag">{delayLabel(meta.delay)}</span> : null}
-        </div>
-        <div className="instrument-subline">
-          <span className="mono-symbol">{symbol}</span>
-          <span className="subline-sep">·</span>
-          <span>{instrument?.currency ?? "—"}</span>
-          <span className="subline-sep">·</span>
-          <span>{units.replaceAll("_", " ")}</span>
+          <div className="instrument-subline">
+            <span className="mono-symbol">{symbol}</span>
+            <span className="subline-sep">·</span>
+            <span>{instrument?.exchange ?? "Public venue"}</span>
+            <span className="subline-sep">·</span>
+            <span className={realtimeCurrent ? "live-note is-live" : "live-note"}>
+              {realtimeCurrent ? "Market data live" : priceSource}
+            </span>
+          </div>
         </div>
       </div>
 
       <div className="instrument-quote">
-        <div className="quote-topline">
-          <span className="quote-label">Last</span>
-          <span className="quote-source">{priceSource}</span>
-          <span className="quote-time">
-            {displayTime ? formatUtc(displayTime, !dateOnly) : "No timestamp"}
-          </span>
-        </div>
         <div className="quote-figure-row">
           <span
             className={`quote-figure ${up ? "value-up" : "value-down"} ${
@@ -119,7 +105,11 @@ export default function InstrumentHeader({
           <span className={`quote-change ${up ? "value-up" : "value-down"}`}>
             {price != null ? (
               <>
-                <span>{change != null ? `${change > 0 ? "+" : ""}${formatPrice(change, units)}` : "—"}</span>
+                <span>
+                  {change != null
+                    ? `${change > 0 ? "+" : ""}${formatPrice(change, units)}`
+                    : "—"}
+                </span>
                 <span className="quote-pct">{formatPct(changePct)}</span>
               </>
             ) : (
@@ -131,6 +121,13 @@ export default function InstrumentHeader({
                     : "No quote"}
               </span>
             )}
+          </span>
+        </div>
+        <div className="quote-topline">
+          <span className="quote-label">Last price</span>
+          <span className="quote-source">{priceSource}</span>
+          <span className="quote-time">
+            {displayTime ? formatUtc(displayTime, !dateOnly) : "No timestamp"}
           </span>
         </div>
       </div>
@@ -149,8 +146,8 @@ export default function InstrumentHeader({
                 : "Add to watchlist"
           }
         >
-          <span aria-hidden="true">{inWatchlist ? "✓" : "＋"}</span>
-          {inWatchlist ? "In watchlist" : watchLimitReached ? "Watchlist full" : "Add to watchlist"}
+          <span aria-hidden="true">{inWatchlist ? "★" : "☆"}</span>
+          {inWatchlist ? "Watching" : watchLimitReached ? "Watchlist full" : "Watch"}
         </button>
       </div>
     </section>

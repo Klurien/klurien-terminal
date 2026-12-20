@@ -8,6 +8,7 @@ const BINANCE_INTERVALS: Record<string, string> = {
   "5m": "5m",
   "15m": "15m",
   "1h": "1h",
+  "4h": "4h",
   "1d": "1d",
   "1wk": "1w",
   "1mo": "1M",
@@ -24,12 +25,19 @@ const HYPERLIQUID_INTERVALS: Record<string, string> = {
   "5m": "5m",
   "15m": "15m",
   "1h": "1h",
+  "4h": "4h",
   "1d": "1d",
   "1wk": "1w",
   "1mo": "1M",
 };
 
 const RANGE_DAYS: Record<string, number> = {
+  "1h": 1 / 24,
+  "6h": 0.25,
+  "24h": 1,
+  "7d": 7,
+  "30d": 30,
+  all: 3653,
   "1d": 1,
   "5d": 5,
   "1mo": 31,
@@ -48,15 +56,16 @@ const BARS_PER_DAY: Record<string, number> = {
   "5m": 288,
   "15m": 96,
   "1h": 24,
+  "4h": 6,
   "1d": 1,
   "1wk": 1 / 7,
   "1mo": 1 / 30,
 };
 
 function limitFor(interval: string, range: string): { limit: number; capped: boolean } {
-  if (SUB_MINUTE_SECONDS[interval]) return { limit: 1000, capped: true };
   const days = RANGE_DAYS[range] ?? 366;
-  const perDay = BARS_PER_DAY[interval] ?? 1;
+  const subMinute = SUB_MINUTE_SECONDS[interval];
+  const perDay = subMinute ? 86_400 / subMinute : (BARS_PER_DAY[interval] ?? 1);
   const wanted = Math.max(1, Math.ceil(days * perDay) + 5);
   return { limit: Math.min(1000, wanted), capped: wanted > 1000 };
 }

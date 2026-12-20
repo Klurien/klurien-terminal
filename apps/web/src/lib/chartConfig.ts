@@ -1,0 +1,144 @@
+import type { Bar } from "./types";
+
+export type ChartMode = "candles" | "ohlc" | "line" | "area" | "heikin";
+export type ChartTimezone = "utc" | "local" | "newyork";
+
+export interface ChartSettings {
+  mode: ChartMode;
+  rightOffsetPct: number;
+  timezone: ChartTimezone;
+  showMarkers: boolean;
+  showVolume: boolean;
+}
+
+export const DEFAULT_CHART_SETTINGS: ChartSettings = {
+  mode: "candles",
+  rightOffsetPct: 10,
+  timezone: "utc",
+  showMarkers: true,
+  showVolume: true,
+};
+
+export const CHART_MODES: Array<{ id: ChartMode; label: string; hint: string }> = [
+  { id: "candles", label: "Candles", hint: "OHLC candlestick" },
+  { id: "ohlc", label: "OHLC", hint: "Open-high-low-close bars" },
+  { id: "line", label: "Line", hint: "Close price line" },
+  { id: "area", label: "Area", hint: "Close price with filled area" },
+  { id: "heikin", label: "Heikin-Ashi", hint: "Smoothed HA candles (transformed, not raw OHLC)" },
+];
+
+export const CHART_TIMEZONES: Array<{ id: ChartTimezone; label: string }> = [
+  { id: "utc", label: "UTC" },
+  { id: "local", label: "Local" },
+  { id: "newyork", label: "New York" },
+];
+
+const TIMEZONE_IDS: Record<ChartTimezone, string> = {
+  utc: "UTC",
+  local: "UTC",
+  newyork: "America/New_York",
+};
+
+const TIMEZONE_LABELS: Record<ChartTimezone, string> = {
+  utc: "UTC",
+  local: "Local",
+  newyork: "ET",
+};
+
+export function timezoneLabel(timezone: ChartTimezone): string {
+  return TIMEZONE_LABELS[timezone];
+}
+
+export function isDailyInterval(interval: string): boolean {
+  return interval === "1d" || interval === "1wk" || interval === "1mo";
+}
+
+/** Epoch seconds for a bar time. Daily bars arrive as calendar dates. */
+export function barEpoch(time: Bar["time"]): number | null {
+  if (typeof time === "number") return time;
+  if (time.length <= 10) {
+    const parsed = Date.parse(`${time}T00:00:00Z`);
+    return Number.isNaN(parsed) ? null : parsed / 1000;
+  }
+  const parsed = Date.parse(time);
+  return Number.isNaN(parsed) ? null : parsed / 1000;
+}
+
+function formatterFor(timezone: ChartTimezone, options: Intl.DateTimeFormatOptions) {
+  const zoneId = timezone === "local" ? undefined : TIMEZONE_IDS[timezone];
+  return new Intl.DateTimeFormat("en-GB", {
+    ...(zoneId ? { timeZone: zoneId } : {}),
+    hour12: false,
+    ...options,
+  });
+}
+
+/**
+ * Deliberate time semantics:
+ * - `utc` is the default and matches the footer diagnostics.
+ * - `local` uses the browser zone and is labelled as such.
+ * - `newyork` is the venue session zone for US markets and is labelled ET.
+ * Exchange timestamps are never replaced by the browser clock; this only
+ * controls how an already-known exchange time is displayed.
+ */
+export function formatChartTime(
+  epochSeconds: number,
+  timezone: ChartTimezone,
+  options: { withSeconds?: boolean; withDate?: boolean; withZone?: boolean } = {},
+): string {
+  if (!Number.isFinite(epochSeconds)) return "";
+  const date = new Date(epochSeconds * 1000);
+  const withDate = options.withDate ?? false;
+  const withSeconds = options.withSeconds ?? false;
+  const parts = formatterFor(timezone, {
+    ...(withDate ? { year: "2-digit", month: "2-digit", day: "2-digit" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+    ...(withSeconds ? { second: "2-digit" } : {}),
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  const datePart = withDate ? `${pick("year")}-${pick("month")}-${pick("day")} ` : "";
+  const timePart = `${pick("hour")}:${pick("minute")}${withSeconds ? `:${pick("second")}` : ""}`;
+  return `${datePart}${timePart}${options.withZone ? ` ${TIMEZONE_LABELS[timezone]}` : ""}`;
+}
+
+export function formatChartIso(epochSeconds: number): string {
+  return `${new Date(epochSeconds * 1000).toISOString().slice(0, 19)}Z`;
+}
+
+export function formatTradeTime(ms: number, timezone: ChartTimezone): string {
+  return formatChartTime(ms / 1000, timezone, { withSeconds: true, withZone: false });
+}
+
+export function formatTradeTimeMs(ms: number): string {
+  const iso = new Date(ms).toISOString();
+  return `${iso.slice(11, 19)}.${iso.slice(20, 23)}Z`;
+}
+
+/** Heikin-Ashi transform. Display only: the raw OHLC series stays intact. */
+export function heikinAshi(bars: Bar[]): Bar[] {
+  const output: Bar[] = [];
+  let previousOpen: number | null = null;
+  let previousClose: number | null = null;
+  for (const bar of bars) {
+    const close: number = (bar.open + bar.high + bar.low + bar.close) / 4;
+    const open: number =
+      previousOpen == null || previousClose == null
+        ? (bar.open + bar.close) / 2
+        : (previousOpen + previousClose) / 2;
+    const high = Math.max(bar.high, open, close);
+    const low = Math.min(bar.low, open, close);
+    output.push({
+      time: bar.time,
+      open,
+      high,
+      low,
+      close,
+      volume: bar.volume,
+      adj_close: null,
+    });
+    previousOpen = open;
+    previousClose = close;
+  }
+  return output;
+}

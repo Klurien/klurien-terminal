@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatUtc } from "@/lib/format";
+import VisualizationStudio from "./viz/VisualizationStudio";
+import type { BarsState } from "@/lib/hooks";
 import type {
   QuantLabCapabilities,
   QuantLabResult,
@@ -15,13 +17,14 @@ import type {
 
 interface QuantLabViewProps {
   symbol: string;
+  bars: BarsState;
   signedIn: boolean;
   onRequestSignIn: () => void;
   onOpenResearch: () => void;
 }
 
 type Analysis = "statistics" | "correlation" | "volatility" | "regression" | "risk" | "backtest";
-type LabModule = "overview" | "strategies" | "history" | Analysis;
+type LabModule = "overview" | "strategies" | "history" | "visualization" | Analysis;
 
 const ANALYSIS_MODULES: Analysis[] = [
   "statistics",
@@ -43,6 +46,7 @@ const MODULES: Array<{ id: LabModule; label: string; note: string }> = [
   { id: "regression", label: "Regression", note: "OLS · residuals · significance" },
   { id: "risk", label: "Risk", note: "drawdown · Sharpe · VaR · CVaR" },
   { id: "backtest", label: "Backtest studio", note: "signals · costs · next-open fills" },
+  { id: "visualization", label: "Visualization Studio", note: "dataset · representation · artifact" },
   { id: "strategies", label: "Strategy library", note: "three transparent templates" },
   { id: "history", label: "Experiment history", note: "pinned lab runs" },
 ];
@@ -478,6 +482,7 @@ function ResultPanel({
 
 export default function QuantLabView({
   symbol,
+  bars,
   signedIn,
   onRequestSignIn,
   onOpenResearch,
@@ -787,6 +792,21 @@ export default function QuantLabView({
                   </div>
                 ) : null}
               </div>
+            ) : null}
+
+            {mode === "visualization" ? (
+              <VisualizationStudio
+                run={run}
+                result={result}
+                marketBars={{
+                  bars: bars.envelope?.data.bars ?? [],
+                  symbol,
+                  interval: bars.envelope?.data.interval ?? "1d",
+                  range: bars.envelope?.data.range ?? "1y",
+                  at: bars.envelope?.meta.retrieved_at ?? null,
+                }}
+                onOpenResearch={onOpenResearch}
+              />
             ) : null}
 
             {mode === "strategies" ? (

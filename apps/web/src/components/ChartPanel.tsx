@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
   cacheLabel,
@@ -16,10 +16,21 @@ import {
 import {
   barRefreshMs,
   useNow,
+  usePersistentState,
   type BarsState,
   type RealtimeStatus,
   type RealtimeTicker,
 } from "@/lib/hooks";
+import {
+  barEpoch,
+  CHART_MODES,
+  CHART_TIMEZONES,
+  DEFAULT_CHART_SETTINGS,
+  formatTradeTime,
+  timezoneLabel,
+  type ChartSettings,
+} from "@/lib/chartConfig";
+import { intervalSeconds, mergeTradesIntoBars, type VenueTrade } from "@/lib/liveCandles";
 import type { QuoteEnvelope } from "@/lib/types";
 
 const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
@@ -27,35 +38,27 @@ const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
   loading: () => <div className="chart-loading">Preparing chart…</div>,
 });
 
-const DAILY_RANGES = [
-  { id: "1mo", label: "1M" },
-  { id: "3mo", label: "3M" },
-  { id: "6mo", label: "6M" },
-  { id: "ytd", label: "YTD" },
-  { id: "1y", label: "1Y" },
-  { id: "2y", label: "2Y" },
-] as const;
-
-const INTRADAY_RANGES = [
-  { id: "1d", label: "1D" },
-  { id: "5d", label: "5D" },
-] as const;
-
 const INTERVALS = [
-  { id: "10s", label: "10s", title: "10 seconds (crypto: 1-second bars aggregated)", cryptoOnly: true },
-  { id: "15s", label: "15s", title: "15 seconds (crypto: 1-second bars aggregated)", cryptoOnly: true },
-  { id: "45s", label: "45s", title: "45 seconds (crypto: 1-second bars aggregated)", cryptoOnly: true },
+  { id: "15s", label: "15s", title: "15 seconds (1-second venue bars aggregated)", cryptoOnly: true },
   { id: "1m", label: "1m", title: "1 minute" },
   { id: "5m", label: "5m", title: "5 minutes" },
   { id: "15m", label: "15m", title: "15 minutes" },
-  { id: "1h", label: "1H", title: "Hourly" },
-  { id: "1d", label: "D", title: "Daily" },
-  { id: "1wk", label: "W", title: "Weekly" },
-  { id: "1mo", label: "M", title: "Monthly" },
+  { id: "1h", label: "1H", title: "1 hour" },
+  { id: "4h", label: "4H", title: "4 hours" },
+  { id: "1d", label: "1D", title: "1 day" },
+  { id: "1wk", label: "1W", title: "1 week" },
 ] as const;
 
-const SUB_MINUTE_INTERVALS = new Set(["10s", "15s", "45s"]);
-const INTRADAY_INTERVALS = new Set(["10s", "15s", "45s", "1m", "5m", "15m", "1h"]);
+const RANGES = [
+  { id: "1h", label: "1H", title: "Visible history: 1 hour" },
+  { id: "6h", label: "6H", title: "Visible history: 6 hours" },
+  { id: "24h", label: "24H", title: "Visible history: 24 hours" },
+  { id: "7d", label: "7D", title: "Visible history: 7 days" },
+  { id: "30d", label: "30D", title: "Visible history: 30 days" },
+  { id: "all", label: "ALL", title: "Visible history: full provider range" },
+] as const;
+
+const RIGHT_OFFSETS = [0, 5, 10, 15, 20] as const;
 
 interface ChartPanelProps {
   symbol: string;
@@ -71,6 +74,9 @@ interface ChartPanelProps {
   quote?: QuoteEnvelope | null;
   realtime?: RealtimeTicker | null;
   realtimeStatus?: RealtimeStatus;
+  trades?: VenueTrade[];
+  tradesStatus?: RealtimeStatus;
+  focusTrade?: VenueTrade | null;
   panelLabel?: string;
   focused?: boolean;
   onFocus?: () => void;
@@ -123,6 +129,9 @@ export default function ChartPanel({
   quote = null,
   realtime = null,
   realtimeStatus = "idle",
+  trades = [],
+  tradesStatus = "idle",
+  focusTrade = null,
   panelLabel,
   focused = false,
   onFocus,
@@ -130,56 +139,83 @@ export default function ChartPanel({
 }: ChartPanelProps) {
   const envelope = bars.envelope;
   const meta = envelope?.meta;
-  const rows = envelope?.data.bars ?? [];
+  const rows = useMemo(() => envelope?.data.bars ?? [], [envelope]);
   const units = meta?.units ?? "price";
   const lastClose = rows[rows.length - 1]?.close ?? null;
   const precision = pricePrecision(units, lastClose);
-  // Derive from the requested interval, not from a metadata field that only
-  // arrives after the fetch: the range selector must be correct while loading.
-  const isIntraday = INTRADAY_INTERVALS.has(interval);
-  const isSubMinute = SUB_MINUTE_INTERVALS.has(interval);
   const stats = useMemo(() => computeStats(envelope), [envelope]);
-  const ranges = isSubMinute
-    ? INTRADAY_RANGES.filter((option) => option.id === "1d")
-    : isIntraday
-      ? INTRADAY_RANGES
-      : DAILY_RANGES;
   const visibleIntervals = INTERVALS.filter(
     (option) => !("cryptoOnly" in option && option.cryptoOnly) || allowSubMinute,
   );
   const refreshSeconds = Math.round(barRefreshMs(interval) / 1000);
   const qualityStatus = meta?.quality?.status ?? "unknown";
-  const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
   const now = useNow(5_000);
   const realtimeIsCurrent =
     realtime !== null &&
     realtimeStatus === "connected" &&
     (now === 0 || now - realtime.at < 30_000);
-  const lastBar = rows[rows.length - 1] ?? null;
-  const lastPrice = realtimeIsCurrent
-    ? realtime.price
-    : (quote?.data.price ?? lastBar?.close ?? null);
-  const lastPriceAt = realtimeIsCurrent
-    ? new Date(realtime.at).toISOString()
-    : (quote?.meta.retrieved_at ?? meta?.observation_end ?? null);
-  const lastPriceSource = realtimeIsCurrent
-    ? "Binance WS"
-    : quote
-      ? quote.meta.provider
-      : lastBar
-        ? "Chart"
+  const [settings, setSettings] = usePersistentState<ChartSettings>(
+    "klurien.chartSettings.v2",
+    DEFAULT_CHART_SETTINGS,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [follow, setFollow] = useState(true);
+
+  const merged = useMemo(
+    () => mergeTradesIntoBars(rows, trades, interval),
+    [rows, trades, interval],
+  );
+  const lastTrade = trades.length > 0 ? trades[trades.length - 1] : null;
+  const activeCandle = merged.bars[merged.bars.length - 1] ?? null;
+  const previousCandle = merged.bars[merged.bars.length - 2] ?? null;
+  const candleForming = (() => {
+    if (!activeCandle) return false;
+    const seconds = intervalSeconds(interval);
+    const epoch = barEpoch(activeCandle.time);
+    if (seconds == null || epoch == null || now === 0) return false;
+    return epoch + seconds > now / 1000;
+  })();
+  const referencePrice = quote?.data.price ?? null;
+
+  const lastPrice = lastTrade?.price ?? (realtimeIsCurrent ? realtime.price : null) ?? quote?.data.price ?? activeCandle?.close ?? null;
+  const lastPriceSource = lastTrade
+    ? `${lastTrade.venue} tape`
+    : realtimeIsCurrent
+      ? "Binance WS"
+      : quote
+        ? quote.meta.provider
+        : activeCandle
+          ? "Chart"
+          : null;
+  const lastPriceAt = lastTrade
+    ? lastTrade.tradeAt
+    : realtimeIsCurrent
+      ? realtime.at
+      : quote?.meta.retrieved_at
+        ? Date.parse(quote.meta.retrieved_at)
         : null;
-  const lastPriceState = realtimeIsCurrent
-    ? "Real-time"
-    : quote
-      ? delayLabel(quote.meta.delay)
-      : lastBar
-        ? delayLabel(meta?.delay)
-        : "No quote";
+  const lastPriceState = lastTrade
+    ? "Aggressor tape"
+    : realtimeIsCurrent
+      ? "Real-time"
+      : quote
+        ? delayLabel(quote.meta.delay)
+        : activeCandle
+          ? delayLabel(meta?.delay)
+          : "No quote";
   const wsStatusLabel =
     realtimeStatus !== "idle" && !realtimeIsCurrent
       ? `WS ${realtimeStatus === "connected" ? "stale" : realtimeStatus}`
       : null;
+  const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
+  const twentyFourChange = realtimeIsCurrent ? (realtime.changePct ?? stats.changePct) : stats.changePct;
+  const twentyFourHigh = realtimeIsCurrent ? (realtime.high ?? stats.high) : stats.high;
+  const twentyFourLow = realtimeIsCurrent ? (realtime.low ?? stats.low) : stats.low;
+  const twentyFourVolume = realtimeIsCurrent
+    ? (realtime.quoteVolume ?? stats.volume)
+    : stats.volume;
+  const twentyFourVolumeIsQuote = realtimeIsCurrent && realtime.quoteVolume != null;
+  const seconds = intervalSeconds(interval);
 
   return (
     <section
@@ -201,7 +237,7 @@ export default function ChartPanel({
         </div>
       ) : null}
       <div className="chart-toolbar">
-        <div className="toolbar-group" role="group" aria-label="Bar interval">
+        <div className="toolbar-group" role="group" aria-label="Candle interval">
           {visibleIntervals.map((option) => (
             <button
               key={option.id}
@@ -217,12 +253,13 @@ export default function ChartPanel({
 
         <div className="toolbar-divider" aria-hidden="true" />
 
-        <div className="toolbar-group" role="group" aria-label="Chart range">
-          {ranges.map((option) => (
+        <div className="toolbar-group" role="group" aria-label="Visible historical range">
+          {RANGES.map((option) => (
             <button
               key={option.id}
               className={`toolbar-button ${range === option.id ? "is-active" : ""}`}
               onClick={() => onRangeChange(option.id)}
+              title={option.title}
               aria-pressed={range === option.id}
             >
               {option.label}
@@ -240,16 +277,28 @@ export default function ChartPanel({
             </span>
           ) : null}
           <button
+            className={`live-button chart-follow ${follow ? "is-live" : "is-paused"}`}
+            onClick={() => setFollow(true)}
+            aria-pressed={follow}
+            title={
+              follow
+                ? "The chart follows the newest candle. Pan or zoom left to inspect history."
+                : "Return the chart to the newest market activity"
+            }
+          >
+            <span className="live-dot" aria-hidden="true" />
+            {follow ? "Live" : "Go live"}
+          </button>
+          <button
             className={`live-button ${live ? "is-live" : ""}`}
             onClick={onToggleLive}
             aria-pressed={live}
             title={
               live
-                ? `Auto-refresh every ${refreshSeconds}s while this tab is visible. Public equity sources are delayed; crypto can use the Binance WebSocket when available.`
+                ? `Auto-refresh every ${refreshSeconds}s while this tab is visible.`
                 : "Auto-refresh is paused; use refresh for a one-time update"
             }
           >
-            <span className="live-dot" aria-hidden="true" />
             {live ? `Auto ${refreshSeconds}s` : "Paused"}
           </button>
           <button
@@ -258,26 +307,166 @@ export default function ChartPanel({
             disabled={bars.loading || bars.refreshing}
             title="Refresh chart and quote snapshots"
           >
-            ↻ Refresh
+            ↻
           </button>
+          <div className="chart-settings-wrap">
+            <button
+              className={`toolbar-button chart-settings-toggle ${settingsOpen ? "is-active" : ""}`}
+              onClick={() => setSettingsOpen((value) => !value)}
+              aria-expanded={settingsOpen}
+              aria-label="Chart settings"
+              title="Chart settings"
+            >
+              ⚙
+            </button>
+            {settingsOpen ? (
+              <div className="chart-settings" role="dialog" aria-label="Chart settings">
+                <div className="chart-settings-head">
+                  <span>Chart settings</span>
+                  <button
+                    className="chart-settings-close"
+                    onClick={() => setSettingsOpen(false)}
+                    aria-label="Close chart settings"
+                  >
+                    ×
+                  </button>
+                </div>
+                <label className="chart-settings-field">
+                  <span>Display</span>
+                  <select
+                    value={settings.mode}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        mode: event.target.value as ChartSettings["mode"],
+                      }))
+                    }
+                  >
+                    {CHART_MODES.map((option) => (
+                      <option key={option.id} value={option.id} title={option.hint}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="chart-settings-field">
+                  <span>Right offset</span>
+                  <select
+                    value={settings.rightOffsetPct}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        rightOffsetPct: Number(event.target.value),
+                      }))
+                    }
+                  >
+                    {RIGHT_OFFSETS.map((value) => (
+                      <option key={value} value={value}>
+                        {value}% future space
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="chart-settings-field">
+                  <span>Timezone</span>
+                  <select
+                    value={settings.timezone}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        timezone: event.target.value as ChartSettings["timezone"],
+                      }))
+                    }
+                  >
+                    {CHART_TIMEZONES.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="chart-settings-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.showMarkers}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        showMarkers: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Trade markers from the tape</span>
+                </label>
+                <label className="chart-settings-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.showVolume}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        showVolume: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Volume subchart</span>
+                </label>
+                <p className="chart-settings-note">
+                  The last price, the active candle and the previous close are separate
+                  concepts and are labelled separately.
+                </p>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      <div className="chart-price-strip" aria-label="Latest available price">
-        <span className="chart-price-caption">Last</span>
-        <span className={`chart-price-figure ${realtimeIsCurrent ? "is-realtime" : ""}`}>
-          {lastPrice != null ? formatPrice(lastPrice, units) : "—"}
+      <div className="chart-price-strip" aria-label="Price concepts">
+        <span className="price-concept is-primary">
+          <span className="price-concept-label">{lastTrade ? "Last trade" : "Last price"}</span>
+          <b className={`price-concept-value ${realtimeIsCurrent || lastTrade ? "is-realtime" : ""}`}>
+            {lastPrice != null ? formatPrice(lastPrice, units) : "—"}
+          </b>
+          <span className="price-concept-meta">
+            {lastPriceSource ?? "No source"}
+            {lastPriceAt
+              ? ` · ${formatTradeTime(lastPriceAt, settings.timezone)} ${timezoneLabel(settings.timezone)}`
+              : ""}
+          </span>
         </span>
-        <span className={`chart-price-source ${realtimeIsCurrent ? "is-realtime" : "is-delayed"}`}>
-          {lastPriceSource ?? "No source"}
+        <span className="price-concept">
+          <span className="price-concept-label">Candle</span>
+          <b className="price-concept-value">
+            {activeCandle ? formatPrice(activeCandle.close, units) : "—"}
+          </b>
+          <span className="price-concept-meta">
+            {interval}
+            {candleForming ? " · forming" : " · closed"}
+          </span>
         </span>
-        <span className="chart-price-state">{lastPriceState}</span>
-        {lastPriceAt ? (
-          <span className="chart-price-time">{formatUtc(lastPriceAt)}</span>
+        <span className="price-concept">
+          <span className="price-concept-label">Prev close</span>
+          <b className="price-concept-value">
+            {previousCandle ? formatPrice(previousCandle.close, units) : "—"}
+          </b>
+          <span className="price-concept-meta">last completed</span>
+        </span>
+        {referencePrice != null ? (
+          <span className="price-concept">
+            <span className="price-concept-label">Reference</span>
+            <b className="price-concept-value">{formatPrice(referencePrice, units)}</b>
+            <span className="price-concept-meta">{quote?.meta.provider ?? "provider"}</span>
+          </span>
         ) : null}
-        {wsStatusLabel ? (
-          <span className={`chart-ws-status is-${realtimeStatus}`}>{wsStatusLabel}</span>
-        ) : null}
+        <span className="price-concept-meta price-concept-summary">
+          {lastPriceState}
+          {wsStatusLabel ? ` · ${wsStatusLabel}` : ""}
+          {tradesStatus === "connected"
+            ? ` · tape ${merged.applied > 0 ? `${merged.applied} trades folded` : "live"}`
+            : tradesStatus !== "idle"
+              ? ` · tape ${tradesStatus}`
+              : ""}
+        </span>
       </div>
 
       <div className="chart-stage">
@@ -287,8 +476,8 @@ export default function ChartPanel({
             <p className="state-title">No chart data loaded for {symbol}.</p>
             <p className="state-detail">{bars.error}</p>
             <p className="state-note">
-              The terminal does not substitute synthetic prices. Try another range, retry, or inspect the
-              provider status in the footer.
+              The terminal does not substitute synthetic prices. Try another range, retry, or inspect
+              the provider status in the footer.
             </p>
             <button className="state-action" onClick={onRefresh}>
               Retry fetch
@@ -305,7 +494,9 @@ export default function ChartPanel({
         {!bars.error && bars.loading && rows.length === 0 ? (
           <div className="chart-state">
             <span className="state-kicker">Loading chart</span>
-            <p className="state-title">Requesting {symbol} · {interval} · {range}</p>
+            <p className="state-title">
+              Requesting {symbol} · {interval} · {range}
+            </p>
             <p className="state-note">Waiting for a provider response. No placeholder series is drawn.</p>
             <div className="loading-track" aria-hidden="true">
               <span />
@@ -318,74 +509,91 @@ export default function ChartPanel({
             <span className="state-kicker">No series returned</span>
             <p className="state-title">The provider returned no usable bars.</p>
             <p className="state-note">
-              This can happen outside market hours, for unsupported symbol/range pairs, or when upstream
-              validation rejected every row. The response metadata below is authoritative.
+              This can happen outside market hours, for unsupported symbol/range pairs, or when
+              upstream validation rejected every row. The response metadata below is authoritative.
             </p>
           </div>
         ) : null}
 
-        {rows.length > 0 ? (
+        {merged.bars.length > 0 ? (
           <ChartCanvas
-            bars={rows}
+            bars={merged.bars}
             symbol={envelope?.data.symbol ?? symbol}
+            pairLabel={`${symbol}${meta?.instrument?.exchange ? ` · ${meta.instrument.exchange}` : ""}`}
             precision={precision}
-            isIntraday={isIntraday}
+            isIntraday={seconds != null && seconds < 86_400}
+            interval={interval}
             lastPrice={lastPrice}
-            lastPriceIsRealtime={realtimeIsCurrent}
+            lastPriceIsRealtime={Boolean(lastTrade) || realtimeIsCurrent}
+            prevClose={previousCandle?.close ?? null}
+            referencePrice={referencePrice}
+            trades={trades}
+            mode={settings.mode}
+            rightOffsetPct={settings.rightOffsetPct}
+            timezone={settings.timezone}
+            showMarkers={settings.showMarkers}
+            showVolume={settings.showVolume}
+            follow={follow}
+            onFollowChange={setFollow}
+            focusTrade={focusTrade}
           />
         ) : null}
       </div>
 
       <div className="chart-stats" aria-label="Series statistics">
         <div className="stat-cell">
-          <span className="stat-label">Period change</span>
-          <span className={`stat-value ${changeTone}`}>{formatPct(stats.changePct)}</span>
-          <span className="stat-note">first → last close</span>
+          <span className="stat-label">{realtimeIsCurrent ? "24h change" : "Period change"}</span>
+          <span className={`stat-value ${changeTone}`}>{formatPct(twentyFourChange)}</span>
+          <span className="stat-note">{realtimeIsCurrent ? "venue ticker" : "first → last close"}</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">Range high</span>
-          <span className="stat-value">{formatPrice(stats.high, units)}</span>
-          <span className="stat-note">visible series</span>
+          <span className="stat-label">{realtimeIsCurrent ? "24h high" : "Range high"}</span>
+          <span className="stat-value">{formatPrice(twentyFourHigh, units)}</span>
+          <span className="stat-note">{realtimeIsCurrent ? "rolling window" : "visible series"}</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">Range low</span>
-          <span className="stat-value">{formatPrice(stats.low, units)}</span>
-          <span className="stat-note">visible series</span>
+          <span className="stat-label">{realtimeIsCurrent ? "24h low" : "Range low"}</span>
+          <span className="stat-value">{formatPrice(twentyFourLow, units)}</span>
+          <span className="stat-note">{realtimeIsCurrent ? "rolling window" : "visible series"}</span>
+        </div>
+        <div className="stat-cell">
+          <span className="stat-label">{realtimeIsCurrent ? "24h volume" : "Volume"}</span>
+          <span className="stat-value">{formatCompact(twentyFourVolume)}</span>
+          <span className="stat-note">
+            {twentyFourVolumeIsQuote ? "quote, USD" : "base units, if reported"}
+          </span>
         </div>
         <div className="stat-cell">
           <span className="stat-label">Bars</span>
           <span className="stat-value">{rows.length > 0 ? rows.length : "—"}</span>
-          <span className="stat-note">{meta?.frequency ?? interval}</span>
+          <span className="stat-note">
+            {meta?.frequency ?? interval} · offset {settings.rightOffsetPct}%
+          </span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">Volume</span>
-          <span className="stat-value">{formatCompact(stats.volume)}</span>
-          <span className="stat-note">sum, if reported</span>
-        </div>
-        <div className="stat-cell">
-          <span className="stat-label">Observed</span>
+          <span className="stat-label">Updated</span>
           <span className="stat-value stat-value-small">
-            {meta?.observation_start ? formatDateOnly(meta.observation_start) : "—"}
+            {meta?.served_at || meta?.retrieved_at
+              ? formatUtc(meta.served_at ?? meta.retrieved_at)
+              : "—"}
           </span>
           <span className="stat-note">
-            {meta?.observation_end ? `to ${formatDateOnly(meta.observation_end)}` : "no observation end"}
+            {meta?.observation_start
+              ? `${formatDateOnly(meta.observation_start)} → ${formatDateOnly(meta.observation_end)}`
+              : "no observation range"}
           </span>
         </div>
       </div>
 
       <div className="chart-foot">
-        <span>
-          {meta ? `${delayLabel(meta.delay)} · ${meta.update_frequency}` : "No series metadata"}
-        </span>
+        <span>{meta ? `${delayLabel(meta.delay)} · ${meta.update_frequency}` : "No series metadata"}</span>
         <span>
           {meta?.observation_end
             ? `Last bar ${formatUtc(meta.observation_end, meta.bar_time_format === "epoch_seconds")}`
             : "Last bar —"}
         </span>
         <span className={bars.refreshing ? "is-refreshing" : undefined}>
-          {bars.refreshing
-            ? "Updating…"
-            : `Updated ${formatUtc(meta?.served_at ?? meta?.retrieved_at)}`}
+          {bars.refreshing ? "Updating…" : `Updated ${formatUtc(meta?.served_at ?? meta?.retrieved_at)}`}
         </span>
       </div>
     </section>
