@@ -28,6 +28,7 @@ from app.config import settings
 from app.db import get_db
 from app.models import Instrument, MainnetAuthorization, OrderIntent, User, WalletLink
 from app.services.auth import api_error, get_session_user
+from app.services.crypto_market import CryptoMarketService
 from app.services.market import MarketService
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -220,6 +221,18 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "get_market_overview",
+            "description": (
+                "Crypto market-wide snapshot: total market cap, 24h change, BTC/ETH "
+                "dominance, the top assets by market cap and what is trending. Public "
+                "aggregate data, not exchange-order data."
+            ),
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "get_account_summary",
             "description": (
                 "Read-only summary of the signed-in user's Klurien account: linked "
@@ -397,6 +410,46 @@ def _tool_news(db: Session, user: User, args: dict[str, Any], actions: list[dict
     return payload, f"read {len(rows)} headlines", True
 
 
+def _tool_market_overview(
+    db: Session, user: User, args: dict[str, Any], actions: list[dict]
+) -> tuple[dict, str, bool]:
+    del db, user, args, actions
+    envelope = CryptoMarketService().overview()
+    data = envelope.get("data") or {}
+    meta = envelope.get("meta") or {}
+    global_block = data.get("global") or {}
+    markets = data.get("markets") or []
+    trending = data.get("trending") or []
+    top = [
+        {
+            "symbol": row.get("symbol"),
+            "name": row.get("name"),
+            "price_usd": row.get("current_price"),
+            "change_24h_pct": row.get("price_change_pct_24h"),
+            "market_cap_rank": row.get("market_cap_rank"),
+        }
+        for row in markets[:10]
+    ]
+    payload = {
+        "global": {
+            key: global_block.get(key)
+            for key in (
+                "market_cap_usd",
+                "volume_24h_usd",
+                "market_cap_change_24h_pct",
+                "btc_dominance",
+                "eth_dominance",
+            )
+        },
+        "top_assets": top,
+        "trending": [{"symbol": item.get("symbol"), "name": item.get("name")} for item in trending[:6]],
+        "provider": meta.get("provider"),
+        "source": meta.get("source"),
+        "retrieved_at": meta.get("retrieved_at"),
+    }
+    return payload, f"read market overview: {len(top)} top assets", True
+
+
 def _tool_account(
     db: Session, user: User, args: dict[str, Any], actions: list[dict]
 ) -> tuple[dict, str, bool]:
@@ -492,6 +545,7 @@ TOOL_EXECUTORS: dict[str, ToolExecutor] = {
     "get_quote": _tool_quote,
     "get_candles": _tool_candles,
     "get_news": _tool_news,
+    "get_market_overview": _tool_market_overview,
     "get_account_summary": _tool_account,
     "propose_ui_action": _tool_ui_action,
 }

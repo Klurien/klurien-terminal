@@ -1,4 +1,4 @@
-import type { QuantLabResult, ResearchRun } from "@/lib/types";
+import type { Bar, QuantLabResult, ResearchRun } from "@/lib/types";
 
 import type { SeriesGroup, VizDataset, VizProvenance } from "./types";
 
@@ -69,6 +69,57 @@ export function datasetsFromQuantRun(run: ResearchRun, result: QuantLabResult): 
 
 export function datasetGroups(dataset: VizDataset): SeriesGroup[] {
   return dataset.kind === "series" ? dataset.groups : [];
+}
+
+export interface ChartBarsInput {
+  bars: Bar[];
+  symbol: string;
+  interval: string;
+  range: string;
+  at: string | null;
+}
+
+/**
+ * Live chart bars yield both a bar snapshot and a single close series, so the
+ * statistics/risk representations work without a Quant Lab run. This is a
+ * live session dataset, never presented as a pinned research snapshot.
+ */
+export function datasetsFromChartBars(input: ChartBarsInput): VizDataset[] {
+  if (input.bars.length === 0) return [];
+  const provenance: VizProvenance = {
+    source: "Live chart series · not a pinned research snapshot",
+    symbols: [input.symbol],
+    interval: input.interval,
+    range: input.range,
+    retrievedAt: input.at ?? undefined,
+    timezone: "UTC",
+  };
+  const stamp = (bar: Bar, index: number) =>
+    typeof bar.time === "number"
+      ? new Date(bar.time * 1000).toISOString()
+      : String(bar.time ?? index);
+  return [
+    {
+      id: "chart-bars",
+      label: `${input.symbol} · ${input.interval} chart bars`,
+      kind: "bars",
+      provenance,
+      bars: input.bars,
+    },
+    {
+      id: "chart-series",
+      label: `${input.symbol} · close series`,
+      kind: "series",
+      provenance,
+      title: `${input.symbol} close`,
+      groups: [
+        {
+          label: input.symbol,
+          points: input.bars.map((bar, index) => ({ date: stamp(bar, index), value: bar.close })),
+        },
+      ],
+    },
+  ];
 }
 
 /** Numeric matrix from a table whose first column labels rows and the rest are numeric. */

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 
 import { usePersistentState } from "@/lib/hooks";
 import type { Bar, QuantLabResult, ResearchRun } from "@/lib/types";
-import { datasetsFromQuantRun } from "@/lib/viz/datasets";
+import { datasetsFromChartBars, datasetsFromQuantRun } from "@/lib/viz/datasets";
 import { supportedDefinitions, VIZ_DEFINITIONS } from "@/lib/viz/registry";
 import {
   defaultParams,
@@ -60,25 +60,7 @@ export default function VisualizationStudio({
     const research = run && result ? datasetsFromQuantRun(run, result) : [];
     // The chart's already-loaded series is offered as an explicitly live,
     // non-pinned dataset. It is never presented as a research snapshot.
-    const live: VizDataset[] =
-      marketBars && marketBars.bars.length > 0
-        ? [
-            {
-              id: "chart-bars",
-              label: `${marketBars.symbol} · ${marketBars.interval} chart bars`,
-              kind: "bars",
-              provenance: {
-                source: "Live chart series · not a pinned research snapshot",
-                symbols: [marketBars.symbol],
-                interval: marketBars.interval,
-                range: marketBars.range,
-                retrievedAt: marketBars.at ?? undefined,
-                timezone: "UTC",
-              },
-              bars: marketBars.bars,
-            },
-          ]
-        : [];
+    const live = marketBars ? datasetsFromChartBars(marketBars) : [];
     return [...research, ...live];
   }, [run, result, marketBars]);
   const [datasetId, setDatasetId] = useState("");

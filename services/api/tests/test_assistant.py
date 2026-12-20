@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -162,6 +163,58 @@ def test_agent_runs_read_only_tool_and_reports_trace(
     assert second[-1]["role"] == "tool"
     assert second[-1]["tool_call_id"] == "call_1"
     assert FakeClient.calls[0]["headers"]["Authorization"] == "Bearer hf-test"
+
+
+def test_market_overview_tool_reads_service(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeCryptoMarket:
+        def overview(self) -> dict[str, Any]:
+            return {
+                "data": {
+                    "global": {
+                        "market_cap_usd": 3.5e12,
+                        "market_cap_change_24h_pct": 1.8,
+                        "btc_dominance": 55.2,
+                    },
+                    "markets": [
+                        {
+                            "symbol": "BTC",
+                            "name": "Bitcoin",
+                            "current_price": 100_000.0,
+                            "price_change_pct_24h": 1.2,
+                            "market_cap_rank": 1,
+                        }
+                    ],
+                    "trending": [{"symbol": "XYZ", "name": "Trend Coin"}],
+                },
+                "meta": {
+                    "provider": "coingecko",
+                    "source": "CoinGecko public API",
+                    "retrieved_at": "2026-01-01T00:00:00Z",
+                },
+            }
+
+    configure(monkeypatch, base_url="https://router.huggingface.co/v1", api_key="hf-test")
+    monkeypatch.setattr(assistant_module.httpx, "Client", FakeClient)
+    monkeypatch.setattr(assistant_module, "CryptoMarketService", FakeCryptoMarket)
+    FakeClient.responses = [
+        tool_call("get_market_overview", "{}"),
+        final_message("Total crypto market cap is about $3.5T today."),
+    ]
+    register(client)
+    response = client.post(
+        "/api/v1/assistant/chat",
+        json={"messages": [{"role": "user", "content": "How is the crypto market doing?"}]},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["trace"][0]["tool"] == "get_market_overview"
+    assert data["trace"][0]["ok"] is True
+    tool_message = next(
+        message for message in FakeClient.calls[-1]["json"]["messages"] if message["role"] == "tool"
+    )
+    tool_payload = json.loads(tool_message["content"])
+    assert tool_payload["top_assets"][0]["symbol"] == "BTC"
+    assert tool_payload["trending"][0]["symbol"] == "XYZ"
 
 
 def test_agent_queues_whitelisted_ui_action(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
