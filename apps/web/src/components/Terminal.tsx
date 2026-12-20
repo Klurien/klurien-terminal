@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from "react";
 
 import AdminPanel from "./AdminPanel";
 import AlertsPanel from "./AlertsPanel";
@@ -138,6 +142,10 @@ function useEdgeResize(
 ) {
   const [drag, setDrag] = useState<number | null>(null);
   const width = Math.min(maximum, Math.max(minimum, drag ?? initial));
+  const clamp = useCallback(
+    (value: number) => Math.min(maximum, Math.max(minimum, value)),
+    [maximum, minimum],
+  );
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
@@ -146,10 +154,7 @@ function useEdgeResize(
       const startWidth = width;
       let latest = startWidth;
       const onMove = (move: PointerEvent) => {
-        latest = Math.min(
-          maximum,
-          Math.max(minimum, startWidth + direction * (move.clientX - startX)),
-        );
+        latest = clamp(startWidth + direction * (move.clientX - startX));
         setDrag(latest);
       };
       const onUp = () => {
@@ -163,9 +168,23 @@ function useEdgeResize(
       window.addEventListener("pointerup", onUp);
       document.body.classList.add("is-resizing");
     },
-    [direction, maximum, minimum, persist, width],
+    [clamp, direction, persist, width],
   );
-  return { width, onPointerDown };
+  const onKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      const step = event.shiftKey ? 48 : 16;
+      let next: number | null = null;
+      if (event.key === "ArrowLeft") next = clamp(width - step * direction);
+      if (event.key === "ArrowRight") next = clamp(width + step * direction);
+      if (event.key === "Home") next = minimum;
+      if (event.key === "End") next = maximum;
+      if (next == null) return;
+      event.preventDefault();
+      persist(next);
+    },
+    [clamp, direction, maximum, minimum, persist, width],
+  );
+  return { width, onPointerDown, onKeyDown };
 }
 
 export default function Terminal() {
@@ -839,6 +858,7 @@ export default function Terminal() {
             onAdd={() => openSearch("add")}
             canAdd={watchlist.length < MAX_WATCHLIST}
             onResizeStart={watchResize.onPointerDown}
+            onResizeKeyDown={watchResize.onKeyDown}
           />
         ) : null}
 
@@ -1029,6 +1049,7 @@ export default function Terminal() {
                   onRequestSignIn={() => setAuthOpen(true)}
                   onOpenWallet={() => setStoredView("wallet")}
                   onResizeStart={railResize.onPointerDown}
+                  onResizeKeyDown={railResize.onKeyDown}
                 />
               ) : null}
               <div className="trade-chart-area">

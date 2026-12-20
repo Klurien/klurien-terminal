@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type PointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
@@ -37,6 +44,7 @@ interface TradeRailProps {
   onRequestSignIn: () => void;
   onOpenWallet: () => void;
   onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
+  onResizeKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
 type SizeMode = "notional" | "size";
@@ -209,6 +217,7 @@ export default function TradeRail({
   onRequestSignIn,
   onOpenWallet,
   onResizeStart,
+  onResizeKeyDown,
 }: TradeRailProps) {
   const now = useNow(1000);
   const [side, setSide] = useState<Side>("buy");
@@ -2036,7 +2045,10 @@ export default function TradeRail({
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize order ticket"
+          tabIndex={0}
+          title="Drag or use arrow keys to resize"
           onPointerDown={onResizeStart}
+          onKeyDown={onResizeKeyDown}
         />
       ) : null}
     </aside>

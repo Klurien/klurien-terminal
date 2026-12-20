@@ -1,6 +1,6 @@
 "use client";
 
-import type { PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 
 import { assetTone, formatPct, formatPrice } from "@/lib/format";
 import { useNow, type QuotesState, type RealtimeTicker } from "@/lib/hooks";
@@ -16,6 +16,7 @@ interface WatchlistProps {
   onAdd: () => void;
   canAdd: boolean;
   onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
+  onResizeKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
 function findError(errors: QuoteError[], symbol: string): QuoteError | undefined {
@@ -32,6 +33,7 @@ export default function Watchlist({
   onAdd,
   canAdd,
   onResizeStart,
+  onResizeKeyDown,
 }: WatchlistProps) {
   const now = useNow(5_000);
   const liveCount = symbols.filter((symbol) => {
@@ -158,7 +160,10 @@ export default function Watchlist({
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize watchlist"
+          tabIndex={0}
+          title="Drag or use arrow keys to resize"
           onPointerDown={onResizeStart}
+          onKeyDown={onResizeKeyDown}
         />
       ) : null}
     </aside>

@@ -17900,9 +17900,37 @@ body {
   right: 0;
   bottom: 0;
   z-index: 8;
-  width: 6px;
+  width: 10px;
   cursor: col-resize;
   touch-action: none;
+}
+
+.layout-resizer::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 34px;
+  border-radius: 2px;
+  background: var(--border-bright);
+  opacity: 0.6;
+  transform: translate(-50%, -50%);
+  transition:
+    background 120ms ease,
+    opacity 120ms ease;
+}
+
+.layout-resizer:hover::before,
+.layout-resizer:focus-visible::before,
+body.is-resizing .layout-resizer::before {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.layout-resizer:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .layout-resizer::after {
