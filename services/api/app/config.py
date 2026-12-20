@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     execution_unknown_alert_after_s: int = 300
     wallet_challenge_ttl_s: int = 600
 
+    # Optional AI assistant. Unset means the assistant route fails closed with
+    # a clear not_configured response; no other feature depends on it.
+    deepseek_api_key: str | None = None
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-chat"
+
     # Optional providers are reported as not_configured when these are absent.
     fred_api_key: str | None = None
     sec_user_agent: str = "Klurien Terminal research contact@example.com"

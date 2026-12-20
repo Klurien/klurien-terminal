@@ -3,12 +3,30 @@ import type { Bar } from "./types";
 export type ChartMode = "candles" | "ohlc" | "line" | "area" | "heikin";
 export type ChartTimezone = "utc" | "local" | "newyork";
 
+export type ChartTool = "cursor" | "hline" | "trend" | "rect";
+
+export interface ChartPoint {
+  time: Bar["time"];
+  price: number;
+}
+
+export interface ChartDrawing {
+  id: string;
+  type: "hline" | "trend" | "rect";
+  points: ChartPoint[];
+}
+
 export interface ChartSettings {
   mode: ChartMode;
   rightOffsetPct: number;
   timezone: ChartTimezone;
   showMarkers: boolean;
   showVolume: boolean;
+  sma: number;
+  ema: number;
+  bollinger: boolean;
+  vwap: boolean;
+  logScale: boolean;
 }
 
 export const DEFAULT_CHART_SETTINGS: ChartSettings = {
@@ -17,7 +35,15 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   timezone: "utc",
   showMarkers: true,
   showVolume: true,
+  sma: 0,
+  ema: 0,
+  bollinger: false,
+  vwap: false,
+  logScale: false,
 };
+
+export const SMA_WINDOWS = [0, 10, 20, 50, 200] as const;
+export const EMA_WINDOWS = [0, 9, 21, 50, 200] as const;
 
 export const CHART_MODES: Array<{ id: ChartMode; label: string; hint: string }> = [
   { id: "candles", label: "Candles", hint: "OHLC candlestick" },

@@ -6,6 +6,7 @@ import AdminPanel from "./AdminPanel";
 import AlertsPanel from "./AlertsPanel";
 import ApiKeysPanel from "./ApiKeysPanel";
 import AssetDrawer from "./AssetDrawer";
+import AssistantPanel from "./AssistantPanel";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
 import CommandSearch from "./CommandSearch";
@@ -13,8 +14,10 @@ import CryptoView from "./CryptoView";
 import DataCenter from "./DataCenter";
 import MarketActivity from "./MarketActivity";
 import MarketsView from "./MarketsView";
+import NewsView from "./NewsView";
 import OverviewView from "./OverviewView";
 import InstrumentHeader from "./InstrumentHeader";
+import LearnView from "./LearnView";
 import MarketTape from "./MarketTape";
 import ProvenancePanel from "./ProvenancePanel";
 import QuantLabView from "./QuantLabView";
@@ -127,6 +130,8 @@ export default function Terminal() {
     true,
   );
   const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
+  const [chartFocus, setChartFocus] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [storedRecent, setStoredRecent] = usePersistentState<string[]>(
     "klurien.recentSymbols.v1",
     [],
@@ -169,7 +174,9 @@ export default function Terminal() {
     | "market"
     | "wallet"
     | "quant"
-    | "research" =
+    | "research"
+    | "news"
+    | "learn" =
     storedView === "markets"
       ? "markets"
       : storedView === "crypto"
@@ -182,7 +189,11 @@ export default function Terminal() {
               ? "quant"
               : storedView === "research"
                 ? "research"
-                : "overview";
+                : storedView === "news"
+                  ? "news"
+                  : storedView === "learn"
+                    ? "learn"
+                    : "overview";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -595,6 +606,8 @@ export default function Terminal() {
       if (layout.workspaceView === "wallet") setStoredView("wallet");
       if (layout.workspaceView === "quant") setStoredView("quant");
       if (layout.workspaceView === "research") setStoredView("research");
+      if (layout.workspaceView === "news") setStoredView("news");
+      if (layout.workspaceView === "learn") setStoredView("learn");
       if (layout.workspaceView === "market") setStoredView("market");
       if (layout.focusedPanel === "secondary") setFocusedPanel("secondary");
       if (layout.focusedPanel === "primary") setFocusedPanel("primary");
@@ -670,13 +683,17 @@ export default function Terminal() {
         setSearchOpen(true);
         return;
       }
+      if (event.key === "Escape" && chartFocus) {
+        setChartFocus(false);
+        return;
+      }
       if (event.key === "Escape" && searchOpen) {
         setSearchOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [searchOpen, secondary.enabled, setLinkPanels, updateSecondary]);
+  }, [chartFocus, searchOpen, secondary.enabled, setLinkPanels, updateSecondary]);
 
   useEffect(() => {
     if (!notice) return;
@@ -697,6 +714,7 @@ export default function Terminal() {
         onOpenAuth={() => setAuthOpen(true)}
         onOpenWorkspaces={() => setWorkspaceOpen(true)}
         onOpenAlerts={() => setAlertsOpen(true)}
+        onOpenAssistant={() => setAssistantOpen((value) => !value)}
         onLogout={async () => {
           try {
             await api.logout();
@@ -734,7 +752,9 @@ export default function Terminal() {
         ) : null}
 
         <section
-          className={`workspace ${workspaceView === "market" ? "workspace-trade" : ""}`}
+          className={`workspace ${workspaceView === "market" ? "workspace-trade" : ""} ${
+            chartFocus ? "is-chart-focus" : ""
+          }`}
           data-view={workspaceView}
           aria-label="Market workspace"
         >
@@ -794,6 +814,22 @@ export default function Terminal() {
               onClick={() => setStoredView("research")}
             >
               Research Log
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "news"}
+              className={`workspace-tab ${workspaceView === "news" ? "is-active" : ""}`}
+              onClick={() => setStoredView("news")}
+            >
+              News
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "learn"}
+              className={`workspace-tab ${workspaceView === "learn" ? "is-active" : ""}`}
+              onClick={() => setStoredView("learn")}
+            >
+              Learn
             </button>
             {workspaceView === "market" ? (
               <div className="workspace-tab-tools">
@@ -883,6 +919,10 @@ export default function Terminal() {
               signedIn={Boolean(session.user)}
               onRequestSignIn={() => setAuthOpen(true)}
             />
+          ) : workspaceView === "news" ? (
+            <NewsView />
+          ) : workspaceView === "learn" ? (
+            <LearnView />
           ) : (
             <div className={`trade-layout ${tradeRailOpen ? "" : "is-rail-closed"}`}>
               {tradeRailOpen ? (
@@ -928,6 +968,8 @@ export default function Terminal() {
               panelLabel="Primary chart"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
+              chartFocus={chartFocus}
+              onToggleFocus={() => setChartFocus((value) => !value)}
             />
             {secondary.enabled ? (
               <>
@@ -959,6 +1001,8 @@ export default function Terminal() {
                   panelLabel="Comparison"
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}
+                  chartFocus={chartFocus}
+                  onToggleFocus={() => setChartFocus((value) => !value)}
                   onClose={() => {
                     updateSecondary({ enabled: false });
                     setFocusedPanel("primary");
@@ -1013,6 +1057,17 @@ export default function Terminal() {
         meta={meta}
         barsError={focusBars.error}
         onOpenDataCenter={() => setDataCenterOpen(true)}
+      />
+
+      <AssistantPanel
+        open={assistantOpen}
+        signedIn={Boolean(session.user)}
+        context={{ view: workspaceView, symbol: focusSymbol }}
+        onClose={() => setAssistantOpen(false)}
+        onRequestSignIn={() => {
+          setAssistantOpen(false);
+          setAuthOpen(true);
+        }}
       />
 
       <CommandSearch

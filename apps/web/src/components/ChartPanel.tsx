@@ -26,9 +26,13 @@ import {
   CHART_MODES,
   CHART_TIMEZONES,
   DEFAULT_CHART_SETTINGS,
+  EMA_WINDOWS,
   formatTradeTime,
+  SMA_WINDOWS,
   timezoneLabel,
+  type ChartDrawing,
   type ChartSettings,
+  type ChartTool,
 } from "@/lib/chartConfig";
 import { intervalSeconds, mergeTradesIntoBars, type VenueTrade } from "@/lib/liveCandles";
 import type { QuoteEnvelope } from "@/lib/types";
@@ -81,7 +85,16 @@ interface ChartPanelProps {
   focused?: boolean;
   onFocus?: () => void;
   onClose?: () => void;
+  chartFocus?: boolean;
+  onToggleFocus?: () => void;
 }
+
+const DRAWING_TOOLS: Array<{ id: ChartTool; glyph: string; label: string }> = [
+  { id: "cursor", glyph: "✛", label: "Cursor" },
+  { id: "hline", glyph: "―", label: "Horizontal line" },
+  { id: "trend", glyph: "╱", label: "Trend line" },
+  { id: "rect", glyph: "▭", label: "Rectangle" },
+];
 
 interface BarStats {
   changePct: number | null;
@@ -136,6 +149,8 @@ export default function ChartPanel({
   focused = false,
   onFocus,
   onClose,
+  chartFocus = false,
+  onToggleFocus,
 }: ChartPanelProps) {
   const envelope = bars.envelope;
   const meta = envelope?.meta;
@@ -155,11 +170,31 @@ export default function ChartPanel({
     realtimeStatus === "connected" &&
     (now === 0 || now - realtime.at < 30_000);
   const [settings, setSettings] = usePersistentState<ChartSettings>(
-    "klurien.chartSettings.v2",
+    "klurien.chartSettings.v3",
     DEFAULT_CHART_SETTINGS,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [follow, setFollow] = useState(true);
+  const [tool, setTool] = useState<ChartTool>("cursor");
+  const [drawingsBySymbol, setDrawingsBySymbol] = usePersistentState<
+    Record<string, ChartDrawing[]>
+  >("klurien.chartDrawings.v1", {});
+  const symbolDrawings = Array.isArray(drawingsBySymbol?.[symbol])
+    ? drawingsBySymbol[symbol]
+    : [];
+  const addDrawing = (drawing: ChartDrawing) => {
+    setDrawingsBySymbol((previous) => ({
+      ...(previous && typeof previous === "object" ? previous : {}),
+      [symbol]: [...(previous?.[symbol] ?? []), drawing],
+    }));
+  };
+  const clearDrawings = () => {
+    setDrawingsBySymbol((previous) => ({
+      ...(previous && typeof previous === "object" ? previous : {}),
+      [symbol]: [],
+    }));
+    setTool("cursor");
+  };
 
   const merged = useMemo(
     () => mergeTradesIntoBars(rows, trades, interval),
@@ -265,6 +300,32 @@ export default function ChartPanel({
               {option.label}
             </button>
           ))}
+        </div>
+
+        <div className="toolbar-divider" aria-hidden="true" />
+
+        <div className="toolbar-group chart-tool-group" role="group" aria-label="Chart drawing tools">
+          {DRAWING_TOOLS.map((item) => (
+            <button
+              key={item.id}
+              className={`toolbar-button ${tool === item.id ? "is-active" : ""}`}
+              onClick={() => setTool(item.id)}
+              aria-pressed={tool === item.id}
+              aria-label={`${item.label} tool`}
+              title={`${item.label} tool`}
+            >
+              {item.glyph}
+            </button>
+          ))}
+          <button
+            className="toolbar-button"
+            onClick={clearDrawings}
+            disabled={symbolDrawings.length === 0}
+            aria-label="Clear drawings"
+            title="Clear drawings for this symbol"
+          >
+            ⌫
+          </button>
         </div>
 
         <div className="chart-toolbar-right">
@@ -411,6 +472,77 @@ export default function ChartPanel({
                   />
                   <span>Volume subchart</span>
                 </label>
+                <div className="chart-settings-row">
+                  <label className="chart-settings-field">
+                    <span>SMA</span>
+                    <select
+                      value={settings.sma}
+                      onChange={(event) =>
+                        setSettings((previous) => ({ ...previous, sma: Number(event.target.value) }))
+                      }
+                    >
+                      {SMA_WINDOWS.map((value) => (
+                        <option key={value} value={value}>
+                          {value === 0 ? "Off" : value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="chart-settings-field">
+                    <span>EMA</span>
+                    <select
+                      value={settings.ema}
+                      onChange={(event) =>
+                        setSettings((previous) => ({ ...previous, ema: Number(event.target.value) }))
+                      }
+                    >
+                      {EMA_WINDOWS.map((value) => (
+                        <option key={value} value={value}>
+                          {value === 0 ? "Off" : value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="chart-settings-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.bollinger}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        bollinger: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Bollinger bands (20, 2σ)</span>
+                </label>
+                <label className="chart-settings-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.vwap}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        vwap: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>VWAP (session, UTC day)</span>
+                </label>
+                <label className="chart-settings-check">
+                  <input
+                    type="checkbox"
+                    checked={settings.logScale}
+                    onChange={(event) =>
+                      setSettings((previous) => ({
+                        ...previous,
+                        logScale: event.target.checked,
+                      }))
+                    }
+                  />
+                  <span>Logarithmic price scale</span>
+                </label>
                 <p className="chart-settings-note">
                   The last price, the active candle and the previous close are separate
                   concepts and are labelled separately.
@@ -418,6 +550,16 @@ export default function ChartPanel({
               </div>
             ) : null}
           </div>
+          {onToggleFocus ? (
+            <button
+              className={`toolbar-button chart-focus-toggle ${chartFocus ? "is-active" : ""}`}
+              onClick={onToggleFocus}
+              aria-pressed={chartFocus}
+              title={chartFocus ? "Leave chart focus (Esc)" : "Expand the chart workspace"}
+            >
+              {chartFocus ? "Exit focus" : "Focus"}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -536,6 +678,14 @@ export default function ChartPanel({
             follow={follow}
             onFollowChange={setFollow}
             focusTrade={focusTrade}
+            sma={settings.sma}
+            ema={settings.ema}
+            bollinger={settings.bollinger}
+            vwap={settings.vwap}
+            logScale={settings.logScale}
+            tool={tool}
+            drawings={symbolDrawings}
+            onAddDrawing={addDrawing}
           />
         ) : null}
       </div>

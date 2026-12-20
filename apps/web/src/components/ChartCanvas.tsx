@@ -20,8 +20,11 @@ import {
   formatTradeTimeMs,
   heikinAshi,
   timezoneLabel,
+  type ChartDrawing,
   type ChartMode,
+  type ChartPoint,
   type ChartTimezone,
+  type ChartTool,
 } from "@/lib/chartConfig";
 import { formatCompact, formatPrice } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -69,6 +72,14 @@ export interface ChartCanvasProps {
   follow?: boolean;
   onFollowChange?: (follow: boolean) => void;
   focusTrade?: VenueTrade | null;
+  sma?: number;
+  ema?: number;
+  bollinger?: boolean;
+  vwap?: boolean;
+  logScale?: boolean;
+  tool?: ChartTool;
+  drawings?: ChartDrawing[];
+  onAddDrawing?: (drawing: ChartDrawing) => void;
 }
 
 interface AxisParam {
@@ -79,6 +90,113 @@ interface AxisParam {
 
 function priceUnit(precision: number): string | undefined {
   return precision === 4 ? "exchange_rate" : undefined;
+}
+
+/* ---------------------------------------------------------- indicators */
+function smaValues(values: number[], window: number): Array<number | null> {
+  if (window <= 0) return values.map(() => null);
+  const output: Array<number | null> = [];
+  let sum = 0;
+  for (let index = 0; index < values.length; index += 1) {
+    sum += values[index];
+    if (index >= window) sum -= values[index - window];
+    output.push(index >= window - 1 ? sum / window : null);
+  }
+  return output;
+}
+
+function emaValues(values: number[], window: number): Array<number | null> {
+  if (window <= 0) return values.map(() => null);
+  const multiplier = 2 / (window + 1);
+  const output: Array<number | null> = [];
+  let previous: number | null = null;
+  for (let index = 0; index < values.length; index += 1) {
+    if (index < window - 1) {
+      output.push(null);
+      continue;
+    }
+    if (previous == null) {
+      const seed = values.slice(0, window).reduce((sum, value) => sum + value, 0) / window;
+      previous = seed;
+      output.push(seed);
+      continue;
+    }
+    previous = (values[index] - previous) * multiplier + previous;
+    output.push(previous);
+  }
+  return output;
+}
+
+function bollingerValues(
+  values: number[],
+  window = 20,
+  deviation = 2,
+): { middle: Array<number | null>; upper: Array<number | null>; lower: Array<number | null> } {
+  const middle = smaValues(values, window);
+  const upper: Array<number | null> = [];
+  const lower: Array<number | null> = [];
+  for (let index = 0; index < values.length; index += 1) {
+    const average = middle[index];
+    if (average == null) {
+      upper.push(null);
+      lower.push(null);
+      continue;
+    }
+    const slice = values.slice(index - window + 1, index + 1);
+    const variance =
+      slice.reduce((sum, value) => sum + (value - average) ** 2, 0) / Math.max(1, window - 1);
+    const sigma = Math.sqrt(variance);
+    upper.push(average + deviation * sigma);
+    lower.push(average - deviation * sigma);
+  }
+  return { middle, upper, lower };
+}
+
+/** Session VWAP: anchored to the UTC day for intraday bars, full series otherwise. */
+function vwapValues(bars: Bar[]): Array<number | null> {
+  const output: Array<number | null> = [];
+  let day = "";
+  let cumulativePriceVolume = 0;
+  let cumulativeVolume = 0;
+  for (const bar of bars) {
+    const epoch = barEpoch(bar.time);
+    const barDay = epoch == null ? "" : new Date(epoch * 1000).toISOString().slice(0, 10);
+    if (barDay !== day) {
+      day = barDay;
+      cumulativePriceVolume = 0;
+      cumulativeVolume = 0;
+    }
+    const typical = (bar.high + bar.low + bar.close) / 3;
+    const volume = bar.volume ?? 0;
+    cumulativePriceVolume += typical * volume;
+    cumulativeVolume += volume;
+    output.push(cumulativeVolume > 0 ? cumulativePriceVolume / cumulativeVolume : null);
+  }
+  return output;
+}
+
+function padValues(values: Array<number | null>, length: number): Array<number | null> {
+  const output = [...values];
+  while (output.length < length) output.push(null);
+  return output;
+}
+
+/** Nearest category index for a pixel, searched inside the visible window. */
+function indexFromPixel(chart: EChartsType, px: number, count: number): number | null {
+  if (count === 0) return null;
+  const option = chart.getOption();
+  const zoom = (option.dataZoom as Array<{ start?: number; end?: number }> | undefined)?.[0];
+  const start = Math.max(0, Math.floor(((zoom?.start ?? 0) / 100) * (count - 1)));
+  const end = Math.min(count - 1, Math.ceil(((zoom?.end ?? 100) / 100) * (count - 1)));
+  let low = start;
+  let high = end;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const at = chart.convertToPixel({ xAxisIndex: 0 }, middle);
+    if (typeof at === "number" && at < px) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function escapeHtml(value: string): string {
@@ -352,6 +470,8 @@ function baseOption(
   prevClose: number | null,
   activeIndex: number,
   rightOffsetPct: number,
+  indicators: { sma: number; ema: number; bollinger: boolean; vwap: boolean },
+  logScale: boolean,
 ): EChartsCoreOption {
   const unit = priceUnit(precision);
   const seconds = intervalSeconds(interval);
@@ -463,7 +583,9 @@ function baseOption(
         },
       ];
 
+  const useLog = logScale && minimum > 0 && maximum > 0 && maximum / minimum > 1.0001;
   const priceAxis = {
+    type: useLog ? "log" : "value",
     scale: false,
     min: minimum,
     max: maximum,
@@ -493,6 +615,40 @@ function baseOption(
   const yAxis = showVolume ? [priceAxis, volumeAxis] : [priceAxis];
 
   const series = seriesFor(bars, labels.length, mode, activeIndex, showVolume);
+  const closes = bars.map((bar) => bar.close);
+  const overlay = (
+    id: string,
+    name: string,
+    values: Array<number | null>,
+    color: string,
+    dashed = false,
+  ) => ({
+    id,
+    name,
+    type: "line",
+    showSymbol: false,
+    symbol: "none",
+    connectNulls: false,
+    lineStyle: { color, width: 1.1, type: dashed ? "dashed" : "solid", opacity: 0.9 },
+    itemStyle: { color },
+    data: padValues(values, labels.length),
+    z: 4,
+  });
+  if (indicators.sma > 0) {
+    series.push(overlay(`sma-${indicators.sma}`, `SMA ${indicators.sma}`, smaValues(closes, indicators.sma), "#d7a45a"));
+  }
+  if (indicators.ema > 0) {
+    series.push(overlay(`ema-${indicators.ema}`, `EMA ${indicators.ema}`, emaValues(closes, indicators.ema), "#a78bfa"));
+  }
+  if (indicators.bollinger) {
+    const bands = bollingerValues(closes);
+    series.push(overlay("bb-mid", "BB 20", bands.middle, "#72a7d8"));
+    series.push(overlay("bb-upper", "BB upper", bands.upper, "#72a7d8", true));
+    series.push(overlay("bb-lower", "BB lower", bands.lower, "#72a7d8", true));
+  }
+  if (indicators.vwap) {
+    series.push(overlay("vwap", "VWAP", vwapValues(bars), "#5cc8c2"));
+  }
   if (markers.length > 0) {
     series.push({
       id: "tradeMarkers",
@@ -600,6 +756,14 @@ export default function ChartCanvas({
   follow = true,
   onFollowChange,
   focusTrade = null,
+  sma = 0,
+  ema = 0,
+  bollinger = false,
+  vwap = false,
+  logScale = false,
+  tool = "cursor",
+  drawings = [],
+  onAddDrawing,
 }: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -634,6 +798,22 @@ export default function ChartCanvas({
   }, [bars, interval, now]);
   const [hovered, setHovered] = useState<Bar | null>(null);
   const focusRef = useRef<VenueTrade | null>(null);
+  const toolRef = useRef<ChartTool>(tool);
+  const onAddDrawingRef = useRef(onAddDrawing);
+  const pendingPointRef = useRef<ChartPoint | null>(null);
+  const pendingToolRef = useRef<ChartTool | null>(null);
+  const [pendingVersion, setPendingVersion] = useState(0);
+  const [zoomVersion, setZoomVersion] = useState(0);
+  const graphicIdsRef = useRef<string[]>([]);
+  const drawingSeqRef = useRef(0);
+
+  useEffect(() => {
+    toolRef.current = tool;
+  }, [tool]);
+
+  useEffect(() => {
+    onAddDrawingRef.current = onAddDrawing;
+  }, [onAddDrawing]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -658,8 +838,50 @@ export default function ChartCanvas({
         followRef.current = atEnd;
         onFollowChangeRef.current?.(atEnd);
       }
+      setZoomVersion((value) => value + 1);
     };
     chart.on("dataZoom", handleDataZoom);
+
+    const handleCanvasClick = (event: unknown) => {
+      const activeTool = toolRef.current;
+      if (activeTool === "cursor") return;
+      const offset = event as { offsetX?: number; offsetY?: number };
+      const x = Number(offset.offsetX);
+      const y = Number(offset.offsetY);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const source = barsRef.current;
+      const index = indexFromPixel(chart, x, source.length);
+      if (index == null || !source[index]) return;
+      const price = chart.convertFromPixel({ yAxisIndex: 0 }, y);
+      if (typeof price !== "number" || !Number.isFinite(price)) return;
+      const point: ChartPoint = { time: source[index].time, price };
+      if (activeTool === "hline") {
+        drawingSeqRef.current += 1;
+        onAddDrawingRef.current?.({
+          id: `drawing-${drawingSeqRef.current}`,
+          type: "hline",
+          points: [point],
+        });
+        return;
+      }
+      const pending = pendingPointRef.current;
+      if (!pending || pendingToolRef.current !== activeTool) {
+        pendingPointRef.current = point;
+        pendingToolRef.current = activeTool;
+        setPendingVersion((value) => value + 1);
+        return;
+      }
+      drawingSeqRef.current += 1;
+      onAddDrawingRef.current?.({
+        id: `drawing-${drawingSeqRef.current}`,
+        type: activeTool,
+        points: [pending, point],
+      });
+      pendingPointRef.current = null;
+      pendingToolRef.current = null;
+      setPendingVersion((value) => value + 1);
+    };
+    chart.getZr().on("click", handleCanvasClick);
 
     const handleShowTip = (event: unknown) => {
       const dataIndex = (event as { dataIndex?: number }).dataIndex;
@@ -673,11 +895,15 @@ export default function ChartCanvas({
     chart.on("showTip", handleShowTip);
     chart.on("hideTip", handleHideTip);
 
-    const observer = new ResizeObserver(() => chart.resize());
+    const observer = new ResizeObserver(() => {
+      chart.resize();
+      setZoomVersion((value) => value + 1);
+    });
     observer.observe(container);
 
     return () => {
       observer.disconnect();
+      chart.getZr().off("click", handleCanvasClick);
       chart.off("dataZoom", handleDataZoom);
       chart.off("showTip", handleShowTip);
       chart.off("hideTip", handleHideTip);
@@ -705,6 +931,8 @@ export default function ChartCanvas({
       prevClose,
       activeIndex,
       rightOffsetPct,
+      { sma, ema, bollinger, vwap },
+      logScale,
     );
     const total = (option.xAxis as Array<{ data: unknown[] }>)[0].data.length;
     let startPct: number;
@@ -764,7 +992,99 @@ export default function ChartCanvas({
     prevClose,
     activeIndex,
     rightOffsetPct,
+    sma,
+    ema,
+    bollinger,
+    vwap,
+    logScale,
   ]);
+
+  // Drawings are kept in data space and re-projected after every data or zoom
+  // change, so they stay attached to their bars instead of drifting.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || bars.length === 0) return;
+    const pending = pendingPointRef.current;
+    if (drawings.length === 0 && !pending && graphicIdsRef.current.length === 0) return;
+
+    const toPixel = (point: ChartPoint): [number, number] | null => {
+      const index = bars.findIndex((bar) => String(bar.time) === String(point.time));
+      if (index < 0) return null;
+      const x = chart.convertToPixel({ xAxisIndex: 0 }, index);
+      const y = chart.convertToPixel({ yAxisIndex: 0 }, point.price);
+      if (typeof x !== "number" || typeof y !== "number") return null;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      return [x, y];
+    };
+
+    const items: unknown[] = [];
+    const ids: string[] = [];
+    for (const drawing of drawings) {
+      const first = drawing.points[0] ? toPixel(drawing.points[0]) : null;
+      if (!first) continue;
+      ids.push(drawing.id);
+      if (drawing.type === "hline") {
+        items.push({
+          id: drawing.id,
+          $action: "replace",
+          type: "line",
+          z: 20,
+          silent: true,
+          shape: { x1: 0, y1: first[1], x2: chart.getWidth(), y2: first[1] },
+          style: { stroke: ACCENT, lineWidth: 1, lineDash: [4, 3] },
+        });
+        continue;
+      }
+      const second = drawing.points[1] ? toPixel(drawing.points[1]) : null;
+      if (!second) continue;
+      if (drawing.type === "trend") {
+        items.push({
+          id: drawing.id,
+          $action: "replace",
+          type: "line",
+          z: 20,
+          silent: true,
+          shape: { x1: first[0], y1: first[1], x2: second[0], y2: second[1] },
+          style: { stroke: ACCENT, lineWidth: 1.2 },
+        });
+      } else {
+        items.push({
+          id: drawing.id,
+          $action: "replace",
+          type: "rect",
+          z: 20,
+          silent: true,
+          shape: {
+            x: Math.min(first[0], second[0]),
+            y: Math.min(first[1], second[1]),
+            width: Math.abs(second[0] - first[0]),
+            height: Math.abs(second[1] - first[1]),
+          },
+          style: { fill: "rgba(74, 222, 154, 0.08)", stroke: ACCENT, lineWidth: 1 },
+        });
+      }
+    }
+    if (pending) {
+      const at = toPixel(pending);
+      if (at) {
+        ids.push("pending-point");
+        items.push({
+          id: "pending-point",
+          $action: "replace",
+          type: "circle",
+          z: 21,
+          silent: true,
+          shape: { cx: at[0], cy: at[1], r: 3.5 },
+          style: { fill: ACCENT },
+        });
+      }
+    }
+    for (const id of graphicIdsRef.current) {
+      if (!ids.includes(id)) items.push({ id, $action: "remove" });
+    }
+    graphicIdsRef.current = ids;
+    if (items.length > 0) chart.setOption({ graphic: items });
+  }, [drawings, pendingVersion, zoomVersion, bars]);
 
   // A Live control flips `follow` on: re-anchor to the newest candle without
   // touching the user's window when it is off.
@@ -811,9 +1131,15 @@ export default function ChartCanvas({
     return epoch + seconds > now / 1000;
   }, [active, interval, now]);
   const unit = priceUnit(precision);
+  const indicatorChips = [
+    ...(sma > 0 ? [{ label: `SMA ${sma}`, color: "#d7a45a" }] : []),
+    ...(ema > 0 ? [{ label: `EMA ${ema}`, color: "#a78bfa" }] : []),
+    ...(bollinger ? [{ label: "BB 20", color: "#72a7d8" }] : []),
+    ...(vwap ? [{ label: "VWAP", color: "#5cc8c2" }] : []),
+  ];
 
   return (
-    <div className="chart-canvas-wrap">
+    <div className={`chart-canvas-wrap ${tool !== "cursor" ? "is-drawing" : ""}`}>
       <div ref={containerRef} className="chart-canvas" aria-label={`${symbol} price chart`} />
       {active ? (
         <div className="chart-legend" aria-live="off">
@@ -834,6 +1160,16 @@ export default function ChartCanvas({
             {barLabel(active, timezone, interval)}
             {activeIsForming ? " · forming" : " · closed"}
           </span>
+          {indicatorChips.length > 0 ? (
+            <span className="legend-indicators">
+              {indicatorChips.map((chip) => (
+                <span key={chip.label}>
+                  <i style={{ background: chip.color }} />
+                  {chip.label}
+                </span>
+              ))}
+            </span>
+          ) : null}
         </div>
       ) : null}
     </div>

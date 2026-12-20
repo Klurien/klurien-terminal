@@ -12,6 +12,7 @@ import type {
   ApiErrorBody,
   ApiKeySecretEnvelope,
   ApiKeysEnvelope,
+  AssistantChatEnvelope,
   AuthEnvelope,
   CompanyCompareEnvelope,
   CompanyEnvelope,
@@ -28,6 +29,8 @@ import type {
   HealthEnvelope,
   MainnetAuthorizationEnvelope,
   MainnetAuthorizationRecord,
+  AssistantMessage,
+  NewsEnvelope,
   MainnetAuthorizationsEnvelope,
   OhlcvEnvelope,
   OrderIntentEnvelope,
@@ -235,6 +238,24 @@ export const api = {
 
   cryptoOverview(signal?: AbortSignal): Promise<CryptoOverviewEnvelope> {
     return request<CryptoOverviewEnvelope>("GET", "/api/v1/crypto/overview", { signal });
+  },
+
+  assistantChat(
+    messages: AssistantMessage[],
+    context: { view?: string; symbol?: string },
+    signal?: AbortSignal,
+  ): Promise<AssistantChatEnvelope> {
+    return request<AssistantChatEnvelope>("POST", "/api/v1/assistant/chat", {
+      body: { messages, context },
+      signal,
+    });
+  },
+
+  news(limit = 40, signal?: AbortSignal): Promise<NewsEnvelope> {
+    return request<NewsEnvelope>("GET", "/api/v1/news", {
+      params: { limit },
+      signal,
+    });
   },
 
   cryptoMarkets(

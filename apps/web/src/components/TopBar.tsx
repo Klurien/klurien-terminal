@@ -14,6 +14,7 @@ interface TopBarProps {
   onOpenAuth: () => void;
   onOpenWorkspaces: () => void;
   onOpenAlerts: () => void;
+  onOpenAssistant: () => void;
   onLogout: () => void;
 }
 
@@ -28,6 +29,7 @@ export default function TopBar({
   onOpenAuth,
   onOpenWorkspaces,
   onOpenAlerts,
+  onOpenAssistant,
   onLogout,
 }: TopBarProps) {
   const clock = useClock();
@@ -79,6 +81,14 @@ export default function TopBar({
         </button>
         <button className="topbar-action" onClick={onOpenWorkspaces} title="Saved workspace layouts">
           Layouts
+        </button>
+        <button
+          className="topbar-action topbar-assistant"
+          onClick={onOpenAssistant}
+          title="Ask the Klurien assistant"
+          aria-keyshortcuts="Meta+/ Control+/"
+        >
+          Assistant
         </button>
         {sessionLoading ? (
           <span className="session-chip is-loading">Loading…</span>

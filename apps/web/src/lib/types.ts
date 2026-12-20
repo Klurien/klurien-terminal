@@ -1461,3 +1461,64 @@ export interface OrderIntentsEnvelope {
   data: { intents: OrderIntent[] };
   meta: Record<string, unknown> & { count?: number; limit?: number };
 }
+
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  url: string;
+  source: string;
+  source_id: string;
+  published_at: string | null;
+  summary: string;
+}
+
+export interface NewsFeedStatus {
+  id: string;
+  name: string;
+  status: "ok" | "error";
+  detail: string | null;
+  items: number;
+}
+
+export interface NewsPayload {
+  items: NewsItem[];
+  feeds: NewsFeedStatus[];
+  fetched_at: string;
+}
+
+export interface NewsEnvelope {
+  data: NewsPayload;
+  meta: {
+    provider: string;
+    source: string;
+    count: number;
+    feeds_ok: number;
+    feeds_total: number;
+    cache: string;
+    cache_ttl_seconds: number;
+    fetched_at: string;
+    stale?: boolean;
+    note: string;
+  };
+}
+
+
+export interface AssistantMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AssistantChatEnvelope {
+  data: {
+    message: AssistantMessage;
+    model: string;
+    usage: Record<string, unknown> | null;
+  };
+  meta: {
+    provider: string;
+    configured: boolean;
+    advisory_only: boolean;
+    note: string;
+  };
+}

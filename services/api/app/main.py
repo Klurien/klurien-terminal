@@ -15,6 +15,7 @@ from app.api.routes import (
     admin,
     alerts,
     api_keys,
+    assistant,
     auth,
     companies,
     crypto,
@@ -24,6 +25,7 @@ from app.api.routes import (
     internal,
     market,
     meta,
+    news,
     research,
     wallets,
     watchlists,
@@ -208,6 +210,7 @@ async def unhandled_error_handler(_: Request, exc: Exception) -> ORJSONResponse:
 app.include_router(health.router)
 app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(api_keys.router, prefix=settings.api_prefix)
+app.include_router(assistant.router, prefix=settings.api_prefix)
 app.include_router(admin.router, prefix=settings.api_prefix)
 app.include_router(watchlists.router, prefix=settings.api_prefix)
 app.include_router(workspaces.router, prefix=settings.api_prefix)
@@ -219,6 +222,7 @@ app.include_router(research.router, prefix=settings.api_prefix)
 app.include_router(companies.router, prefix=settings.api_prefix)
 app.include_router(instruments.router, prefix=settings.api_prefix)
 app.include_router(crypto.router, prefix=settings.api_prefix)
+app.include_router(news.router, prefix=settings.api_prefix)
 app.include_router(market.router, prefix=settings.api_prefix)
 app.include_router(meta.router, prefix=settings.api_prefix)
 
