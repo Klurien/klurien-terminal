@@ -124,6 +124,50 @@ function cleanSymbol(raw: string): string {
   return raw.trim().toUpperCase();
 }
 
+/**
+ * Drag-to-resize state for a side panel. `direction` is +1 when the handle is
+ * on the panel's right edge and −1 when it is on the left edge. The value is
+ * committed to persistence on pointer-up, not on every move.
+ */
+function useEdgeResize(
+  initial: number,
+  minimum: number,
+  maximum: number,
+  direction: 1 | -1,
+  persist: (value: number) => void,
+) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const width = Math.min(maximum, Math.max(minimum, drag ?? initial));
+  const onPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = width;
+      let latest = startWidth;
+      const onMove = (move: PointerEvent) => {
+        latest = Math.min(
+          maximum,
+          Math.max(minimum, startWidth + direction * (move.clientX - startX)),
+        );
+        setDrag(latest);
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        document.body.classList.remove("is-resizing");
+        persist(latest);
+        setDrag(null);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      document.body.classList.add("is-resizing");
+    },
+    [direction, maximum, minimum, persist, width],
+  );
+  return { width, onPointerDown };
+}
+
 export default function Terminal() {
   const [storedWatchlist, setStoredWatchlist] = usePersistentState<string[]>(
     "klurien.watchlist.v2",
@@ -148,8 +192,12 @@ export default function Terminal() {
     "klurien.watchlistWidth.v1",
     252,
   );
-  const [dragWatchWidth, setDragWatchWidth] = useState<number | null>(null);
-  const watchWidth = Math.min(420, Math.max(200, dragWatchWidth ?? storedWatchWidth));
+  const [storedRailWidth, setRailWidth] = usePersistentState<number>(
+    "klurien.tradeRailWidth.v1",
+    320,
+  );
+  const watchResize = useEdgeResize(storedWatchWidth, 200, 420, 1, setWatchWidth);
+  const railResize = useEdgeResize(storedRailWidth, 280, 520, -1, setRailWidth);
   const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
   const [chartFocus, setChartFocus] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -735,31 +783,6 @@ export default function Terminal() {
     [setStoredActive, setStoredView],
   );
 
-  const beginWatchResize = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      const startX = event.clientX;
-      const startWidth = watchWidth;
-      let latest = startWidth;
-      const onMove = (move: PointerEvent) => {
-        latest = Math.min(420, Math.max(200, startWidth + move.clientX - startX));
-        setDragWatchWidth(latest);
-      };
-      const onUp = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        document.body.classList.remove("is-resizing");
-        setWatchWidth(latest);
-        setDragWatchWidth(null);
-      };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      document.body.classList.add("is-resizing");
-    },
-    [setWatchWidth, watchWidth],
-  );
-
   // Keep the active module visible in the horizontally scrollable tab strip.
   useEffect(() => {
     document
@@ -803,7 +826,7 @@ export default function Terminal() {
         className="terminal-grid"
         data-watchlist={watchlistOpen}
         data-provenance={provenanceOpen}
-        style={{ "--layout-watch-w": `${watchWidth}px` } as CSSProperties}
+        style={{ "--layout-watch-w": `${watchResize.width}px` } as CSSProperties}
       >
         {watchlistOpen ? (
           <Watchlist
@@ -815,7 +838,7 @@ export default function Terminal() {
             onRemove={removeFromWatchlist}
             onAdd={() => openSearch("add")}
             canAdd={watchlist.length < MAX_WATCHLIST}
-            onResizeStart={beginWatchResize}
+            onResizeStart={watchResize.onPointerDown}
           />
         ) : null}
 
@@ -992,7 +1015,10 @@ export default function Terminal() {
           ) : workspaceView === "learn" ? (
             <LearnView />
           ) : (
-            <div className={`trade-layout ${tradeRailOpen ? "" : "is-rail-closed"}`}>
+            <div
+              className={`trade-layout ${tradeRailOpen ? "" : "is-rail-closed"}`}
+              style={{ "--trade-rail-w": `${railResize.width}px` } as CSSProperties}
+            >
               {tradeRailOpen ? (
                 <TradeRail
                   symbol={active}
@@ -1002,6 +1028,7 @@ export default function Terminal() {
                   signedIn={Boolean(session.user)}
                   onRequestSignIn={() => setAuthOpen(true)}
                   onOpenWallet={() => setStoredView("wallet")}
+                  onResizeStart={railResize.onPointerDown}
                 />
               ) : null}
               <div className="trade-chart-area">

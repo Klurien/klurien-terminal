@@ -8856,7 +8856,7 @@ body {
 
 /* Chart-first order (the ticket sits on the right, like a trading desk). */
 .trade-layout {
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 23vw, 340px);
+  grid-template-columns: minmax(0, 1fr) var(--trade-rail-w, clamp(300px, 23vw, 340px));
 }
 
 .trade-chart-area {
@@ -12430,7 +12430,7 @@ body {
 /* ----------------------------------------------------------- trade workspace */
 .trade-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(304px, 24vw, 348px);
+  grid-template-columns: minmax(0, 1fr) var(--trade-rail-w, clamp(304px, 24vw, 348px));
   gap: 1px;
   min-height: 0;
   background: var(--border);
@@ -17939,5 +17939,20 @@ body.is-resizing {
   .workspace-tab-tools {
     position: static;
     box-shadow: none;
+  }
+}
+
+.trade-rail {
+  position: relative;
+}
+
+.layout-resizer.is-start {
+  right: auto;
+  left: 0;
+}
+
+@media (max-width: 1180px) {
+  .trade-rail .layout-resizer {
+    display: none;
   }
 }
