@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 
 import AdminPanel from "./AdminPanel";
 import AlertsPanel from "./AlertsPanel";
@@ -143,6 +144,12 @@ export default function Terminal() {
     "klurien.tradeRail.v1",
     true,
   );
+  const [storedWatchWidth, setWatchWidth] = usePersistentState<number>(
+    "klurien.watchlistWidth.v1",
+    252,
+  );
+  const [dragWatchWidth, setDragWatchWidth] = useState<number | null>(null);
+  const watchWidth = Math.min(420, Math.max(200, dragWatchWidth ?? storedWatchWidth));
   const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
   const [chartFocus, setChartFocus] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -728,6 +735,38 @@ export default function Terminal() {
     [setStoredActive, setStoredView],
   );
 
+  const beginWatchResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = watchWidth;
+      let latest = startWidth;
+      const onMove = (move: PointerEvent) => {
+        latest = Math.min(420, Math.max(200, startWidth + move.clientX - startX));
+        setDragWatchWidth(latest);
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        document.body.classList.remove("is-resizing");
+        setWatchWidth(latest);
+        setDragWatchWidth(null);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      document.body.classList.add("is-resizing");
+    },
+    [setWatchWidth, watchWidth],
+  );
+
+  // Keep the active module visible in the horizontally scrollable tab strip.
+  useEffect(() => {
+    document
+      .querySelector<HTMLElement>(".workspace-tab.is-active")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [workspaceView]);
+
   return (
     <div className="terminal-shell">
       <TopBar
@@ -764,6 +803,7 @@ export default function Terminal() {
         className="terminal-grid"
         data-watchlist={watchlistOpen}
         data-provenance={provenanceOpen}
+        style={{ "--layout-watch-w": `${watchWidth}px` } as CSSProperties}
       >
         {watchlistOpen ? (
           <Watchlist
@@ -775,6 +815,7 @@ export default function Terminal() {
             onRemove={removeFromWatchlist}
             onAdd={() => openSearch("add")}
             canAdd={watchlist.length < MAX_WATCHLIST}
+            onResizeStart={beginWatchResize}
           />
         ) : null}
 

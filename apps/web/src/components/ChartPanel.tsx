@@ -722,12 +722,26 @@ export default function ChartPanel({
         </div>
         <div className="stat-cell">
           <span className="stat-label">Updated</span>
-          <span className="stat-value stat-value-small">
+          <span
+            className="stat-value stat-value-small"
+            title={
+              meta?.served_at || meta?.retrieved_at
+                ? formatUtc(meta.served_at ?? meta.retrieved_at)
+                : undefined
+            }
+          >
             {meta?.served_at || meta?.retrieved_at
               ? formatUtc(meta.served_at ?? meta.retrieved_at)
               : "—"}
           </span>
-          <span className="stat-note">
+          <span
+            className="stat-note"
+            title={
+              meta?.observation_start
+                ? `${formatDateOnly(meta.observation_start)} → ${formatDateOnly(meta.observation_end)}`
+                : undefined
+            }
+          >
             {meta?.observation_start
               ? `${formatDateOnly(meta.observation_start)} → ${formatDateOnly(meta.observation_end)}`
               : "no observation range"}

@@ -1,5 +1,7 @@
 "use client";
 
+import type { PointerEvent } from "react";
+
 import { assetTone, formatPct, formatPrice } from "@/lib/format";
 import { useNow, type QuotesState, type RealtimeTicker } from "@/lib/hooks";
 import type { QuoteError } from "@/lib/types";
@@ -13,6 +15,7 @@ interface WatchlistProps {
   onRemove: (symbol: string) => void;
   onAdd: () => void;
   canAdd: boolean;
+  onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
 }
 
 function findError(errors: QuoteError[], symbol: string): QuoteError | undefined {
@@ -28,6 +31,7 @@ export default function Watchlist({
   onRemove,
   onAdd,
   canAdd,
+  onResizeStart,
 }: WatchlistProps) {
   const now = useNow(5_000);
   const liveCount = symbols.filter((symbol) => {
@@ -147,6 +151,16 @@ export default function Watchlist({
                 ? `Quotes · ${new Date(quotes.retrievedAt).toISOString().slice(11, 16)}Z`
                 : "No quotes yet"}
       </div>
+
+      {onResizeStart ? (
+        <div
+          className="layout-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize watchlist"
+          onPointerDown={onResizeStart}
+        />
+      ) : null}
     </aside>
   );
 }
