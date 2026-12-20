@@ -77,11 +77,24 @@ class Settings(BaseSettings):
     execution_unknown_alert_after_s: int = 300
     wallet_challenge_ttl_s: int = 600
 
-    # Optional AI assistant. Unset means the assistant route fails closed with
-    # a clear not_configured response; no other feature depends on it.
-    deepseek_api_key: str | None = None
-    deepseek_base_url: str = "https://api.deepseek.com"
-    deepseek_model: str = "deepseek-chat"
+    # Optional AI assistant. Any OpenAI-compatible chat endpoint works: the
+    # hosted DeepSeek API by default, or a self-hosted server (Ollama, vLLM,
+    # llama.cpp, LM Studio). Unset means the assistant route fails closed with
+    # a clear not_configured response; no other feature depends on it. The
+    # legacy DEEPSEEK_* names are still accepted as aliases.
+    assistant_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ASSISTANT_API_KEY", "DEEPSEEK_API_KEY"),
+    )
+    assistant_base_url: str = Field(
+        default="https://api.deepseek.com",
+        validation_alias=AliasChoices("ASSISTANT_BASE_URL", "DEEPSEEK_BASE_URL"),
+    )
+    assistant_model: str = Field(
+        default="deepseek-chat",
+        validation_alias=AliasChoices("ASSISTANT_MODEL", "DEEPSEEK_MODEL"),
+    )
+    assistant_timeout_s: float = 45.0
 
     # Optional providers are reported as not_configured when these are absent.
     fred_api_key: str | None = None

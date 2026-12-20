@@ -181,6 +181,33 @@ vercel deploy --prod --yes
 
 Git-connected production deploys use the same root (`master` branch).
 
+## AI assistant (optional, self-hostable)
+
+The assistant is a server-side proxy to any OpenAI-compatible
+`POST /chat/completions` endpoint. The browser never sees the model
+credentials, and the assistant is advisory only: it cannot place, sign or
+cancel orders.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ASSISTANT_API_KEY` | unset | Bearer key for the model endpoint (legacy alias: `DEEPSEEK_API_KEY`) |
+| `ASSISTANT_BASE_URL` | `https://api.deepseek.com` | Any OpenAI-compatible base URL (legacy alias: `DEEPSEEK_BASE_URL`) |
+| `ASSISTANT_MODEL` | `deepseek-chat` | Model name sent to the endpoint (legacy alias: `DEEPSEEK_MODEL`) |
+| `ASSISTANT_TIMEOUT_S` | `45` | Upstream request timeout |
+
+A keyless endpoint on `localhost`, `127.0.0.1`, `::1` or
+`host.docker.internal` counts as configured, so a local model server works
+without a dummy key:
+
+```bash
+# Ollama on the same machine as the API
+ASSISTANT_BASE_URL=http://127.0.0.1:11434/v1
+ASSISTANT_MODEL=llama3.1
+```
+
+Unset leaves the assistant disabled: the route returns `503
+assistant_not_configured` instead of inventing an answer.
+
 ## Database operations
 
 Migrations are forward-only and run from an operator machine, never from

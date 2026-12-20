@@ -12,7 +12,7 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html import unescape
 
@@ -81,8 +81,8 @@ def _iso_datetime(raw: str | None) -> str | None:
     except (TypeError, ValueError):
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat()
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _parse_feed(content: bytes, feed: dict[str, str]) -> list[dict]:
@@ -167,7 +167,7 @@ def _fetch_news() -> dict:
         seen.add(item["url"])
         unique.append(item)
 
-    fetched_at = datetime.now(timezone.utc).isoformat()
+    fetched_at = datetime.now(UTC).isoformat()
     return {
         "data": {
             "items": unique[:MAX_ITEMS],

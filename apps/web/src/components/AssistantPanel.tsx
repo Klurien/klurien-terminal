@@ -99,7 +99,7 @@ export default function AssistantPanel({
       const message =
         error instanceof ApiError
           ? error.code === "assistant_not_configured"
-            ? "The assistant isn't configured on this deployment. The API needs DEEPSEEK_API_KEY to reach the model."
+            ? "The assistant isn't configured on this deployment. Set ASSISTANT_API_KEY, or point ASSISTANT_BASE_URL at a self-hosted OpenAI-compatible model server."
             : error.message
           : "The assistant request failed.";
       setEntries((previous) => [
@@ -124,7 +124,8 @@ export default function AssistantPanel({
             Klurien Assistant
           </span>
           <small>
-            {model ? `DeepSeek · ${model}` : "DeepSeek · server-side key"} · advisory only
+            {model ? `AI assistant · ${model}` : "AI assistant · server-side model"} · advisory
+            only
           </small>
         </div>
         <button className="assistant-close" onClick={onClose} aria-label="Close assistant">

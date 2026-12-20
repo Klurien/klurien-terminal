@@ -95,6 +95,12 @@ npm run dev                 # http://127.0.0.1:3000
 The web app talks to `http://127.0.0.1:8000` by default; override with
 `NEXT_PUBLIC_KLURIEN_API`.
 
+The AI assistant is optional and self-hostable: it speaks to any
+OpenAI-compatible endpoint, including a local Ollama, vLLM or llama.cpp
+server. Configure `ASSISTANT_BASE_URL`/`ASSISTANT_MODEL` (and a key only if
+your endpoint needs one) as described in
+[docs/09-deployment.md](docs/09-deployment.md).
+
 Create an account from the terminal's **SIGN IN → CREATE ACCOUNT** panel to get
 server-side watchlists and saved layouts. Sessions are httpOnly cookies, so the
 API and web origin must be listed in `CORS_ORIGINS`. Open registration is a
