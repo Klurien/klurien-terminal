@@ -3,7 +3,6 @@
 import {
   assetLabel,
   assetTone,
-  cacheLabel,
   delayLabel,
   formatPct,
   formatPrice,
@@ -69,16 +68,16 @@ export default function InstrumentHeader({
     : (quote?.data.market_time ?? quote?.meta.market_time ?? null);
   const dateOnly = realtimeCurrent ? false : quote?.meta.market_time_precision === "date";
   const priceSource = realtimeCurrent
-    ? "BINANCE WS · REAL-TIME"
+    ? "Binance WS · Real-time"
     : meta
       ? delayLabel(meta.delay)
-      : "NO SOURCE";
+      : "No source";
 
   return (
     <section className="instrument-header" aria-label="Active instrument">
       <div className="instrument-ident">
         <div className="breadcrumb">
-          <span>MARKETS</span>
+          <span>Markets</span>
           <span className="breadcrumb-sep">/</span>
           <span>{assetLabel(instrument?.asset_class)}</span>
           <span className="breadcrumb-sep">/</span>
@@ -97,21 +96,16 @@ export default function InstrumentHeader({
           <span className="subline-sep">·</span>
           <span>{instrument?.currency ?? "—"}</span>
           <span className="subline-sep">·</span>
-          <span>{units.replaceAll("_", " ").toUpperCase()}</span>
-          {meta ? (
-            <>
-              <span className="subline-sep">·</span>
-              <span>{cacheLabel(meta.cache)}</span>
-            </>
-          ) : null}
+          <span>{units.replaceAll("_", " ")}</span>
         </div>
       </div>
 
       <div className="instrument-quote">
         <div className="quote-topline">
-          <span className="quote-label">LAST · {priceSource}</span>
+          <span className="quote-label">Last</span>
+          <span className="quote-source">{priceSource}</span>
           <span className="quote-time">
-            {displayTime ? `${dateOnly ? "" : "AS OF "}${formatUtc(displayTime, !dateOnly)}` : "NO TIMESTAMP"}
+            {displayTime ? formatUtc(displayTime, !dateOnly) : "No timestamp"}
           </span>
         </div>
         <div className="quote-figure-row">
@@ -130,7 +124,11 @@ export default function InstrumentHeader({
               </>
             ) : (
               <span className="quote-missing">
-                {quoteError ? `QUOTE ERROR · ${quoteError.code}` : quotes.loading ? "FETCHING QUOTE" : "NO QUOTE"}
+                {quoteError
+                  ? `Quote error · ${quoteError.code}`
+                  : quotes.loading
+                    ? "Fetching quote…"
+                    : "No quote"}
               </span>
             )}
           </span>
@@ -152,7 +150,7 @@ export default function InstrumentHeader({
           }
         >
           <span aria-hidden="true">{inWatchlist ? "✓" : "＋"}</span>
-          {inWatchlist ? "IN WATCHLIST" : watchLimitReached ? "WATCHLIST FULL" : "ADD TO WATCHLIST"}
+          {inWatchlist ? "In watchlist" : watchLimitReached ? "Watchlist full" : "Add to watchlist"}
         </button>
       </div>
     </section>

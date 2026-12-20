@@ -63,17 +63,17 @@ const DEFAULT_FAUCET_URL = "https://app.hyperliquid-testnet.xyz/drip";
 const DECIMAL_RE = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
 
 const STATUS_LABEL: Record<OrderIntentStatus, string> = {
-  awaiting_signature: "AWAITING SIGNATURE",
-  rejected: "RISK REJECTED",
-  cancelled: "CANCELLED",
-  expired: "EXPIRED",
-  submitted: "SUBMITTED · REPORTED",
-  submission_unknown: "SUBMISSION UNKNOWN",
-  confirmed_open: "CONFIRMED OPEN",
-  confirmed_filled: "CONFIRMED FILLED",
-  confirmed_closed: "CONFIRMED CLOSED",
-  venue_rejected: "VENUE REJECTED",
-  submit_failed: "SUBMIT FAILED",
+  awaiting_signature: "Awaiting signature",
+  rejected: "Risk rejected",
+  cancelled: "Cancelled",
+  expired: "Expired",
+  submitted: "Submitted · reported",
+  submission_unknown: "Submission unknown",
+  confirmed_open: "Confirmed open",
+  confirmed_filled: "Confirmed filled",
+  confirmed_closed: "Confirmed closed",
+  venue_rejected: "Venue rejected",
+  submit_failed: "Submit failed",
 };
 
 const RECONCILABLE: ReadonlySet<OrderIntentStatus> = new Set<OrderIntentStatus>([
@@ -130,23 +130,23 @@ function statusTone(status: OrderIntentStatus): string {
 function statusHeadline(intent: OrderIntent): string {
   switch (intent.status) {
     case "submitted":
-      return "BROWSER-REPORTED ACCEPTANCE · NOT SERVER-VERIFIED";
+      return "Browser-reported acceptance · not server-verified";
     case "submission_unknown":
-      return "SUBMISSION OUTCOME UNKNOWN";
+      return "Submission outcome unknown";
     case "confirmed_open":
-      return "VENUE-CONFIRMED OPEN ORDER";
+      return "Venue-confirmed open order";
     case "confirmed_filled":
-      return "VENUE-CONFIRMED FILLED ORDER";
+      return "Venue-confirmed filled order";
     case "confirmed_closed":
-      return "VENUE-CONFIRMED CLOSED ORDER";
+      return "Venue-confirmed closed order";
     case "venue_rejected":
-      return "VENUE REJECTED ORDER";
+      return "Venue rejected order";
     case "submit_failed":
-      return "SUBMISSION FAILED";
+      return "Submission failed";
     case "expired":
-      return "INTENT EXPIRED UNSIGNED";
+      return "Intent expired unsigned";
     case "cancelled":
-      return "INTENT CANCELLED UNSIGNED";
+      return "Intent cancelled unsigned";
     default:
       return STATUS_LABEL[intent.status];
   }
@@ -960,151 +960,42 @@ export default function TradeRail({
   const controlsDisabled = previewing || signingActive;
   const signButtonLabel =
     signingStage === "preflight"
-      ? "CHECKING WALLET LINK…"
+      ? "Checking wallet link…"
       : signingStage === "signing"
-        ? "CONFIRM SIGNATURE IN WALLET…"
+        ? "Confirm signature in wallet…"
         : signingStage === "recording"
-          ? "RECORDING & RECONCILING…"
+          ? "Recording & reconciling…"
           : activeIntent?.network === "mainnet"
-            ? "SIGN & SUBMIT MAINNET ORDER · REAL FUNDS"
-            : "SIGN & SUBMIT TESTNET ORDER";
+            ? "Sign & submit mainnet order · real funds"
+            : "Sign & submit testnet order";
   const activeReconciliation = activeIntent ? reconciliationLine(activeIntent) : null;
   const activeAction = activeIntent && intentAction?.id === activeIntent.id ? intentAction.action : null;
 
   return (
     <aside className="trade-rail" aria-label="Order ticket and account">
-      {/* ------------------------------------------------ Reference panel */}
-      <section className="trade-panel">
-        <div className="trade-panel-head">
-          <span>HYPERLIQUID {network.toUpperCase()} TICKET</span>
-          <em>{symbol}</em>
-        </div>
-
-        <div className="trade-network" role="group" aria-label="Trading network">
-          <button
-            type="button"
-            className={!isMainnet ? "trade-network-active" : ""}
-            onClick={() => setNetwork("testnet")}
-            disabled={controlsDisabled}
-            aria-pressed={!isMainnet}
-          >
-            TESTNET · MOCK
-          </button>
-          <button
-            type="button"
-            className={isMainnet ? "trade-network-active" : "trade-network-locked"}
-            title={
-              mainnetAuthorized
-                ? "Owner-authorized real-money mainnet execution."
-                : (mainnetNet?.reason ?? "Mainnet requires an owner authorization.")
-            }
-            onClick={() => setNetwork("mainnet")}
-            disabled={controlsDisabled}
-            aria-pressed={isMainnet}
-          >
-            MAINNET · REAL{mainnetAuthorized ? "" : " · LOCKED"}
-          </button>
-        </div>
-
-        <div className="trade-price">
-          <span>{network.toUpperCase()} MID{currentMid?.asset ? ` · ${currentMid.asset}` : ""}</span>
-          <b>
-            {currentMid?.mid != null
-              ? formatPrice(currentMid.mid, "price")
-              : currentMid?.error
-                ? "—"
-                : "…"}
-          </b>
-          <small>
-            {!currentMid
-              ? `READING ${network.toUpperCase()} MID…`
-              : currentMid.error
-                ? currentMid.error
-                : `${currentMid.source ?? `Hyperliquid ${network}`} · ${currentMid.at ? formatUtc(new Date(currentMid.at).toISOString()) : "—"}`}
-          </small>
-        </div>
-
-        <details className="trade-details" open>
-          <summary>
-            ORDER BOOK · L2 · {bookState.book?.coin ?? currentMid?.asset ?? "…"}
-          </summary>
-          {bookState.key !== `${network}:${currentMid?.asset ?? ""}` ? (
-            <small className="trade-field-hint">READING BOOK…</small>
-          ) : bookState.error ? (
-            <small className="trade-field-hint">{bookState.error}</small>
-          ) : bookState.book ? (
-            <div className="trade-book">
-              {bookState.book.levels[1]
-                .slice(0, 5)
-                .reverse()
-                .map((level) => (
-                  <div className="trade-book-row is-ask" key={`a-${level.px}`}>
-                    <span>{level.px}</span>
-                    <b>{level.sz}</b>
-                  </div>
-                ))}
-              <div className="trade-book-mid">
-                {currentMid?.mid != null ? formatPrice(currentMid.mid, "price") : "—"}
-              </div>
-              {bookState.book.levels[0].slice(0, 5).map((level) => (
-                <div className="trade-book-row is-bid" key={`b-${level.px}`}>
-                  <span>{level.px}</span>
-                  <b>{level.sz}</b>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </details>
-
-        <div className="trade-reference is-inline">
-          <span>REFERENCE · {fresh ? "FRESH" : "STALE"}</span>
-          <b>{price != null ? formatPrice(price, "price") : "—"}</b>
-          <small>
-            {priceSource ?? "NO SOURCE"} · {at ? formatUtc(new Date(at).toISOString()) : "NO TIMESTAMP"}
-          </small>
-        </div>
-
-        <details className="trade-details">
-          <summary>ABOUT THIS TICKET</summary>
-          <p className="trade-note">
-            {isMainnet
-              ? "Mainnet uses real funds in your own Hyperliquid account. The price you enter is the worst acceptable fill; your wallet signs every order and Klurien cannot move funds."
-              : "Testnet books can diverge from market reference prices; your limit price is what the order action carries. Testnet uses mock funds and requires an existing funded Hyperliquid testnet account."}{" "}
-            {!isMainnet ? (
-              <>
-                <a href={faucetUrl} target="_blank" rel="noreferrer noopener">
-                  Official faucet
-                </a>{" "}
-                requires a mainnet deposit with the same address.
-              </>
-            ) : null}
-          </p>
-        </details>
-      </section>
-
       {/* -------------------------------------------------- Session gates */}
       {!signedIn ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
             <span>SIGN-IN REQUIRED</span>
-            <em>SESSION</em>
+            <em>Session</em>
           </div>
           <p className="trade-note">
             Sign in to link and verify a wallet, preview risk-checked limit or market orders and sign
             in your browser wallet. Klurien never asks for seed phrases or private keys.
           </p>
           <button className="state-action trade-signin" onClick={onRequestSignIn}>
-            SIGN IN
+            Sign in
           </button>
         </section>
       ) : capabilitiesError && !capabilities ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>EXECUTION CAPABILITIES UNAVAILABLE</span>
-            <em>ERROR</em>
+            <span>Execution capabilities unavailable</span>
+            <em>Error</em>
           </div>
           <div className="trade-error" role="alert">
-            <b>CANNOT CONFIRM EXECUTION GATES</b>
+            <b>Cannot confirm execution gates</b>
             <span>{capabilitiesError}</span>
           </div>
           <button
@@ -1114,22 +1005,22 @@ export default function TradeRail({
               setCapabilitiesRetry((value) => value + 1);
             }}
           >
-            RETRY
+            Retry
           </button>
         </section>
       ) : !capabilities ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>READING EXECUTION GATES</span>
-            <em>PREFLIGHT</em>
+            <span>Reading execution gates</span>
+            <em>Preflight</em>
           </div>
           <p className="trade-note">Loading declared execution capabilities and limits…</p>
         </section>
       ) : networkBlocked ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>{isMainnet ? "MAINNET NOT AUTHORIZED" : "TESTNET EXECUTION DISABLED"}</span>
-            <em>{isMainnet ? "OWNER AUTHORIZATION" : "DEPLOYMENT"}</em>
+            <span>{isMainnet ? "MAINNET NOT AUTHORIZED" : "Testnet execution disabled"}</span>
+            <em>{isMainnet ? "Owner authorization" : "Deployment"}</em>
           </div>
           {isMainnet ? (
             <>
@@ -1140,7 +1031,7 @@ export default function TradeRail({
               </p>
               {mainnetAuthError ? (
                 <div className="trade-error" role="alert">
-                  <b>COULD NOT READ AUTHORIZATION</b>
+                  <b>Could not read authorization</b>
                   <span>{mainnetAuthError}</span>
                   <button
                     className="workspace-action"
@@ -1149,7 +1040,7 @@ export default function TradeRail({
                       setMainnetAuthRetry((value) => value + 1);
                     }}
                   >
-                    RETRY
+                    Retry
                   </button>
                 </div>
               ) : null}
@@ -1168,19 +1059,19 @@ export default function TradeRail({
       ) : !walletsLoaded ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>READING VERIFIED WALLETS</span>
-            <em>SESSION</em>
+            <span>Reading verified wallets</span>
+            <em>Session</em>
           </div>
           <p className="trade-note">Loading verified wallet links…</p>
         </section>
       ) : walletsError && wallets.length === 0 ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
-            <span>WALLET LINKS UNAVAILABLE</span>
-            <em>ERROR</em>
+            <span>Wallet links unavailable</span>
+            <em>Error</em>
           </div>
           <div className="trade-error" role="alert">
-            <b>COULD NOT LOAD WALLETS</b>
+            <b>Could not load wallets</b>
             <span>{walletsError}</span>
           </div>
           <button
@@ -1190,14 +1081,14 @@ export default function TradeRail({
               void refreshWallets();
             }}
           >
-            RETRY
+            Retry
           </button>
         </section>
       ) : wallets.length === 0 ? (
         <section className="trade-panel">
           <div className="trade-panel-head">
             <span>VERIFIED WALLET REQUIRED</span>
-            <em>NON-CUSTODIAL</em>
+            <em>Non-custodial</em>
           </div>
           <p className="trade-note">
             Link and verify a wallet address first. Linking proves you control the public address
@@ -1205,20 +1096,20 @@ export default function TradeRail({
             to keys or funds.
           </p>
           <button className="workspace-action" onClick={onOpenWallet}>
-            OPEN WALLET
+            Open wallet
           </button>
         </section>
       ) : (
         <section className="trade-panel">
           <div className="trade-panel-head">
             <span>
-              {network.toUpperCase()} {orderType.toUpperCase()} ORDER
+              {network === "mainnet" ? "Mainnet" : "Testnet"} {orderType} order
             </span>
-            <em>{side === "buy" ? "BUY / LONG" : "SELL / SHORT"}</em>
+            <em>{side === "buy" ? "Buy / long" : "Sell / short"}</em>
           </div>
 
           <label className="trade-field">
-            <span>SIGNING WALLET · VERIFIED LINK</span>
+            <span>Signing wallet · verified link</span>
             <select
               value={activeWallet?.id ?? ""}
               onChange={(event) => setSelectedWalletId(event.target.value)}
@@ -1242,7 +1133,7 @@ export default function TradeRail({
               aria-pressed={orderType === "limit"}
               disabled={controlsDisabled}
             >
-              LIMIT
+              Limit
             </button>
             <button
               type="button"
@@ -1251,7 +1142,7 @@ export default function TradeRail({
               aria-pressed={orderType === "market"}
               disabled={controlsDisabled}
             >
-              MARKET · IOC
+              Market · IOC
             </button>
           </div>
 
@@ -1260,8 +1151,8 @@ export default function TradeRail({
               <label className="trade-field trade-grow">
                 <span>
                   {orderType === "market"
-                    ? "WORST ACCEPTABLE PRICE · 0.5% SLIPPAGE"
-                    : `LIMIT PRICE · ${network.toUpperCase()} USD`}
+                    ? "Worst acceptable price · 0.5% slippage"
+                    : `Limit price · ${network.toUpperCase()} USD`}
                 </span>
                 <input
                   type="text"
@@ -1289,7 +1180,7 @@ export default function TradeRail({
                 onClick={() => setLimitDraft(null)}
                 disabled={controlsDisabled || orderType === "market" || currentMid?.mid == null}
               >
-                USE MID
+                Use mid
               </button>
             </div>
             <small className="trade-field-hint">
@@ -1311,7 +1202,7 @@ export default function TradeRail({
               aria-pressed={side === "buy"}
               disabled={controlsDisabled}
             >
-              BUY / LONG
+              Buy / long
             </button>
             <button
               type="button"
@@ -1320,14 +1211,14 @@ export default function TradeRail({
               aria-pressed={side === "sell"}
               disabled={controlsDisabled}
             >
-              SELL / SHORT
+              Sell / short
             </button>
           </div>
 
           <div className="trade-field-block">
             <div className="trade-field-row">
               <label className="trade-field trade-grow">
-                <span>{sizeMode === "size" ? "ORDER SIZE · BASE ASSET" : "ORDER NOTIONAL · USD"}</span>
+                <span>{sizeMode === "size" ? "Order size · base asset" : "Order notional · USD"}</span>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -1372,38 +1263,38 @@ export default function TradeRail({
 
           <div className="trade-estimate">
             <div>
-              <span>~ SIZE</span>
+              <span>~ Size</span>
               <b>{estSize != null ? formatPrice(estSize, "price") : "—"}</b>
             </div>
             <div>
-              <span>~ NOTIONAL</span>
+              <span>~ Notional</span>
               <b>{estNotional != null ? `$${formatCompact(estNotional)}` : "—"}</b>
             </div>
             <div>
-              <span>MARGIN PREVIEW</span>
+              <span>Margin preview</span>
               <b>{estMargin != null ? `$${formatCompact(estMargin)}` : "—"}</b>
             </div>
             <div>
-              <span>FEE / LIQUIDATION</span>
-              <b>VENUE DEPENDENT</b>
+              <span>Fee / liquidation</span>
+              <b>Venue dependent</b>
             </div>
           </div>
 
           <div className="trade-field-grid">
             <label className="trade-field">
-              <span>TIME IN FORCE</span>
+              <span>Time in force</span>
               <select
                 value={orderType === "market" ? "Ioc" : tif}
                 onChange={(event) => setTif(event.target.value as TimeInForce)}
                 disabled={controlsDisabled || orderType === "market"}
               >
-                <option value="Gtc">GTC · RESTING</option>
-                <option value="Ioc">IOC · IMMEDIATE</option>
-                <option value="Alo">ALO · POST ONLY</option>
+                <option value="Gtc">GTC · resting</option>
+                <option value="Ioc">IOC · immediate</option>
+                <option value="Alo">ALO · post only</option>
               </select>
             </label>
             <label className="trade-field">
-              <span>LEVERAGE PREVIEW · ×</span>
+              <span>Leverage preview · ×</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -1417,7 +1308,7 @@ export default function TradeRail({
           </div>
           <p className="trade-note">
             Leverage is a margin-preview input; the order action does not change venue leverage.
-            After previewing, APPLY LEVERAGE on the intent sets it with a separate wallet-signed
+            After previewing, “Apply leverage” on the intent sets it with a separate wallet-signed
             action. Fees and liquidation prices follow Hyperliquid margin tiers and are not
             estimated by Klurien.
           </p>
@@ -1429,12 +1320,12 @@ export default function TradeRail({
               onChange={(event) => setReduceOnly(event.target.checked)}
               disabled={controlsDisabled}
             />
-            <span>REDUCE ONLY</span>
+            <span>Reduce only</span>
           </label>
 
           <div className="trade-constraints">
             <span>
-              {network.toUpperCase()} · MIN ${capabilities.risk_limits.min_notional_usd} · CAP $
+              {network} · min ${capabilities.risk_limits.min_notional_usd} · cap $
               {formatCompact(maxNotional)} · TTL {capabilities.risk_limits.intent_ttl_s}s
             </span>
           </div>
@@ -1445,18 +1336,18 @@ export default function TradeRail({
             onClick={(event) => void previewOrder(event)}
             disabled={controlsDisabled}
           >
-            {previewing ? "RUNNING RISK CHECKS…" : "PREVIEW & RISK CHECK"}
+            {previewing ? "Running risk checks…" : "PREVIEW & RISK CHECK"}
           </button>
 
           {ticketError ? (
             <div className="trade-error" role="alert">
-              <b>ORDER TICKET</b>
+              <b>Order ticket</b>
               <span>{ticketError}</span>
             </div>
           ) : null}
           {ticketInfo ? (
             <div className="trade-info" role="status">
-              <b>NEXT STEP</b>
+              <b>Next step</b>
               <span>{ticketInfo}</span>
             </div>
           ) : null}
@@ -1467,7 +1358,7 @@ export default function TradeRail({
       {signedIn && activeIntent ? (
         <section className="trade-panel trade-intent-panel" aria-label="Immutable order intent preview">
           <div className="trade-panel-head">
-            <span>IMMUTABLE INTENT PREVIEW</span>
+            <span>Immutable intent preview</span>
             <span className={`trade-status-chip ${statusTone(activeIntent.status)}`}>
               {STATUS_LABEL[activeIntent.status]}
             </span>
@@ -1481,52 +1372,52 @@ export default function TradeRail({
 
           <div className="trade-kv">
             <div>
-              <span>VENUE / NETWORK</span>
+              <span>Venue / network</span>
               <b>
                 {activeIntent.venue} · {activeIntent.network}
               </b>
             </div>
             <div>
-              <span>MARKET</span>
+              <span>Market</span>
               <b>
                 {activeIntent.symbol}
                 {activeIntent.venue_asset ? ` → ${activeIntent.venue_asset}` : ""}
               </b>
             </div>
             <div>
-              <span>SIDE / TYPE / TIF</span>
+              <span>Side / type / tif</span>
               <b>
-                {activeIntent.side === "buy" ? "BUY / LONG" : "SELL / SHORT"} ·{" "}
+                {activeIntent.side === "buy" ? "Buy / long" : "Sell / short"} ·{" "}
                 {activeIntent.order_type.toUpperCase()} · {activeIntent.time_in_force}
               </b>
             </div>
             <div>
-              <span>SIZE / LIMIT</span>
+              <span>Size / limit</span>
               <b>
                 {activeIntent.size ?? "—"} @ {activeIntent.limit_price}
               </b>
             </div>
             <div>
-              <span>NOTIONAL / LEVERAGE</span>
+              <span>Notional / leverage</span>
               <b>
                 {activeIntent.notional_usd != null ? `$${activeIntent.notional_usd}` : "—"} ·{" "}
                 {activeIntent.leverage != null ? `${activeIntent.leverage}× preview` : "—"}
               </b>
             </div>
             <div>
-              <span>REDUCE ONLY</span>
+              <span>Reduce only</span>
               <b>{activeIntent.reduce_only ? "YES" : "NO"}</b>
             </div>
             <div>
-              <span>WALLET</span>
+              <span>Wallet</span>
               <b>{shortAddress(activeIntent.wallet.address)}</b>
             </div>
             <div>
-              <span>CLOID</span>
+              <span>Cloid</span>
               <b>{activeIntent.cloid}</b>
             </div>
             <div>
-              <span>EXPIRES</span>
+              <span>Expires</span>
               <b>
                 {formatUtc(activeIntent.expires_at)}
                 {secondsLeft != null
@@ -1535,21 +1426,21 @@ export default function TradeRail({
               </b>
             </div>
             <div>
-              <span>INTENT ID</span>
+              <span>Intent ID</span>
               <b>{activeIntent.id}</b>
             </div>
           </div>
 
           <div className="trade-risk-block">
             <span className="trade-subhead">
-              RISK CHECKS · {activeIntent.risk_checks.filter((check) => check.passed).length}/
+              Risk checks · {activeIntent.risk_checks.filter((check) => check.passed).length}/
               {activeIntent.risk_checks.length} PASSED
             </span>
             <ul className="trade-risk-list">
               {activeIntent.risk_checks.map((check) => (
                 <li key={check.code} className={check.passed ? "is-pass" : "is-fail"}>
                   <b>
-                    {check.passed ? "PASS" : "FAIL"} · {check.label}
+                    {check.passed ? "Pass" : "Fail"} · {check.label}
                   </b>
                   <small>{check.detail}</small>
                 </li>
@@ -1560,11 +1451,11 @@ export default function TradeRail({
           {activeIntent.status === "rejected" ? (
             <>
               <div className="trade-error" role="alert">
-                <b>RISK REJECTED · {activeIntent.rejection_code ?? "rejected"}</b>
+                <b>Risk rejected · {activeIntent.rejection_code ?? "rejected"}</b>
                 <span>{activeIntent.rejection_message ?? "This intent did not pass risk checks."}</span>
               </div>
               <button className="workspace-action" onClick={dismissActive}>
-                DISMISS
+                Dismiss
               </button>
             </>
           ) : null}
@@ -1573,7 +1464,7 @@ export default function TradeRail({
             <>
               {activeExpired ? (
                 <div className="trade-error" role="alert">
-                  <b>INTENT EXPIRED LOCALLY</b>
+                  <b>Intent expired locally</b>
                   <span>
                     The signing window elapsed. Refresh the status or preview a new order; this
                     intent cannot be signed.
@@ -1582,7 +1473,7 @@ export default function TradeRail({
               ) : null}
               {!intentWalletLinked ? (
                 <div className="trade-error" role="alert">
-                  <b>WALLET LINK REVOKED</b>
+                  <b>Wallet link revoked</b>
                   <span>
                     The verified wallet link for this intent is no longer active. It cannot be
                     signed; preview a new order with an active wallet.
@@ -1602,14 +1493,14 @@ export default function TradeRail({
                   onClick={() => void refreshIntent(activeIntent.id)}
                   disabled={signingActive || activeAction != null}
                 >
-                  {activeAction === "refresh" ? "REFRESHING…" : "REFRESH STATUS"}
+                  {activeAction === "refresh" ? "Refreshing…" : "Refresh status"}
                 </button>
                 <button
                   className="workspace-action is-danger"
                   onClick={() => void cancelIntent(activeIntent.id)}
                   disabled={signingActive || activeAction != null}
                 >
-                  {activeAction === "cancel" ? "CANCELLING…" : "CANCEL UNSIGNED INTENT"}
+                  {activeAction === "cancel" ? "Cancelling…" : "Cancel unsigned intent"}
                 </button>
                 {activeIntent.leverage != null && activeIntent.asset_index != null ? (
                   <button
@@ -1618,8 +1509,8 @@ export default function TradeRail({
                     disabled={signingActive || activeAction != null}
                   >
                     {activeAction === "leverage"
-                      ? "APPLYING LEVERAGE…"
-                      : `APPLY ${activeIntent.leverage}× LEVERAGE AT VENUE`}
+                      ? "Applying leverage…"
+                      : `Apply ${activeIntent.leverage}× leverage at venue`}
                   </button>
                 ) : null}
               </div>
@@ -1635,7 +1526,7 @@ export default function TradeRail({
             <>
               {submitMessage ? (
                 <div className="trade-info" role="status">
-                  <b>SUBMISSION SUMMARY</b>
+                  <b>Submission summary</b>
                   <span>{submitMessage}</span>
                 </div>
               ) : null}
@@ -1681,7 +1572,7 @@ export default function TradeRail({
                     onClick={() => void reconcileIntent(activeIntent.id)}
                     disabled={signingActive || activeAction != null}
                   >
-                    {activeAction === "reconcile" ? "RECONCILING…" : "RECONCILE AT VENUE"}
+                    {activeAction === "reconcile" ? "Reconciling…" : "Reconcile at venue"}
                   </button>
                 ) : null}
                 {activeIntent.venue_oid != null &&
@@ -1693,12 +1584,12 @@ export default function TradeRail({
                     disabled={signingActive || activeAction != null}
                   >
                     {activeAction === "venue-cancel"
-                      ? "CANCELLING AT VENUE…"
-                      : "CANCEL AT VENUE · WALLET SIGNS"}
+                      ? "Cancelling at venue…"
+                      : "Cancel at venue · wallet signs"}
                   </button>
                 ) : null}
                 <button className="workspace-action" onClick={dismissActive}>
-                  DISMISS
+                  Dismiss
                 </button>
               </div>
               <p className="trade-note">
@@ -1711,24 +1602,134 @@ export default function TradeRail({
         </section>
       ) : null}
 
+      {/* ------------------------------------------------ Reference panel */}
+      <section className="trade-panel trade-reference-panel">
+        <div className="trade-panel-head">
+          <span>HYPERLIQUID {network.toUpperCase()} TICKET</span>
+          <em>{symbol}</em>
+        </div>
+
+        <div className="trade-network" role="group" aria-label="Trading network">
+          <button
+            type="button"
+            className={!isMainnet ? "trade-network-active" : ""}
+            onClick={() => setNetwork("testnet")}
+            disabled={controlsDisabled}
+            aria-pressed={!isMainnet}
+          >
+            TESTNET · MOCK
+          </button>
+          <button
+            type="button"
+            className={isMainnet ? "trade-network-active" : "trade-network-locked"}
+            title={
+              mainnetAuthorized
+                ? "Owner-authorized real-money mainnet execution."
+                : (mainnetNet?.reason ?? "Mainnet requires an owner authorization.")
+            }
+            onClick={() => setNetwork("mainnet")}
+            disabled={controlsDisabled}
+            aria-pressed={isMainnet}
+          >
+            MAINNET · REAL{mainnetAuthorized ? "" : " · LOCKED"}
+          </button>
+        </div>
+
+        <div className="trade-price">
+          <span>{network === "mainnet" ? "Mainnet" : "Testnet"} mid{currentMid?.asset ? ` · ${currentMid.asset}` : ""}</span>
+          <b>
+            {currentMid?.mid != null
+              ? formatPrice(currentMid.mid, "price")
+              : currentMid?.error
+                ? "—"
+                : "…"}
+          </b>
+          <small>
+            {!currentMid
+              ? `Reading ${network} mid…`
+              : currentMid.error
+                ? currentMid.error
+                : `${currentMid.source ?? `Hyperliquid ${network}`} · ${currentMid.at ? formatUtc(new Date(currentMid.at).toISOString()) : "—"}`}
+          </small>
+        </div>
+
+        <details className="trade-details" open>
+          <summary>
+            Order book · L2 · {bookState.book?.coin ?? currentMid?.asset ?? "…"}
+          </summary>
+          {bookState.key !== `${network}:${currentMid?.asset ?? ""}` ? (
+            <small className="trade-field-hint">Reading book…</small>
+          ) : bookState.error ? (
+            <small className="trade-field-hint">{bookState.error}</small>
+          ) : bookState.book ? (
+            <div className="trade-book">
+              {bookState.book.levels[1]
+                .slice(0, 5)
+                .reverse()
+                .map((level) => (
+                  <div className="trade-book-row is-ask" key={`a-${level.px}`}>
+                    <span>{level.px}</span>
+                    <b>{level.sz}</b>
+                  </div>
+                ))}
+              <div className="trade-book-mid">
+                {currentMid?.mid != null ? formatPrice(currentMid.mid, "price") : "—"}
+              </div>
+              {bookState.book.levels[0].slice(0, 5).map((level) => (
+                <div className="trade-book-row is-bid" key={`b-${level.px}`}>
+                  <span>{level.px}</span>
+                  <b>{level.sz}</b>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </details>
+
+        <div className="trade-reference is-inline">
+          <span>Reference · {fresh ? "fresh" : "stale"}</span>
+          <b>{price != null ? formatPrice(price, "price") : "—"}</b>
+          <small>
+            {priceSource ?? "No source"} · {at ? formatUtc(new Date(at).toISOString()) : "No timestamp"}
+          </small>
+        </div>
+
+        <details className="trade-details">
+          <summary>About this ticket</summary>
+          <p className="trade-note">
+            {isMainnet
+              ? "Mainnet uses real funds in your own Hyperliquid account. The price you enter is the worst acceptable fill; your wallet signs every order and Klurien cannot move funds."
+              : "Testnet books can diverge from market reference prices; your limit price is what the order action carries. Testnet uses mock funds and requires an existing funded Hyperliquid testnet account."}{" "}
+            {!isMainnet ? (
+              <>
+                <a href={faucetUrl} target="_blank" rel="noreferrer noopener">
+                  Official faucet
+                </a>{" "}
+                requires a mainnet deposit with the same address.
+              </>
+            ) : null}
+          </p>
+        </details>
+      </section>
+
+
       {/* ------------------------------------------------- Intent history */}
       {signedIn ? (
         <section className="trade-panel" aria-label="Recent order intents">
           <div className="trade-panel-head">
-            <span>RECENT INTENTS</span>
-            <em>UP TO 10</em>
+            <span>Recent intents</span>
+            <em>Up to 10</em>
           </div>
           {ticketError && !activeIntent ? (
             <div className="trade-error" role="alert">
-              <b>ORDER TICKET</b>
+              <b>Order ticket</b>
               <span>{ticketError}</span>
             </div>
           ) : null}
           {!intentsLoaded ? (
-            <p className="trade-note">READING INTENT HISTORY…</p>
+            <p className="trade-note">Reading intent history…</p>
           ) : intentsError && intents.length === 0 ? (
             <div className="trade-error" role="alert">
-              <b>INTENT HISTORY UNAVAILABLE</b>
+              <b>Intent history unavailable</b>
               <span>{intentsError}</span>
               <button
                 className="workspace-action"
@@ -1737,7 +1738,7 @@ export default function TradeRail({
                   setIntentsRetry((value) => value + 1);
                 }}
               >
-                RETRY
+                Retry
               </button>
             </div>
           ) : intents.length === 0 ? (
@@ -1757,7 +1758,7 @@ export default function TradeRail({
                   >
                     <div className="trade-history-head">
                       <b>
-                        {intent.symbol} · {intent.side === "buy" ? "BUY" : "SELL"} ·{" "}
+                        {intent.symbol} · {intent.side === "buy" ? "Buy" : "Sell"} ·{" "}
                         {intent.size ?? "—"} @ {intent.limit_price}
                       </b>
                       <span className={`trade-status-chip ${statusTone(intent.status)}`}>
@@ -1774,7 +1775,7 @@ export default function TradeRail({
                         onClick={() => resumeIntent(intent)}
                         disabled={signingActive || busyForIntent}
                       >
-                        {intent.status === "awaiting_signature" ? "VIEW & SIGN" : "VIEW"}
+                        {intent.status === "awaiting_signature" ? "View & sign" : "View"}
                       </button>
                       {intent.status === "awaiting_signature" ? (
                         <button
@@ -1782,7 +1783,7 @@ export default function TradeRail({
                           onClick={() => void cancelIntent(intent.id)}
                           disabled={signingActive || busyForIntent}
                         >
-                          {busyForIntent && intentAction?.action === "cancel" ? "CANCELLING…" : "CANCEL"}
+                          {busyForIntent && intentAction?.action === "cancel" ? "Cancelling…" : "Cancel"}
                         </button>
                       ) : null}
                       {RECONCILABLE.has(intent.status) ? (
@@ -1792,8 +1793,8 @@ export default function TradeRail({
                           disabled={signingActive || busyForIntent}
                         >
                           {busyForIntent && intentAction?.action === "reconcile"
-                            ? "RECONCILING…"
-                            : "RECONCILE"}
+                            ? "Reconciling…"
+                            : "Reconcile"}
                         </button>
                       ) : null}
                     </div>
@@ -1809,12 +1810,12 @@ export default function TradeRail({
       {signedIn && activeWallet ? (
         <section className="trade-panel" aria-label="Venue account">
           <div className="trade-panel-head">
-            <span>VENUE ACCOUNT · {network.toUpperCase()}</span>
+            <span>Venue account · {network === "mainnet" ? "Mainnet" : "Testnet"}</span>
             <em>{shortAddress(activeWallet.address)}</em>
           </div>
           {accountError ? (
             <div className="trade-error" role="alert">
-              <b>ACCOUNT READ FAILED</b>
+              <b>Account read failed</b>
               <span>{accountError}</span>
               <button
                 className="workspace-action"
@@ -1823,18 +1824,18 @@ export default function TradeRail({
                   setAccountRetry((value) => value + 1);
                 }}
               >
-                RETRY
+                Retry
               </button>
             </div>
           ) : null}
           {!accountSnapshot && !accountError ? (
-            <p className="trade-note">READING VENUE ACCOUNT, POSITIONS, ORDERS AND FILLS…</p>
+            <p className="trade-note">Reading venue account, positions, orders and fills…</p>
           ) : null}
           {accountSnapshot ? (
             <>
               <div className="trade-estimate">
                 <div>
-                  <span>ACCOUNT VALUE</span>
+                  <span>Account value</span>
                   <b>
                     {accountSnapshot.perps.state.marginSummary?.accountValue != null
                       ? `$${formatCompact(Number(accountSnapshot.perps.state.marginSummary.accountValue))}`
@@ -1842,7 +1843,7 @@ export default function TradeRail({
                   </b>
                 </div>
                 <div>
-                  <span>WITHDRAWABLE</span>
+                  <span>Withdrawable</span>
                   <b>
                     {accountSnapshot.perps.state.withdrawable != null
                       ? `$${formatCompact(Number(accountSnapshot.perps.state.withdrawable))}`
@@ -1850,7 +1851,7 @@ export default function TradeRail({
                   </b>
                 </div>
                 <div>
-                  <span>MARGIN USED</span>
+                  <span>Margin used</span>
                   <b>
                     {accountSnapshot.perps.state.crossMarginSummary?.totalMarginUsed != null
                       ? `$${formatCompact(Number(accountSnapshot.perps.state.crossMarginSummary.totalMarginUsed))}`
@@ -1858,14 +1859,14 @@ export default function TradeRail({
                   </b>
                 </div>
                 <div>
-                  <span>OPEN ORDERS / FILLS</span>
+                  <span>Open orders / fills</span>
                   <b>
                     {accountSnapshot.open_orders.orders.length} / {accountSnapshot.fills.fills.length}
                   </b>
                 </div>
               </div>
 
-              <span className="trade-subhead">POSITIONS</span>
+              <span className="trade-subhead">Positions</span>
               {accountSnapshot.perps.state.assetPositions?.length ? (
                 <div className="trade-history">
                   {accountSnapshot.perps.state.assetPositions.map(({ position }) => (
@@ -1891,7 +1892,7 @@ export default function TradeRail({
                 <p className="trade-note">No open positions.</p>
               )}
 
-              <span className="trade-subhead">SPOT BALANCES</span>
+              <span className="trade-subhead">Spot balances</span>
               {accountSnapshot.spot.state.balances?.length ? (
                 <div className="trade-history">
                   {accountSnapshot.spot.state.balances.map((balance) => (
@@ -1908,14 +1909,14 @@ export default function TradeRail({
                 <p className="trade-note">No spot balances.</p>
               )}
 
-              <span className="trade-subhead">OPEN ORDERS</span>
+              <span className="trade-subhead">Open orders</span>
               {accountSnapshot.open_orders.orders.length ? (
                 <div className="trade-history">
                   {accountSnapshot.open_orders.orders.slice(0, 10).map((order) => (
                     <article className="trade-history-item" key={order.oid}>
                       <div className="trade-history-head">
                         <b>
-                          {order.coin} · {order.side === "B" ? "BUY" : "SELL"} · {order.sz} @{" "}
+                          {order.coin} · {order.side === "B" ? "Buy" : "Sell"} · {order.sz} @{" "}
                           {order.limitPx}
                         </b>
                         <span className="trade-status-chip">oid {order.oid}</span>
@@ -1926,7 +1927,7 @@ export default function TradeRail({
                           onClick={() => void cancelOpenOrder(order)}
                           disabled={openOrderCancel != null || order.asset_index == null}
                         >
-                          {openOrderCancel === String(order.oid) ? "CANCELLING…" : "CANCEL · WALLET SIGNS"}
+                          {openOrderCancel === String(order.oid) ? "Cancelling…" : "Cancel · wallet signs"}
                         </button>
                       </div>
                     </article>
@@ -1936,7 +1937,7 @@ export default function TradeRail({
                 <p className="trade-note">No open orders.</p>
               )}
 
-              <span className="trade-subhead">RECENT FILLS</span>
+              <span className="trade-subhead">Recent fills</span>
               {accountSnapshot.fills.fills.length ? (
                 <div className="trade-history">
                   {accountSnapshot.fills.fills.slice(-5).reverse().map((fill) => (
@@ -1970,8 +1971,8 @@ export default function TradeRail({
       {/* -------------------------------------------------------- Mainnet */}
       <section className="trade-panel">
         <div className="trade-panel-head">
-          <span>MAINNET EXECUTION AUTHORIZATION</span>
-          <em>{mainnetAuthorized ? "AUTHORIZED · OWNER OPERATED" : "NOT AUTHORIZED"}</em>
+          <span>Mainnet execution authorization</span>
+          <em>{mainnetAuthorized ? "Authorized · owner operated" : "Not authorized"}</em>
         </div>
         <p className="trade-note">
           {mainnetAuthorized
@@ -2015,15 +2016,15 @@ export default function TradeRail({
       {/* -------------------------------------------------------- Account */}
       <section className="trade-panel">
         <div className="trade-panel-head">
-          <span>ACCOUNT &amp; CUSTODY</span>
-          <em>NON-CUSTODIAL</em>
+          <span>Account &amp; custody</span>
+          <em>Non-custodial</em>
         </div>
         <p className="trade-note">
           Klurien stores only public addresses, immutable order intents and reported results. It
           never holds funds, private keys or signatures, and cannot sign or relay orders.
         </p>
         <button className="workspace-action" onClick={onOpenWallet}>
-          OPEN WALLET &amp; ACCOUNT
+          Open wallet &amp; account
         </button>
       </section>
     </aside>

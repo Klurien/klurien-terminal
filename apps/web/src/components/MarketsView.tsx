@@ -57,10 +57,10 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
   );
   const liveLabel =
     tickers.status === "connected"
-      ? `BINANCE WS · LIVE · ${liveCount}/${liveSymbols.length}`
+      ? `Binance WS live · ${liveCount}/${liveSymbols.length}`
       : tickers.status === "idle"
-        ? "BINANCE WS · IDLE"
-        : `BINANCE WS · ${tickers.status.toUpperCase()}`;
+        ? "Binance WS idle"
+        : `Binance WS ${tickers.status}`;
 
   const changeOrder = (next: string) => {
     setOrder(next);
@@ -113,35 +113,38 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
   return (
     <section className="markets-view" aria-label="Crypto markets">
-      <header className="overview-head">
+      <header className="view-head">
         <div>
-          <span className="state-kicker">ASSET DISCOVERY</span>
           <h2>Markets</h2>
           <p>
-            The full ranked universe from the aggregate source, refreshed every 30 seconds.
-            Rows with a Binance spot pair stream price and 24h change live; the rest, plus
-            volume and longer horizons, use the aggregate snapshot.
+            Ranked crypto universe. Live Binance prices and 24h change where a spot pair exists;
+            CoinGecko supplies rankings, volume and longer horizons.
           </p>
         </div>
-        <div className="overview-source">
-          <span>AGGREGATED · AUTO 30s</span>
-          <b>CoinGecko</b>
-          <small>
+        <div className="view-provenance">
+          <div className="provenance-line">
+            <span className="source-pill">CoinGecko</span>
+            <span>Aggregated · auto 30s</span>
+          </div>
+          <span className="provenance-time" aria-live="polite">
             {markets.refreshing
-              ? "refreshing…"
+              ? "Refreshing…"
               : markets.data
-                ? formatUtc(markets.data.meta.retrieved_at)
+                ? `Updated ${formatUtc(markets.data.meta.retrieved_at)}`
                 : markets.error
-                  ? "unavailable"
-                  : "loading…"}
-          </small>
-          <small>{liveLabel}</small>
+                  ? "Unavailable"
+                  : "Loading…"}
+          </span>
+          <span className={`live-note ${tickers.status === "connected" ? "is-live" : ""}`}>
+            <i aria-hidden="true" />
+            {liveLabel}
+          </span>
         </div>
       </header>
 
       <div className="markets-controls">
         <label>
-          <span>SEARCH LOADED PAGE</span>
+          <span>Search loaded page</span>
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -150,7 +153,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           />
         </label>
         <label>
-          <span>ORDER</span>
+          <span>Order</span>
           <select value={order} onChange={(event) => changeOrder(event.target.value)}>
             {ORDERS.map((item) => (
               <option key={item.id} value={item.id}>
@@ -160,7 +163,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           </select>
         </label>
         <label>
-          <span>CATEGORY</span>
+          <span>Category</span>
           <select value={category ?? ""} onChange={(event) => changeCategory(event.target.value)}>
             <option value="">All categories</option>
             {(categories.data?.data.categories ?? []).slice(0, 40).map((item) => (
@@ -171,7 +174,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           </select>
         </label>
         <label>
-          <span>ROWS</span>
+          <span>Rows</span>
           <select value={perPage} onChange={(event) => changePerPage(Number(event.target.value))}>
             {[25, 50, 100, 250].map((value) => (
               <option key={value} value={value}>
@@ -180,21 +183,23 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
             ))}
           </select>
         </label>
-        <button
-          className="workspace-action"
-          onClick={() => markets.reload()}
-          disabled={markets.loading || markets.refreshing}
-        >
-          {markets.refreshing ? "REFRESHING…" : "REFRESH"}
-        </button>
-        <button className="workspace-action" onClick={exportCsv} disabled={rows.length === 0}>
-          EXPORT CSV
-        </button>
+        <div className="markets-controls-actions">
+          <button
+            className="workspace-action"
+            onClick={() => markets.reload()}
+            disabled={markets.loading || markets.refreshing}
+          >
+            {markets.refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+          <button className="workspace-action" onClick={exportCsv} disabled={rows.length === 0}>
+            Export CSV
+          </button>
+        </div>
       </div>
 
       {markets.error ? (
         <div className="overview-error" role="alert">
-          <b>MARKETS UNAVAILABLE</b>
+          <b>Markets unavailable</b>
           <span>{markets.error}</span>
         </div>
       ) : null}
@@ -224,20 +229,20 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
             onClick={() => setPage((value) => Math.max(1, value - 1))}
             disabled={page === 1 || markets.loading}
           >
-            PREV
+            Previous
           </button>
           <button
             className="workspace-action"
             onClick={() => setPage((value) => value + 1)}
             disabled={markets.loading || (markets.data?.data.markets.length ?? 0) < perPage}
           >
-            NEXT
+            Next
           </button>
         </div>
       </div>
 
       <footer className="overview-attribution">
-        Data via CoinGecko · aggregated, may be delayed · commercial redistribution requires a
+        Data via CoinGecko · aggregated and may be delayed · commercial redistribution requires a
         CoinGecko plan. Search filters the loaded page, not the entire remote universe.
       </footer>
     </section>

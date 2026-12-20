@@ -710,12 +710,99 @@ export default function Terminal() {
 
         <section
           className={`workspace ${workspaceView === "market" ? "workspace-trade" : ""}`}
+          data-view={workspaceView}
           aria-label="Market workspace"
         >
-          {workspaceView === "crypto" ||
-          workspaceView === "overview" ||
-          workspaceView === "markets" ||
-          workspaceView === "wallet" ? null : (
+          <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
+            <button
+              role="tab"
+              aria-selected={workspaceView === "overview"}
+              className={`workspace-tab ${workspaceView === "overview" ? "is-active" : ""}`}
+              onClick={() => setStoredView("overview")}
+            >
+              Overview
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "markets"}
+              className={`workspace-tab ${workspaceView === "markets" ? "is-active" : ""}`}
+              onClick={() => setStoredView("markets")}
+            >
+              Markets
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "crypto"}
+              className={`workspace-tab ${workspaceView === "crypto" ? "is-active" : ""}`}
+              onClick={() => setStoredView("crypto")}
+            >
+              Crypto Desk
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "market"}
+              className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
+              onClick={() => setStoredView("market")}
+            >
+              Trade
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "wallet"}
+              className={`workspace-tab ${workspaceView === "wallet" ? "is-active" : ""}`}
+              onClick={() => setStoredView("wallet")}
+            >
+              Wallet
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "quant"}
+              className={`workspace-tab ${workspaceView === "quant" ? "is-active" : ""}`}
+              onClick={() => setStoredView("quant")}
+            >
+              Quant Lab
+            </button>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "research"}
+              className={`workspace-tab ${workspaceView === "research" ? "is-active" : ""}`}
+              onClick={() => setStoredView("research")}
+            >
+              Research Log
+            </button>
+            {workspaceView === "market" ? (
+              <div className="workspace-tab-tools">
+                <button
+                  className={`workspace-control ${secondary.enabled ? "is-active" : ""}`}
+                  onClick={() => {
+                    if (secondary.enabled) {
+                      updateSecondary({ enabled: false });
+                      setFocusedPanel("primary");
+                    } else {
+                      updateSecondary({ enabled: true });
+                    }
+                  }}
+                  aria-pressed={secondary.enabled}
+                >
+                  {secondary.enabled ? "Close split" : "Split view"}
+                </button>
+                <button
+                  className={`workspace-control ${linkPanels ? "is-active" : ""}`}
+                  onClick={() => setLinkPanels((value) => !value)}
+                  disabled={!secondary.enabled}
+                  aria-pressed={linkPanels}
+                  title="Keep both panels on the same instrument"
+                >
+                  Link symbols {linkPanels ? "on" : "off"}
+                </button>
+                <span className="workspace-focus" title="Alt+1 / Alt+2 switches the focused panel; Alt+L toggles symbol linking">
+                  Panel {panelBFocused ? "B" : "A"} · Alt+1/2
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          {workspaceView === "market" ? (
             <InstrumentHeader
               symbol={focusSymbol}
               bars={focusBars}
@@ -727,81 +814,7 @@ export default function Terminal() {
               watchLimitReached={watchLimitReached}
               onToggleWatch={toggleWatch}
             />
-          )}
-
-          <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
-            <button
-              role="tab"
-              aria-selected={workspaceView === "overview"}
-              className={`workspace-tab ${workspaceView === "overview" ? "is-active" : ""}`}
-              onClick={() => setStoredView("overview")}
-            >
-              OVERVIEW
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "markets"}
-              className={`workspace-tab ${workspaceView === "markets" ? "is-active" : ""}`}
-              onClick={() => setStoredView("markets")}
-            >
-              MARKETS
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "crypto"}
-              className={`workspace-tab ${workspaceView === "crypto" ? "is-active" : ""}`}
-              onClick={() => setStoredView("crypto")}
-            >
-              CRYPTO DESK
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "market"}
-              className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
-              onClick={() => setStoredView("market")}
-            >
-              TRADE
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "wallet"}
-              className={`workspace-tab ${workspaceView === "wallet" ? "is-active" : ""}`}
-              onClick={() => setStoredView("wallet")}
-            >
-              WALLET
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "quant"}
-              className={`workspace-tab ${workspaceView === "quant" ? "is-active" : ""}`}
-              onClick={() => setStoredView("quant")}
-            >
-              QUANT LAB
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "research"}
-              className={`workspace-tab ${workspaceView === "research" ? "is-active" : ""}`}
-              onClick={() => setStoredView("research")}
-            >
-              RESEARCH LOG
-            </button>
-            <span className="workspace-tabs-note">
-              {workspaceView === "overview"
-                ? "AGGREGATED MARKET INTELLIGENCE · ATTRIBUTED SOURCE"
-                : workspaceView === "markets"
-                  ? "DISCOVERY · FILTERS · PAGINATION · EXPORT"
-                  : workspaceView === "crypto"
-                    ? "PUBLIC EXCHANGE WEBSOCKETS · VENUE-LEVEL TRUTH"
-                    : workspaceView === "wallet"
-                      ? "NON-CUSTODIAL WALLET LINKS · READ-ONLY ACCOUNT INSPECTOR"
-                      : workspaceView === "quant"
-                        ? "DAILY BARS · PINNED SNAPSHOTS · NEXT-OPEN EXECUTION"
-                        : workspaceView === "research"
-                          ? "REPRODUCIBLE RUNS · HASHES"
-                          : "HYPERLIQUID TESTNET TICKET · SIGN IN YOUR OWN WALLET · MAINNET LOCKED"}
-            </span>
-          </div>
+          ) : null}
 
           {workspaceView === "overview" ? (
             <OverviewView
@@ -848,35 +861,6 @@ export default function Terminal() {
                 onOpenWallet={() => setStoredView("wallet")}
               />
               <div className="trade-chart-area">
-          <div className="workspace-controls">
-            <span className="workspace-controls-label">WORKSPACE</span>
-            <button
-              className={`workspace-control ${secondary.enabled ? "is-active" : ""}`}
-              onClick={() => {
-                if (secondary.enabled) {
-                  updateSecondary({ enabled: false });
-                  setFocusedPanel("primary");
-                } else {
-                  updateSecondary({ enabled: true });
-                }
-              }}
-            >
-              {secondary.enabled ? "CLOSE PANEL B" : "SPLIT VIEW"}
-            </button>
-            <button
-              className={`workspace-control ${linkPanels ? "is-active" : ""}`}
-              onClick={() => setLinkPanels((value) => !value)}
-              disabled={!secondary.enabled}
-              title="Keep both panels on the same instrument"
-            >
-              LINK SYMBOLS {linkPanels ? "ON" : "OFF"}
-            </button>
-            <span className="workspace-focus">
-              FOCUS: PANEL {panelBFocused ? "B" : "A"} · <kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd>{" "}
-              switch · <kbd>Alt</kbd>+<kbd>L</kbd> link
-            </span>
-          </div>
-
           <div
             ref={chartStackRef}
             className={`chart-stack ${secondary.enabled ? "is-split" : ""} ${
@@ -902,7 +886,7 @@ export default function Terminal() {
               quote={panelAQuote}
               realtime={panelARealtime}
               realtimeStatus={panelARealtimeStatus}
-              panelLabel="PANEL A · PRIMARY"
+              panelLabel="Primary chart"
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
             />
@@ -933,7 +917,7 @@ export default function Terminal() {
                   quote={secondaryQuote}
                   realtime={secondaryRealtime}
                   realtimeStatus={secondaryRealtimeStatus}
-                  panelLabel="PANEL B · COMPARISON"
+                  panelLabel="Comparison"
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}
                   onClose={() => {

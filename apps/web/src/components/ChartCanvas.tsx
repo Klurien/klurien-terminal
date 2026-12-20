@@ -126,8 +126,16 @@ function chartOption(
   const unit = priceUnit(precision);
   const labels = bars.map((bar) => labelFor(toTime(bar.time), isIntraday));
   const hasVolume = bars.some((bar) => bar.volume != null);
-  const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
+  const lineColor = lastPriceIsRealtime ? "#4ade9a" : "#72a7d8";
   const visibleBars = 180;
+  // Reserve enough right gutter for the widest formatted price on the axis.
+  // The gutter scales with the series precision so small-cap assets never
+  // lose their last decimal digits against the chart edge.
+  const samplePrice = lastPrice ?? bars[bars.length - 1]?.close ?? 0;
+  const axisGutter = Math.min(
+    124,
+    Math.max(68, Math.ceil(formatPrice(samplePrice, unit).length * 6.5) + 22),
+  );
   const start = bars.length > visibleBars ? 100 - (visibleBars / bars.length) * 100 : 0;
 
   return {
@@ -140,21 +148,21 @@ function chartOption(
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross" },
-      backgroundColor: "#0b0f14",
-      borderColor: "#28313d",
+      backgroundColor: "#0d1218",
+      borderColor: "#27313d",
       borderWidth: 1,
       textStyle: {
         color: "#d5dbe4",
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-        fontSize: 10,
+        fontSize: 11,
       },
       formatter: (params: unknown) => tooltipFor(params, bars, symbol, precision, isIntraday),
     },
     grid: [
       // Leave a real gutter for the price scale and the last-price tag so
       // neither is clipped, and reserve the bottom band for labels + slider.
-      { left: 12, right: 88, top: 14, height: "58%" },
-      { left: 12, right: 88, top: "74%", height: "12%" },
+      { left: 12, right: axisGutter, top: 14, height: "58%" },
+      { left: 12, right: axisGutter, top: "74%", height: "12%" },
     ],
     xAxis: [
       {
@@ -178,7 +186,7 @@ function chartOption(
         axisLabel: {
           color: "#8b95a3",
           fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-          fontSize: 10,
+          fontSize: 10.5,
           hideOverlap: true,
         },
         splitLine: { show: false },
@@ -192,12 +200,12 @@ function chartOption(
         position: "right",
         axisLine: { show: false },
         axisTick: { show: false },
-        splitLine: { lineStyle: { color: "#11151b" } },
+        splitLine: { lineStyle: { color: "#141a22" } },
         axisLabel: {
           color: "#8b95a3",
           fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-          fontSize: 10,
-          margin: 8,
+          fontSize: 10.5,
+          margin: 10,
           formatter: (value: number) => formatPrice(value, unit),
         },
       },
@@ -220,9 +228,9 @@ function chartOption(
         end: 100,
         bottom: 2,
         height: 15,
-        borderColor: "#1b2028",
-        backgroundColor: "#0a0d11",
-        fillerColor: "rgba(74, 222, 154, 0.12)",
+        borderColor: "#1d2732",
+        backgroundColor: "#0a0e13",
+        fillerColor: "rgba(74, 222, 154, 0.1)",
         handleStyle: { color: "#2f7a5c", borderColor: "#4ade9a" },
         moveHandleStyle: { color: "#2f7a5c" },
         dataBackground: {
@@ -233,7 +241,7 @@ function chartOption(
           lineStyle: { color: "#4ade9a" },
           areaStyle: { color: "rgba(74, 222, 154, 0.16)" },
         },
-        textStyle: { color: "#4f5967", fontSize: 9 },
+        textStyle: { color: "#7b8794", fontSize: 9.5 },
       },
     ],
     series: [
@@ -378,7 +386,7 @@ export default function ChartCanvas({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    const lineColor = lastPriceIsRealtime ? "#3fbf8f" : "#72a7d8";
+    const lineColor = lastPriceIsRealtime ? "#4ade9a" : "#72a7d8";
     chart.setOption({
       series: [
         {

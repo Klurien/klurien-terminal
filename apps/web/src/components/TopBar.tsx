@@ -53,7 +53,7 @@ export default function TopBar({
         <span className="search-glyph" aria-hidden="true">
           ⌕
         </span>
-        <span className="search-trigger-label">Search crypto</span>
+        <span className="search-trigger-label">Search markets &amp; commands</span>
         <kbd>⌘K</kbd>
       </button>
 
@@ -64,7 +64,7 @@ export default function TopBar({
           aria-pressed={watchlistOpen}
           title="Show or hide the watchlist"
         >
-          WATCHLIST
+          Watchlist
         </button>
         <button
           className={`topbar-action topbar-toggle ${provenanceOpen ? "is-active" : ""}`}
@@ -72,28 +72,28 @@ export default function TopBar({
           aria-pressed={provenanceOpen}
           title="Show or hide the data lineage panel"
         >
-          LINEAGE
+          Lineage
         </button>
         <button className="topbar-action" onClick={onOpenAlerts} title="Price and change alerts">
-          ALERTS
+          Alerts
         </button>
         <button className="topbar-action" onClick={onOpenWorkspaces} title="Saved workspace layouts">
-          LAYOUTS
+          Layouts
         </button>
         {sessionLoading ? (
-          <span className="session-chip is-loading">IDENTITY…</span>
+          <span className="session-chip is-loading">Loading…</span>
         ) : user ? (
           <span className="session-chip">
             <span className="session-name" title={user.email}>
               {user.display_name}
             </span>
             <button className="session-signout" onClick={onLogout}>
-              SIGN OUT
+              Sign out
             </button>
           </span>
         ) : (
           <button className="session-chip session-signin" onClick={onOpenAuth}>
-            SIGN IN
+            Sign in
           </button>
         )}
         <span className="utc-clock" title="Coordinated Universal Time">

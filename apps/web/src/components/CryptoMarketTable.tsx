@@ -27,16 +27,16 @@ interface CryptoMarketTableProps {
 }
 
 const COLUMNS: Array<{ key: SortKey | null; label: string; numeric?: boolean }> = [
-  { key: "market_cap_rank", label: "#" },
-  { key: null, label: "ASSET" },
-  { key: "current_price", label: "PRICE", numeric: true },
-  { key: "price_change_pct_1h", label: "1H", numeric: true },
-  { key: "price_change_pct_24h", label: "24H", numeric: true },
-  { key: "price_change_pct_7d", label: "7D", numeric: true },
-  { key: "price_change_pct_30d", label: "30D", numeric: true },
-  { key: "market_cap", label: "MARKET CAP", numeric: true },
-  { key: "total_volume", label: "VOLUME", numeric: true },
-  { key: null, label: "7D" },
+  { key: "market_cap_rank", label: "Rank" },
+  { key: null, label: "Asset" },
+  { key: "current_price", label: "Price", numeric: true },
+  { key: "price_change_pct_1h", label: "1h", numeric: true },
+  { key: "price_change_pct_24h", label: "24h", numeric: true },
+  { key: "price_change_pct_7d", label: "7d", numeric: true },
+  { key: "price_change_pct_30d", label: "30d", numeric: true },
+  { key: "market_cap", label: "Market cap", numeric: true },
+  { key: "total_volume", label: "Volume", numeric: true },
+  { key: null, label: "Trend" },
 ];
 
 function changeTone(value: number | null): string {
@@ -89,9 +89,20 @@ export default function CryptoMarketTable({
                 key={`${column.label}-${index}`}
                 scope="col"
                 className={column.numeric ? "is-numeric" : undefined}
+                aria-sort={
+                  column.key && sort.key === column.key
+                    ? sort.direction === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : undefined
+                }
               >
                 {column.key ? (
-                  <button className="market-sort" onClick={() => toggleSort(column.key)}>
+                  <button
+                    className="market-sort"
+                    onClick={() => toggleSort(column.key)}
+                    title={`Sort by ${column.label}`}
+                  >
                     {column.label}
                     {sort.key === column.key ? (
                       <span aria-hidden="true">{sort.direction === "asc" ? "▲" : "▼"}</span>

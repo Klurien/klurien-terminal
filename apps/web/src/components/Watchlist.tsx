@@ -30,20 +30,26 @@ export default function Watchlist({
   canAdd,
 }: WatchlistProps) {
   const now = useNow(5_000);
+  const liveCount = symbols.filter((symbol) => {
+    const ticker = realtime[symbol.toUpperCase()];
+    return ticker != null && (now === 0 || now - ticker.at < 15_000);
+  }).length;
   return (
     <aside className="watchlist panel" aria-label="Watchlist">
       <div className="panel-head">
         <div>
-          <span className="panel-kicker">CRYPTO SPOT</span>
+          <span className="panel-kicker">Crypto spot</span>
           <h2 className="panel-title">Watchlist</h2>
         </div>
-        <span className="panel-count">{String(symbols.length).padStart(2, "0")}</span>
+        <span className="panel-count" title={`${symbols.length} of 12 instruments`}>
+          {symbols.length}
+        </span>
       </div>
 
       <div className="watchlist-columns" aria-hidden="true">
-        <span>INSTRUMENT</span>
-        <span>LAST</span>
-        <span>CHG%</span>
+        <span>Instrument</span>
+        <span>Last</span>
+        <span>24h</span>
       </div>
 
       <div className="watchlist-rows">
@@ -72,13 +78,16 @@ export default function Watchlist({
                   <span className="watch-symbol">
                     {symbol}
                     {ws ? (
-                      <em className="watch-ws" title="Binance WebSocket trade price">
-                        WS
-                      </em>
+                      <i
+                        className="watch-live"
+                        title="Binance WebSocket live price"
+                        aria-label="Live price"
+                        role="img"
+                      />
                     ) : null}
                   </span>
                   <span className="watch-name">
-                    {quote?.meta.instrument.name ?? (ws ? "BINANCE WS" : error ? "NO QUOTE" : "—")}
+                    {quote?.meta.instrument.name ?? (ws ? "Binance live" : error ? "No quote" : "—")}
                   </span>
                 </span>
                 <span className={`watch-price ${ws ? "is-ws" : ""}`}>
@@ -120,18 +129,23 @@ export default function Watchlist({
         title={canAdd ? "Search for a crypto pair to add" : "Watchlist limit is 12 pairs"}
       >
         <span aria-hidden="true">{canAdd ? "＋" : "×"}</span>{" "}
-        {canAdd ? "ADD CRYPTO PAIR" : "WATCHLIST FULL · 12"}
+        {canAdd ? "Add crypto pair" : "Watchlist full · 12"}
       </button>
 
       <div className="watch-foot">
-        <span className={`feed-dot ${quotes.error ? "is-error" : ""}`} aria-hidden="true" />
+        <span
+          className={`feed-dot ${quotes.error ? "is-error" : liveCount > 0 ? "is-live" : ""}`}
+          aria-hidden="true"
+        />
         {quotes.error
-          ? "QUOTE FEED UNAVAILABLE"
-          : quotes.loading
-            ? "SYNCING QUOTES"
-            : quotes.retrievedAt
-              ? `SNAPSHOT ${new Date(quotes.retrievedAt).toISOString().slice(11, 16)}Z`
-              : "NO SNAPSHOT"}
+          ? "Quote feed unavailable"
+          : liveCount > 0
+            ? `Live · ${liveCount}/${symbols.length} streams`
+            : quotes.loading
+              ? "Syncing quotes…"
+              : quotes.retrievedAt
+                ? `Quotes · ${new Date(quotes.retrievedAt).toISOString().slice(11, 16)}Z`
+                : "No quotes yet"}
       </div>
     </aside>
   );

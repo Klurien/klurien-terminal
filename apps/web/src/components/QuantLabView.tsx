@@ -36,15 +36,15 @@ function isSupportedCrypto(value: string): boolean {
 }
 
 const MODULES: Array<{ id: LabModule; label: string; note: string }> = [
-  { id: "overview", label: "OVERVIEW", note: "what this lab proves" },
-  { id: "statistics", label: "STATISTICS", note: "distribution · autocorrelation · ADF" },
-  { id: "correlation", label: "CORRELATION", note: "Pearson · Spearman · rolling" },
-  { id: "volatility", label: "VOLATILITY", note: "historical · rolling · regime" },
-  { id: "regression", label: "REGRESSION", note: "OLS · residuals · significance" },
-  { id: "risk", label: "RISK", note: "drawdown · Sharpe · VaR · CVaR" },
-  { id: "backtest", label: "BACKTEST STUDIO", note: "signals · costs · next-open fills" },
-  { id: "strategies", label: "STRATEGY LIBRARY", note: "three transparent templates" },
-  { id: "history", label: "EXPERIMENT HISTORY", note: "pinned lab runs" },
+  { id: "overview", label: "Overview", note: "what this lab proves" },
+  { id: "statistics", label: "Statistics", note: "distribution · autocorrelation · ADF" },
+  { id: "correlation", label: "Correlation", note: "Pearson · Spearman · rolling" },
+  { id: "volatility", label: "Volatility", note: "historical · rolling · regime" },
+  { id: "regression", label: "Regression", note: "OLS · residuals · significance" },
+  { id: "risk", label: "Risk", note: "drawdown · Sharpe · VaR · CVaR" },
+  { id: "backtest", label: "Backtest studio", note: "signals · costs · next-open fills" },
+  { id: "strategies", label: "Strategy library", note: "three transparent templates" },
+  { id: "history", label: "Experiment history", note: "pinned lab runs" },
 ];
 
 const MODULE_DESCRIPTION: Record<Analysis, string> = {
@@ -70,19 +70,19 @@ const STRATEGY_DETAILS: Array<{
 }> = [
   {
     id: "sma_crossover",
-    label: "SMA CROSSOVER",
+    label: "SMA crossover",
     logic: "Long when the fast simple moving average is above the slow simple moving average.",
     parameters: "fast window, slow window",
   },
   {
     id: "momentum",
-    label: "MOMENTUM",
+    label: "Momentum",
     logic: "Long when the current close is above the close from N observations ago.",
     parameters: "lookback",
   },
   {
     id: "mean_reversion",
-    label: "MEAN REVERSION",
+    label: "Mean reversion",
     logic:
       "Enter long when the close falls below the moving average by an entry percentage; exit when it recovers to the average.",
     parameters: "moving-average window, entry percentage",
@@ -90,7 +90,7 @@ const STRATEGY_DETAILS: Array<{
 ];
 
 const DEFAULT_RANGES = ["1mo", "3mo", "6mo", "1y"];
-const CHART_COLORS = ["#c9a86a", "#72a7d8", "#3fbf8f", "#d7a45a", "#e05a5f", "#a78bfa"];
+const CHART_COLORS = ["#4ade9a", "#72a7d8", "#d7a45a", "#e05a5f", "#a78bfa", "#5cc8c2"];
 
 function isAnalysis(value: LabModule): value is Analysis {
   return (ANALYSIS_MODULES as string[]).includes(value);
@@ -368,7 +368,7 @@ function ResultPanel({
         </div>
         <div className="quant-result-actions">
           <button className="workspace-action" onClick={onVerify} disabled={busy}>
-            {busy ? "CHECKING…" : "REPLAY SNAPSHOT"}
+            {busy ? "Checking…" : "Replay snapshot"}
           </button>
           <button className="workspace-action" onClick={onOpenResearch}>
             OPEN IN RESEARCH LOG
@@ -402,7 +402,7 @@ function ResultPanel({
 
       {result.warnings.length > 0 ? (
         <div className="quant-warnings">
-          <span className="provider-section-label">METHOD AND DATA WARNINGS</span>
+          <span className="provider-section-label">Method and data warnings</span>
           {result.warnings.map((warning) => (
             <span key={warning}>{warning}</span>
           ))}
@@ -418,24 +418,24 @@ function ResultPanel({
       ))}
 
       <div className="quant-provenance">
-        <span className="provider-section-label">PROVENANCE</span>
+        <span className="provider-section-label">Provenance</span>
         <div className="quant-provenance-grid">
           <div>
-            <span>ENGINE</span>
+            <span>Engine</span>
             <b>
               {run.engine} v{run.engine_version}
             </b>
           </div>
           <div>
-            <span>RESULT HASH</span>
+            <span>Result hash</span>
             <b title={run.result_hash}>{run.result_hash}</b>
           </div>
           <div>
-            <span>DATASETS</span>
+            <span>Datasets</span>
             <b>{run.sources.length} pinned source{run.sources.length === 1 ? "" : "s"}</b>
           </div>
           <div>
-            <span>VERIFICATION</span>
+            <span>Verification</span>
             <b className={verificationTone(run.verification.status)}>
               {readableStatus(run.verification.status)}
             </b>
@@ -455,7 +455,7 @@ function ResultPanel({
       </div>
 
       <details className="research-report quant-details">
-        <summary>METHODOLOGY, ASSUMPTIONS &amp; REPORT</summary>
+        <summary>Methodology, assumptions &amp; report</summary>
         <pre>{run.report_markdown}</pre>
         <div className="research-assumptions">
           {Object.entries(result.assumptions).map(([key, value]) => (
@@ -666,30 +666,37 @@ export default function QuantLabView({
 
   return (
     <section className="quant-lab-view" aria-label="Quantitative research laboratory">
-      <div className="quant-lab-toolbar">
-        <span className="company-toolbar-label">QUANT LAB</span>
-        <span className="quant-lab-toolbar-note">
-          engine {capabilities?.engine_version ?? "1.0.0"} · daily bars · pinned snapshots ·
-          next-open execution
-        </span>
-      </div>
-
+      <header className="view-head">
+        <div>
+          <h2>Quant Lab</h2>
+          <p>Daily-bar statistics, risk studies and backtests pinned to immutable snapshots.</p>
+        </div>
+        <div className="view-provenance">
+          <div className="provenance-line">
+            <span className="source-pill">Klurien Quant</span>
+            <span>Daily bars · reproducible</span>
+          </div>
+          <span className="provenance-time">
+            Engine {capabilities?.engine_version ?? "1.0.0"} · next-open execution
+          </span>
+        </div>
+      </header>
       {!signedIn ? (
         <div className="company-state">
-          <span className="state-kicker">SIGN-IN REQUIRED</span>
+          <span className="state-kicker">Sign-in required</span>
           <p className="state-title">Quant Lab runs are stored per user and pinned to their data.</p>
           <p className="state-note">
             Sign in to calculate statistics, run a historical simulation and replay the exact
             snapshot later.
           </p>
           <button className="state-action" onClick={onRequestSignIn}>
-            SIGN IN
+            Sign in
           </button>
         </div>
       ) : (
         <div className="quant-lab-grid">
           <aside className="quant-lab-rail" aria-label="Quant Lab modules">
-            <span className="quant-rail-label">RESEARCH MODULES</span>
+            <span className="quant-rail-label">Research modules</span>
             {MODULES.map((item) => (
               <button
                 key={item.id}
@@ -702,7 +709,7 @@ export default function QuantLabView({
               </button>
             ))}
             <div className="quant-rail-note">
-              <b>BOUNDARIES</b>
+              <b>Boundaries</b>
               <span>Daily bars only in v1. Long-only simulation. No survivorship-free universe.</span>
               <span>No new market-data provider, no real-time claim, no fabricated observations.</span>
             </div>
@@ -712,15 +719,18 @@ export default function QuantLabView({
             <div className="quant-module-head">
               <div>
                 <span className="quant-module-kicker">
-                  {isAnalysis(mode) ? "RESEARCH MODULE" : "LAB"}
+                  {isAnalysis(mode) ? "Research module" : "Lab"}
                 </span>
                 <h2>{activeModule.label}</h2>
                 <p>{isAnalysis(mode) ? MODULE_DESCRIPTION[mode] : activeModule.note}</p>
               </div>
-              <span className="quant-module-index">
-                {String(activeIndex + 1).padStart(2, "0")} /{" "}
-                {String(MODULES.length).padStart(2, "0")}
-              </span>
+              <div className="quant-module-index">
+                <span>
+                  {String(activeIndex + 1).padStart(2, "0")} /{" "}
+                  {String(MODULES.length).padStart(2, "0")}
+                </span>
+                <small>engine {capabilities?.engine_version ?? "1.0.0"}</small>
+              </div>
             </div>
 
             {error ? (
@@ -732,7 +742,6 @@ export default function QuantLabView({
             {mode === "overview" ? (
               <div className="quant-overview">
                 <div className="quant-overview-lead">
-                  <span className="state-kicker">REPRODUCIBLE QUANTITATIVE RESEARCH</span>
                   <h3>Calculations you can inspect, replay and challenge.</h3>
                   <p>
                     Every result is computed from an immutable daily bar snapshot, stored with its
@@ -741,10 +750,10 @@ export default function QuantLabView({
                   </p>
                   <div className="quant-overview-actions">
                     <button className="auth-submit" onClick={() => selectModule("statistics")}>
-                      START WITH STATISTICS
+                      Start with statistics
                     </button>
                     <button className="workspace-action" onClick={onOpenResearch}>
-                      OPEN RESEARCH LOG
+                      Open research log
                     </button>
                   </div>
                 </div>
@@ -756,14 +765,14 @@ export default function QuantLabView({
                       onClick={() => selectModule(analysis)}
                     >
                       <span>{String(index + 1).padStart(2, "0")}</span>
-                      <b>{analysis.replaceAll("_", " ").toUpperCase()}</b>
+                      <b>{analysis.replaceAll("_", " ")}</b>
                       <small>{MODULE_DESCRIPTION[analysis]}</small>
                     </button>
                   ))}
                 </div>
                 {recentRuns.length > 0 ? (
                   <div className="quant-overview-history">
-                    <span className="provider-section-label">RECENT LAB RUNS</span>
+                    <span className="provider-section-label">Recent lab runs</span>
                     {recentRuns.slice(0, 3).map((item) => (
                       <button
                         className="quant-history-row"
@@ -784,10 +793,10 @@ export default function QuantLabView({
               <div className="quant-strategy-grid">
                 {STRATEGY_DETAILS.map((item) => (
                   <div className="quant-strategy-card" key={item.id}>
-                    <span className="quant-strategy-tag">TEMPLATE</span>
+                    <span className="quant-strategy-tag">Template</span>
                     <h3>{item.label}</h3>
                     <p>{item.logic}</p>
-                    <span>PARAMETERS · {item.parameters}</span>
+                    <span>Parameters · {item.parameters}</span>
                     <button
                       className="workspace-action"
                       onClick={() => {
@@ -795,12 +804,12 @@ export default function QuantLabView({
                         selectModule("backtest");
                       }}
                     >
-                      USE IN BACKTEST
+                      Use in backtest
                     </button>
                   </div>
                 ))}
                 <div className="quant-strategy-warning">
-                  <b>WHAT THESE TEMPLATES DO NOT DO</b>
+                  <b>What these templates do not do</b>
                   <span>
                     They do not short, use leverage, model dividends, taxes, borrow, liquidity or a
                     survivorship-free universe. They are transparent research baselines, not
@@ -813,9 +822,9 @@ export default function QuantLabView({
             {mode === "history" ? (
               <div className="quant-history">
                 <div className="quant-history-head">
-                  <span>SAVED QUANT LAB RUNS</span>
+                  <span>Saved Quant Lab runs</span>
                   <button className="workspace-action" onClick={onOpenResearch}>
-                    OPEN FULL RESEARCH LOG
+                    Open full research log
                   </button>
                 </div>
                 {recentRuns.length === 0 ? (
@@ -844,7 +853,7 @@ export default function QuantLabView({
                   <div className="quant-form-row">
                     <label className="alert-field quant-field-symbols">
                       <span>
-                        SYMBOLS (1–3{symbolsText.trim() === "" ? ` · EMPTY USES ${symbol}` : ""})
+                        Symbols (1–3{symbolsText.trim() === "" ? ` · empty uses ${symbol}` : ""})
                       </span>
                       <input
                         value={symbolsText}
@@ -854,7 +863,7 @@ export default function QuantLabView({
                       />
                     </label>
                     <label className="alert-field">
-                      <span>RANGE</span>
+                      <span>Range</span>
                       <select value={range} onChange={(event) => setRange(event.target.value)}>
                         {ranges.map((item) => (
                           <option key={item} value={item}>
@@ -865,7 +874,7 @@ export default function QuantLabView({
                     </label>
                     {mode === "correlation" || mode === "volatility" ? (
                       <label className="alert-field">
-                        <span>WINDOW</span>
+                        <span>Window</span>
                         <input
                           type="number"
                           min={5}
@@ -877,7 +886,7 @@ export default function QuantLabView({
                     ) : null}
                     {mode === "regression" ? (
                       <span className="quant-form-hint">
-                        FIRST SYMBOL = DEPENDENT · REMAINING = REGRESSORS
+                        First symbol = dependent · remaining = regressors
                       </span>
                     ) : null}
                   </div>
@@ -885,7 +894,7 @@ export default function QuantLabView({
                   {mode === "backtest" ? (
                     <div className="quant-form-row">
                       <label className="alert-field">
-                        <span>STRATEGY</span>
+                        <span>Strategy</span>
                         <select
                           value={strategy}
                           onChange={(event) => setStrategy(event.target.value)}
@@ -900,7 +909,7 @@ export default function QuantLabView({
                       {strategy === "sma_crossover" ? (
                         <>
                           <label className="alert-field quant-field-small">
-                            <span>FAST</span>
+                            <span>Fast</span>
                             <input
                               type="number"
                               min={2}
@@ -910,7 +919,7 @@ export default function QuantLabView({
                             />
                           </label>
                           <label className="alert-field quant-field-small">
-                            <span>SLOW</span>
+                            <span>Slow</span>
                             <input
                               type="number"
                               min={3}
@@ -923,7 +932,7 @@ export default function QuantLabView({
                       ) : null}
                       {strategy === "momentum" ? (
                         <label className="alert-field quant-field-small">
-                          <span>LOOKBACK</span>
+                          <span>Lookback</span>
                           <input
                             type="number"
                             min={2}
@@ -936,7 +945,7 @@ export default function QuantLabView({
                       {strategy === "mean_reversion" ? (
                         <>
                           <label className="alert-field quant-field-small">
-                            <span>WINDOW</span>
+                            <span>Window</span>
                             <input
                               type="number"
                               min={5}
@@ -946,7 +955,7 @@ export default function QuantLabView({
                             />
                           </label>
                           <label className="alert-field quant-field-small">
-                            <span>ENTRY %</span>
+                            <span>Entry %</span>
                             <input
                               type="number"
                               min={0.1}
@@ -959,7 +968,7 @@ export default function QuantLabView({
                         </>
                       ) : null}
                       <label className="alert-field quant-field-capital">
-                        <span>INITIAL CAPITAL</span>
+                        <span>Initial capital</span>
                         <input
                           type="number"
                           min={1000}
@@ -972,7 +981,7 @@ export default function QuantLabView({
                         />
                       </label>
                       <label className="alert-field quant-field-small">
-                        <span>COST BPS</span>
+                        <span>Cost bps</span>
                         <input
                           type="number"
                           min={0}
@@ -982,7 +991,7 @@ export default function QuantLabView({
                         />
                       </label>
                       <label className="alert-field quant-field-small">
-                        <span>SLIPPAGE BPS</span>
+                        <span>Slippage bps</span>
                         <input
                           type="number"
                           min={0}
@@ -996,7 +1005,7 @@ export default function QuantLabView({
 
                   <div className="quant-form-row">
                     <label className="alert-field quant-field-title">
-                      <span>TITLE (OPTIONAL)</span>
+                      <span>Title (optional)</span>
                       <input
                         value={title}
                         onChange={(event) => setTitle(event.target.value)}
@@ -1004,7 +1013,7 @@ export default function QuantLabView({
                       />
                     </label>
                     <label className="alert-field quant-field-question">
-                      <span>QUESTION (OPTIONAL)</span>
+                      <span>Question (optional)</span>
                       <input
                         value={question}
                         onChange={(event) => setQuestion(event.target.value)}
@@ -1013,7 +1022,7 @@ export default function QuantLabView({
                       />
                     </label>
                     <button className="auth-submit quant-run-button" type="submit" disabled={busy}>
-                      {busy ? "CALCULATING…" : "RUN & SAVE"}
+                      {busy ? "Calculating…" : "Run & save"}
                     </button>
                   </div>
                   <p className="quant-form-footnote">
@@ -1033,14 +1042,14 @@ export default function QuantLabView({
                   />
                 ) : (
                   <div className="quant-empty-result">
-                    <span className="state-kicker">NO RESULT YET</span>
+                    <span className="state-kicker">No result yet</span>
                     <p>
                       Configure an analysis above. The result, tables, chart series, assumptions and
                       provenance will appear here once the run completes and is saved.
                     </p>
                     <span>
-                      {symbolsText.trim() ? `WILL USE ${symbolsText}` : `WILL USE ${symbol}`} ·{" "}
-                      {range} · {mode.toUpperCase()}
+                      {symbolsText.trim() ? `Will use ${symbolsText}` : `Will use ${symbol}`} ·{" "}
+                      {range} · {mode.replaceAll("_", " ")}
                     </span>
                   </div>
                 )}

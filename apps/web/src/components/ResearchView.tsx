@@ -52,7 +52,7 @@ function verificationTone(status: string | null | undefined): string {
 }
 
 function readableStatus(status: string | null | undefined): string {
-  return (status ?? "unverified").replaceAll("_", " ").toUpperCase();
+  return (status ?? "unverified").replaceAll("_", " ");
 }
 
 export default function ResearchView({ symbol, signedIn, onRequestSignIn }: ResearchViewProps) {
@@ -180,30 +180,43 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
 
   return (
     <section className="research-view" aria-label="Research reproducibility log">
-      <div className="research-toolbar">
-        <span className="company-toolbar-label">RESEARCH REPRODUCIBILITY ENGINE</span>
-        <span className="research-toolbar-note">
-          engine {selected?.engine ?? "klurien-quant"} · hashes on every run
-        </span>
-      </div>
-
+      <header className="view-head">
+        <div>
+          <h2>Research log</h2>
+          <p>
+            Reproducible crypto analyses with pinned datasets, assumptions and SHA-256 integrity
+            checks.
+          </p>
+        </div>
+        <div className="view-provenance">
+          <div className="provenance-line">
+            <span className="source-pill">Klurien Quant</span>
+            <span>Engine {selected?.engine ?? "klurien-quant"}</span>
+          </div>
+          <span className="provenance-time">
+            {signedIn
+              ? `${runs.length} saved run${runs.length === 1 ? "" : "s"} · hash on every run`
+              : "Sign in to run and verify analyses"}
+          </span>
+        </div>
+      </header>
       {!signedIn ? (
-        <div className="company-state">
-          <span className="state-kicker">SIGN-IN REQUIRED</span>
+        <div className="company-state research-signin">
+          <span className="state-kicker">Sign-in required</span>
           <p className="state-title">Research runs are stored per user.</p>
           <p className="state-note">
             Sign in to run reproducible analyses, revisit past results and verify them against fresh
             data.
           </p>
           <button className="state-action" onClick={onRequestSignIn}>
-            SIGN IN
+            Sign in
           </button>
         </div>
       ) : (
         <>
           <form className="research-form" onSubmit={createRun}>
             <label className="alert-field research-field-symbols">
-              <span>SYMBOLS (MAX 3)</span>
+              <span>Symbols (max 3)</span>
               <input
                 value={symbolsText}
                 onChange={(event) => setSymbolsText(event.target.value.toUpperCase())}
@@ -212,7 +225,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
               />
             </label>
             <label className="alert-field">
-              <span>RANGE</span>
+              <span>Range</span>
               <select value={range} onChange={(event) => setRange(event.target.value)}>
                 {RANGES.map((item) => (
                   <option key={item} value={item}>
@@ -222,11 +235,11 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
               </select>
             </label>
             <label className="alert-field research-field-title">
-              <span>TITLE (OPTIONAL)</span>
+              <span>Title (optional)</span>
               <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} />
             </label>
             <label className="alert-field research-field-question">
-              <span>QUESTION (OPTIONAL)</span>
+              <span>Question (optional)</span>
               <input
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
@@ -235,7 +248,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
               />
             </label>
             <button className="auth-submit" type="submit" disabled={busy}>
-              {busy ? "RUNNING…" : "RUN ANALYSIS"}
+              {busy ? "Running…" : "Run analysis"}
             </button>
           </form>
 
@@ -248,8 +261,10 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
           <div className="research-columns">
             <div className="research-list-column">
               <div className="alert-column-head">
-                <span>SAVED RUNS</span>
-                <span>{runs.length}</span>
+                <span>Saved runs</span>
+                <span>
+                  {runs.length} · engine {selected?.engine ?? "klurien-quant"}
+                </span>
               </div>
               <div className="research-run-list">
                 {runs.length === 0 ? (
@@ -272,7 +287,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       <span
                         className={`research-run-status ${verificationTone(run.verification.status)}`}
                       >
-                        {run.verification.status?.toUpperCase() ?? "UNVERIFIED"}
+                        {(run.verification.status ?? "unverified").replaceAll("_", " ")}
                       </span>
                     </button>
                   ))
@@ -299,7 +314,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           disabled={busy}
                           title="Recompute the stored result hash and check recorded source hashes; no SEC refetch"
                         >
-                          {busy ? "CHECKING…" : "VERIFY INTEGRITY"}
+                          {busy ? "Checking…" : "Verify integrity"}
                         </button>
                       ) : (
                         <>
@@ -309,7 +324,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                             disabled={busy}
                             title="Recompute from the pinned snapshot only; no provider calls"
                           >
-                            {busy ? "CHECKING…" : "REPLAY SNAPSHOT"}
+                            {busy ? "Checking…" : "Replay snapshot"}
                           </button>
                           <button
                             className="workspace-action"
@@ -317,7 +332,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                             disabled={busy}
                             title="Replay the snapshot and compare it with freshly fetched data"
                           >
-                            {busy ? "CHECKING…" : "CHECK LIVE"}
+                            {busy ? "Checking…" : "Check live"}
                           </button>
                         </>
                       )}
@@ -326,26 +341,26 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
 
                   {verification ? (
                     <div className={`research-verification ${verificationTone(verification.status)}`}>
-                      <b>OVERALL: {readableStatus(verification.status)}</b>
+                      <b>Overall: {readableStatus(verification.status)}</b>
                       {verification.integrity ? (
                         <>
                           <span>
-                            STORED RESULT:{" "}
+                            Stored result:{" "}
                             {verification.integrity.recomputed_result_hash ===
                             verification.integrity.expected_result_hash
-                              ? "HASH MATCHES"
-                              : "HASH MISMATCH"}{" "}
+                              ? "hash matches"
+                              : "hash mismatch"}{" "}
                             · {verification.integrity.recomputed_result_hash.slice(0, 26)}…
                           </span>
                           <span>
-                            RECORDED SOURCES: {verification.integrity.sources.length} ·{" "}
-                            {verification.integrity.missing_source_hashes.length} UNMATCHED
+                            Recorded sources: {verification.integrity.sources.length} ·{" "}
+                            {verification.integrity.missing_source_hashes.length} unmatched
                           </span>
                         </>
                       ) : null}
                       {verification.snapshot ? (
                         <span>
-                          SNAPSHOT REPLAY: {readableStatus(verification.snapshot.status)} ·{" "}
+                          Snapshot replay: {readableStatus(verification.snapshot.status)} ·{" "}
                           {verification.snapshot.recomputed_result_hash
                             ? `${verification.snapshot.recomputed_result_hash.slice(0, 26)}…`
                             : "no recomputed hash"}
@@ -353,7 +368,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       ) : null}
                       {verification.live ? (
                         <span>
-                          LIVE DATA: {readableStatus(verification.live.status)}
+                          Live data: {readableStatus(verification.live.status)}
                           {verification.live.detail ? ` · ${verification.live.detail}` : ""}
                         </span>
                       ) : null}
@@ -363,7 +378,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           <span key={`${check.symbol}-${check.bar_set_id ?? "none"}`}>
                             {check.symbol} · snapshot{" "}
                             {check.bar_set_id != null ? `#${check.bar_set_id}` : "missing"} ·{" "}
-                            {check.match ? "hash match" : "HASH MISMATCH"}
+                            {check.match ? "hash match" : "Hash mismatch"}
                             {check.detail ? ` · ${check.detail}` : ""}
                           </span>
                         ),
@@ -373,17 +388,17 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
 
                   <div className="research-facts">
                     <div>
-                      <span>ENGINE</span>
+                      <span>Engine</span>
                       <b>
                         {selected.engine} v{selected.engine_version}
                       </b>
                     </div>
                     <div>
-                      <span>MODEL</span>
+                      <span>Model</span>
                       <b>{selected.model.name ?? "deterministic (no model)"}</b>
                     </div>
                     <div>
-                      <span>{companyResult ? "PERIOD / LIMIT" : "INTERVAL / RANGE"}</span>
+                      <span>{companyResult ? "Period / limit" : "Interval / range"}</span>
                       <b>
                         {companyResult
                           ? `${companyResult.period} / ${companyResult.limit}`
@@ -391,13 +406,13 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       </b>
                     </div>
                     <div>
-                      <span>RESULT HASH</span>
+                      <span>Result hash</span>
                       <b title={selected.result_hash}>{selected.result_hash.slice(0, 24)}…</b>
                     </div>
                   </div>
 
                   <div className="research-datasets">
-                    <span className="provider-section-label">DATASETS CONSUMED</span>
+                    <span className="provider-section-label">Datasets consumed</span>
                     {selected.sources.map((source) => (
                       <div className="research-dataset" key={source.label}>
                         <span>{source.label}</span>
@@ -415,7 +430,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                     <div className="research-company-report">
                       <div className="research-facts">
                         <div>
-                          <span>COMPARABILITY</span>
+                          <span>Comparability</span>
                           <b>
                             {companyResult.comparability.status
                               .replaceAll("_", " ")
@@ -423,7 +438,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           </b>
                         </div>
                         <div>
-                          <span>RATIO ENGINE</span>
+                          <span>Ratio engine</span>
                           <b>
                             {companyResult.ratio_engine?.version
                               ? `v${companyResult.ratio_engine.version}`
@@ -431,7 +446,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           </b>
                         </div>
                         <div>
-                          <span>MISSING VALUES</span>
+                          <span>Missing values</span>
                           <b>
                             {String(
                               selected.assumptions.missing_values ?? "not_filled",
@@ -439,7 +454,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           </b>
                         </div>
                         <div>
-                          <span>ACCOUNTING</span>
+                          <span>Accounting</span>
                           <b>{companyResult.comparability.accounting_standard ?? "—"}</b>
                         </div>
                       </div>
@@ -451,7 +466,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         </div>
                       ) : null}
                       <div className="research-datasets">
-                        <span className="provider-section-label">COMPANIES PINNED</span>
+                        <span className="provider-section-label">Companies pinned</span>
                         {companyResult.companies.map((company) => (
                           <div className="research-dataset" key={company.symbol}>
                             <span>{company.symbol}</span>
@@ -481,7 +496,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       </div>
                       {labResult.warnings.length > 0 ? (
                         <div className="quant-warnings">
-                          <span className="provider-section-label">METHOD AND DATA WARNINGS</span>
+                          <span className="provider-section-label">Method and data warnings</span>
                           {labResult.warnings.map((warning) => (
                             <span key={warning}>{warning}</span>
                           ))}
@@ -494,7 +509,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         <LabTable key={table.title} table={table} />
                       ))}
                       <details className="research-report quant-details">
-                        <summary>METHODOLOGY &amp; CALCULATIONS</summary>
+                        <summary>Methodology &amp; calculations</summary>
                         <div className="research-assumptions">
                           {Object.entries(labResult.assumptions).map(([key, value]) => (
                             <span key={key}>
@@ -519,12 +534,12 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                         <table className="company-table">
                           <thead>
                             <tr>
-                              <th scope="col">SYMBOL</th>
-                              <th scope="col">OBS</th>
-                              <th scope="col">CUM.</th>
-                              <th scope="col">ANN. VOL</th>
-                              <th scope="col">SHARPE</th>
-                              <th scope="col">MAX DD</th>
+                              <th scope="col">Symbol</th>
+                              <th scope="col">Obs</th>
+                              <th scope="col">Cum.</th>
+                              <th scope="col">Ann. vol</th>
+                              <th scope="col">Sharpe</th>
+                              <th scope="col">Max DD</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -549,13 +564,13 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                           <table className="company-table">
                             <thead>
                               <tr>
-                                <th scope="col">RISK</th>
-                                <th scope="col">SORTINO</th>
-                                <th scope="col">DOWNSIDE DEV</th>
-                                <th scope="col">VAR 95</th>
-                                <th scope="col">CVAR 95</th>
-                                <th scope="col">WIN RATE</th>
-                                <th scope="col">MAX DD DAYS</th>
+                                <th scope="col">Risk</th>
+                                <th scope="col">Sortino</th>
+                                <th scope="col">Downside dev</th>
+                                <th scope="col">VaR 95</th>
+                                <th scope="col">CVaR 95</th>
+                                <th scope="col">Win rate</th>
+                                <th scope="col">Max DD days</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -586,7 +601,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
                       ) : null}
 
                       <details className="research-report">
-                        <summary>REPORT &amp; ASSUMPTIONS</summary>
+                        <summary>Report &amp; assumptions</summary>
                         <pre>{selected.report_markdown}</pre>
                         <div className="research-assumptions">
                           {Object.entries(result.assumptions).map(([key, value]) => (

@@ -101,7 +101,7 @@ function money(value: string | number | null | undefined): string {
 }
 
 function sideLabel(side: string): string {
-  return side === "B" ? "BUY" : side === "A" ? "SELL" : side;
+  return side === "B" ? "Buy" : side === "A" ? "Sell" : side;
 }
 
 function errorMessage(error: unknown): string {
@@ -318,26 +318,29 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
   return (
     <section className="wallet-view" aria-label="Wallet and account">
-      <header className="overview-head">
+      <header className="view-head">
         <div>
-          <span className="state-kicker">NON-CUSTODIAL WALLET &amp; ACCOUNT</span>
           <h2>Wallet</h2>
           <p>
-            Verify wallet ownership, inspect public Hyperliquid accounts and review positions. Klurien
-            never holds funds or keys.
+            Verify wallet ownership, inspect public Hyperliquid accounts and review positions.
+            Klurien never holds funds or keys.
           </p>
         </div>
-        <div className="overview-source">
-          <span>ACCOUNT SOURCE</span>
-          <b>Hyperliquid</b>
-          <small>{validAddress ? `${networkLabel} · public info` : "no address loaded"}</small>
+        <div className="view-provenance">
+          <div className="provenance-line">
+            <span className="source-pill">Hyperliquid</span>
+            <span>Public info · read-only</span>
+          </div>
+          <span className="provenance-time">
+            {validAddress ? `${networkLabel} · ${address.slice(0, 6)}…${address.slice(-4)}` : "No address loaded"}
+          </span>
         </div>
       </header>
 
       <section className="wallet-section wallet-links-section" aria-label="Verified wallet links">
         <div className="wallet-section-head">
           <h3>Verified wallet links</h3>
-          <span className="wallet-chip">NON-CUSTODIAL</span>
+          <span className="wallet-chip">Non-custodial</span>
         </div>
         <p className="overview-muted">
           Linking proves you control a public address by signing a single-use message. It is not
@@ -347,33 +350,33 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
         {!signedIn ? (
           <div className="wallet-signin">
-            <span className="state-kicker">SIGN-IN REQUIRED</span>
+            <b className="inline-kicker">Sign in required</b>
             <p>
               Sign in to link a wallet for testnet execution and saved account workflows. The
               read-only address inspector below works without signing in.
             </p>
             <button className="state-action" onClick={onRequestSignIn}>
-              SIGN IN
+              Sign in
             </button>
           </div>
         ) : (
           <>
             {linkError ? (
               <div className="overview-error" role="alert">
-                <b>WALLET LINK ERROR</b>
+                <b>Wallet link error</b>
                 <span>{linkError}</span>
               </div>
             ) : null}
             {linkSuccess ? (
               <div className="wallet-success" role="status">
-                <b>WALLET LINK UPDATED</b>
+                <b>Wallet link updated</b>
                 <span>{linkSuccess}</span>
               </div>
             ) : null}
 
             <div className="wallet-link-form">
               <label>
-                <span>OPTIONAL LABEL</span>
+                <span>Optional label</span>
                 <input
                   value={labelInput}
                   onChange={(event) => setLabelInput(event.target.value)}
@@ -387,7 +390,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                 onClick={linkBrowserWallet}
                 disabled={linkBusy}
               >
-                {linkBusy ? "WAITING FOR WALLET SIGNATURE…" : "CONNECT & VERIFY WALLET"}
+                {linkBusy ? "Waiting for wallet signature…" : "Connect & verify wallet"}
               </button>
             </div>
             <p className="wallet-disclosure">
@@ -398,7 +401,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
             {walletsError && !walletsLoaded ? (
               <div className="overview-error" role="alert">
-                <b>WALLET LINKS UNAVAILABLE</b>
+                <b>Wallet links unavailable</b>
                 <span>{walletsError}</span>
                 <button
                   className="workspace-action"
@@ -407,11 +410,11 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                     void refreshWallets();
                   }}
                 >
-                  RETRY
+                  Retry
                 </button>
               </div>
             ) : !walletsLoaded ? (
-              <p className="overview-muted wallet-links-state">READING VERIFIED WALLET LINKS…</p>
+              <p className="overview-muted wallet-links-state">Reading verified wallet links…</p>
             ) : wallets.length === 0 ? (
               <p className="overview-muted wallet-links-state">
                 No wallets linked yet. Connect an EVM browser wallet above to prove ownership of its
@@ -425,12 +428,12 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                       <b>{wallet.label || "Linked wallet"}</b>
                       <code>{wallet.address}</code>
                       <small>
-                        chain {wallet.chain_id} · verified {formatUtc(wallet.verified_at)} ·{" "}
+                        Chain {wallet.chain_id} · verified {formatUtc(wallet.verified_at)} ·{" "}
                         {wallet.verification.method}
                       </small>
                       <small>
-                        private key stored: {wallet.verification.private_key_stored ? "YES" : "NO"} ·
-                        signature stored: {wallet.verification.signature_stored ? "YES" : "NO"}
+                        Private key stored: {wallet.verification.private_key_stored ? "yes" : "no"} ·
+                        signature stored: {wallet.verification.signature_stored ? "yes" : "no"}
                       </small>
                     </div>
                     <div className="wallet-link-actions">
@@ -441,14 +444,14 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                             onClick={() => void revokeWallet(wallet.id)}
                             disabled={revokeBusyId === wallet.id}
                           >
-                            {revokeBusyId === wallet.id ? "REVOKING…" : "CONFIRM REVOKE"}
+                            {revokeBusyId === wallet.id ? "Revoking…" : "Confirm revoke"}
                           </button>
                           <button
                             className="workspace-action"
                             onClick={() => setPendingRevoke(null)}
                             disabled={revokeBusyId === wallet.id}
                           >
-                            KEEP
+                            Keep
                           </button>
                         </>
                       ) : (
@@ -456,7 +459,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                           className="workspace-action is-danger"
                           onClick={() => setPendingRevoke(wallet.id)}
                         >
-                          REVOKE
+                          Revoke
                         </button>
                       )}
                     </div>
@@ -484,14 +487,14 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
               onClick={() => setNetwork("mainnet")}
               aria-pressed={network === "mainnet"}
             >
-              MAINNET
+              Mainnet
             </button>
             <button
               className={network === "testnet" ? "is-active" : ""}
               onClick={() => setNetwork("testnet")}
               aria-pressed={network === "testnet"}
             >
-              TESTNET
+              Testnet
             </button>
           </div>
         </div>
@@ -505,7 +508,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
         <div className="wallet-connect">
           <label>
-            <span>PUBLIC ADDRESS · {network.toUpperCase()}</span>
+            <span>Public address · {network === "mainnet" ? "Mainnet" : "Testnet"}</span>
             <input
               value={input}
               onChange={(event) => setInput(event.target.value.trim())}
@@ -515,12 +518,12 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
             />
           </label>
           <button className="workspace-action" onClick={loadAddress}>
-            LOAD ADDRESS
+            Load address
           </button>
           <button className="workspace-action" onClick={() => void connectAddress()}>
-            USE BROWSER ADDRESS
+            Use browser address
           </button>
-          <span className="wallet-connect-note">ADDRESS ONLY · NO SIGNATURE REQUEST</span>
+          <span className="wallet-connect-note">Address only · no signature request</span>
         </div>
 
         {network === "testnet" ? (
@@ -539,13 +542,13 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
         {message ? (
           <div className="overview-error" role="alert">
-            <b>WALLET MESSAGE</b>
+            <b>Wallet message</b>
             <span>{message}</span>
           </div>
         ) : null}
 
         <div className="wallet-lock">
-          <b>MAINNET EXECUTION GATED · OWNER AUTHORIZATION REQUIRED</b>
+          <b>Mainnet execution gated · owner authorization required</b>
           <span>
             This view only reads public accounts and verifies ownership. Testnet limit and market
             orders are previewed and signed in the Trade workspace with your browser wallet.
@@ -556,7 +559,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
         {!validAddress ? (
           <div className="wallet-empty">
-            <span className="state-kicker">NO WALLET LOADED</span>
+            <b className="inline-kicker">No wallet loaded</b>
             <p>
               Link a browser wallet above for verified testnet access, or paste any 0x address to
               inspect public positions. Klurien never asks for a seed phrase or private key.
@@ -564,7 +567,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           </div>
         ) : loading ? (
           <div className="wallet-empty">
-            <span className="state-kicker">READING PUBLIC ACCOUNT</span>
+            <b className="inline-kicker">Reading public account</b>
             <p>
               Fetching Hyperliquid {network} account state, open orders and recent fills from the
               public info endpoint.
@@ -572,7 +575,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           </div>
         ) : current?.error ? (
           <div className="overview-error" role="alert">
-            <b>ACCOUNT UNAVAILABLE</b>
+            <b>Account unavailable</b>
             <span>{current.error}</span>
             <small>Endpoint: {inspectorEndpoint}</small>
           </div>
@@ -588,12 +591,12 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
             <div className="overview-stats">
               {[
-                ["ACCOUNT VALUE", money(current?.state?.marginSummary.accountValue)],
-                ["WITHDRAWABLE", money(current?.state?.withdrawable)],
-                ["MARGIN USED", money(current?.state?.crossMarginSummary.totalMarginUsed)],
-                ["MAINTENANCE", money(current?.state?.crossMaintenanceMarginUsed)],
-                ["UNREALIZED PNL", money(unrealized)],
-                ["POSITIONS", String(positions.length)],
+                ["Account value", money(current?.state?.marginSummary.accountValue)],
+                ["Withdrawable", money(current?.state?.withdrawable)],
+                ["Margin used", money(current?.state?.crossMarginSummary.totalMarginUsed)],
+                ["Maintenance", money(current?.state?.crossMaintenanceMarginUsed)],
+                ["Unrealized PnL", money(unrealized)],
+                ["Positions", String(positions.length)],
               ].map(([label, value]) => (
                 <article className="overview-stat" key={label}>
                   <span>{label}</span>
@@ -614,15 +617,15 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                   <table className="market-table">
                     <thead>
                       <tr>
-                        <th>COIN</th>
-                        <th>SIDE</th>
-                        <th className="is-numeric">SIZE</th>
-                        <th className="is-numeric">ENTRY</th>
-                        <th className="is-numeric">VALUE</th>
-                        <th className="is-numeric">UPNL</th>
+                        <th>Coin</th>
+                        <th>Side</th>
+                        <th className="is-numeric">Size</th>
+                        <th className="is-numeric">Entry</th>
+                        <th className="is-numeric">Value</th>
+                        <th className="is-numeric">uPnL</th>
                         <th className="is-numeric">ROE</th>
-                        <th className="is-numeric">LEVERAGE</th>
-                        <th className="is-numeric">LIQ.</th>
+                        <th className="is-numeric">Leverage</th>
+                        <th className="is-numeric">Liq.</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -632,7 +635,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                           <tr className="market-row" key={position.coin}>
                             <td>{position.coin}</td>
                             <td className={size >= 0 ? "value-up" : "value-down"}>
-                              {size >= 0 ? "LONG" : "SHORT"}
+                              {size >= 0 ? "Long" : "Short"}
                             </td>
                             <td className="is-numeric">{Math.abs(size)}</td>
                             <td className="is-numeric">
@@ -676,11 +679,11 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                     <table className="market-table">
                       <thead>
                         <tr>
-                          <th>COIN</th>
-                          <th>SIDE</th>
-                          <th className="is-numeric">SIZE</th>
-                          <th className="is-numeric">LIMIT</th>
-                          <th>PLACED</th>
+                          <th>Coin</th>
+                          <th>Side</th>
+                          <th className="is-numeric">Size</th>
+                          <th className="is-numeric">Limit</th>
+                          <th>Placed</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -712,12 +715,12 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                     <table className="market-table">
                       <thead>
                         <tr>
-                          <th>COIN</th>
-                          <th>DIRECTION</th>
-                          <th className="is-numeric">SIZE</th>
-                          <th className="is-numeric">PRICE</th>
-                          <th className="is-numeric">CLOSED PNL</th>
-                          <th>FEE</th>
+                          <th>Coin</th>
+                          <th>Direction</th>
+                          <th className="is-numeric">Size</th>
+                          <th className="is-numeric">Price</th>
+                          <th className="is-numeric">Closed PnL</th>
+                          <th>Fee</th>
                         </tr>
                       </thead>
                       <tbody>

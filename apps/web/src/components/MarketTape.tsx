@@ -22,7 +22,7 @@ export default function MarketTape({
   const now = useNow(5_000);
   return (
     <div className="market-tape" aria-label="Crypto tape">
-      <span className="tape-title">CRYPTO</span>
+      <span className="tape-title">Crypto</span>
       <div className="tape-items">
         {symbols.map((symbol) => {
           const key = symbol.toUpperCase();
@@ -39,7 +39,7 @@ export default function MarketTape({
               onClick={() => onSelect(symbol)}
               title={`Focus ${symbol}`}
             >
-              <span className="tape-symbol">{symbol}</span>
+              <span className="tape-symbol">{symbol.replace("-USD", "")}</span>
               <span className={`tape-price ${ws ? "is-ws" : tone}`}>
                 {price != null ? formatPrice(price, quote?.meta.units ?? "price") : "…"}
               </span>

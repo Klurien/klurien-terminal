@@ -51,23 +51,23 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
       onClose={onClose}
     >
       <div className="command-head">
-        <span className="command-kicker">ASSET RESEARCH</span>
+        <span className="command-kicker">Asset research</span>
         <button className="command-close" onClick={onClose} aria-label="Close asset detail">
-          ESC
+          Esc ×
         </button>
       </div>
 
       {asset.loading ? (
         <div className="asset-drawer-loading">
-          <span className="state-kicker">LOADING ASSET</span>
+          <span className="state-kicker">Loading asset</span>
           <p>Fetching identity, market data and description from the aggregate source.</p>
         </div>
       ) : asset.error ? (
         <div className="overview-error" role="alert">
-          <b>ASSET UNAVAILABLE</b>
+          <b>Asset unavailable</b>
           <span>{asset.error}</span>
           <button className="workspace-action" onClick={asset.reload}>
-            RETRY
+            Retry
           </button>
         </div>
       ) : data ? (
@@ -76,7 +76,7 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
             <span className="asset-avatar is-large">{(data.symbol ?? "?").slice(0, 3)}</span>
             <div>
               <span className="state-kicker">
-                {data.market_cap_rank ? `RANK #${data.market_cap_rank}` : "UNRANKED"}
+                {data.market_cap_rank ? `Rank #${data.market_cap_rank}` : "Unranked"}
               </span>
               <h2>{data.name}</h2>
               <p>{data.symbol} · {data.categories.slice(0, 3).join(" · ")}</p>
@@ -84,7 +84,7 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
             <div className="asset-detail-actions">
               {chartSymbol ? (
                 <button className="workspace-action" onClick={() => onOpenChart(chartSymbol)}>
-                  OPEN CHART
+                  Open chart
                 </button>
               ) : null}
               <a
@@ -93,7 +93,7 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
                 target="_blank"
                 rel="noreferrer noopener"
               >
-                SOURCE
+                Source
               </a>
             </div>
           </header>
@@ -114,18 +114,18 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
 
           <div className="asset-detail-stats">
             {[
-              ["1H", formatPct(market?.price_change_pct_1h)],
-              ["7D", formatPct(market?.price_change_pct_7d)],
-              ["30D", formatPct(market?.price_change_pct_30d)],
-              ["1Y", formatPct(market?.price_change_pct_1y)],
-              ["MARKET CAP", money(market?.market_cap)],
-              ["VOLUME 24H", money(market?.total_volume)],
+              ["1h", formatPct(market?.price_change_pct_1h)],
+              ["7d", formatPct(market?.price_change_pct_7d)],
+              ["30d", formatPct(market?.price_change_pct_30d)],
+              ["1y", formatPct(market?.price_change_pct_1y)],
+              ["Market cap", money(market?.market_cap)],
+              ["Volume 24h", money(market?.total_volume)],
               ["ATH", formatPrice(market?.ath, "price")],
               ["ATL", formatPrice(market?.atl, "price")],
-              ["CIRCULATING", market?.circulating_supply != null ? formatCompact(market.circulating_supply) : "—"],
-              ["TOTAL SUPPLY", market?.total_supply != null ? formatCompact(market.total_supply) : "—"],
-              ["MAX SUPPLY", market?.max_supply != null ? formatCompact(market.max_supply) : "—"],
-              ["UPDATED", formatUtc(market?.last_updated)],
+              ["Circulating supply", market?.circulating_supply != null ? formatCompact(market.circulating_supply) : "—"],
+              ["Total supply", market?.total_supply != null ? formatCompact(market.total_supply) : "—"],
+              ["Max supply", market?.max_supply != null ? formatCompact(market.max_supply) : "—"],
+              ["Updated", formatUtc(market?.last_updated)],
             ].map(([label, value]) => (
               <div key={label}>
                 <span>{label}</span>
@@ -135,23 +135,23 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
           </div>
 
           <div className="asset-detail-spark">
-            <span className="provider-section-label">7-DAY PRICE</span>
+            <span className="provider-section-label">7-day price</span>
             <Sparkline values={sparkline} width={520} height={90} />
           </div>
 
           {data.description ? (
             <section className="asset-detail-about">
-              <span className="provider-section-label">ABOUT</span>
+              <span className="provider-section-label">About</span>
               <p>{data.description}</p>
             </section>
           ) : null}
 
           <div className="asset-detail-links">
             {[
-              ["WEBSITE", data.links.homepage],
-              ["WHITEPAPER", data.links.whitepaper],
-              ["EXPLORER", data.links.blockchain_site],
-              ["REDDIT", data.links.subreddit],
+              ["Website", data.links.homepage],
+              ["Whitepaper", data.links.whitepaper],
+              ["Explorer", data.links.blockchain_site],
+              ["Reddit", data.links.subreddit],
               [
                 "X",
                 data.links.twitter ? `https://x.com/${data.links.twitter}` : null,

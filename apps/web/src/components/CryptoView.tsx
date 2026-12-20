@@ -20,8 +20,18 @@ import {
 } from "@/lib/hooks";
 import type { CryptoCatalogAsset } from "@/lib/types";
 
+const STATUS_TEXT: Record<VenueStatus, string> = {
+  connected: "Connected",
+  connecting: "Connecting",
+  reconnecting: "Reconnecting",
+  unavailable: "Unavailable",
+  idle: "Idle",
+  not_listed: "Not listed",
+  stale: "Stale",
+};
+
 function statusLabel(status: VenueStatus): string {
-  return status.replaceAll("_", " ").toUpperCase();
+  return STATUS_TEXT[status] ?? status.replaceAll("_", " ").replace(/^\w/, (char) => char.toUpperCase());
 }
 
 function venueTone(status: VenueStatus): string {
@@ -37,8 +47,16 @@ function effectiveVenueStatus(status: VenueStatus, at: number | null, now: numbe
 }
 
 function ageLabel(at: number | null): string {
-  if (!at) return "NO TIMESTAMP";
-  return formatUtc(new Date(at).toISOString());
+  if (!at) return "No timestamp";
+  return `${new Date(at).toISOString().slice(11, 19)}Z`;
+}
+
+function formatBookQty(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  if (value >= 1000) return formatCompact(value);
+  if (value >= 1) return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (value >= 0.01) return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  return value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
 
 const PRIORITY_SYMBOLS = [
@@ -83,14 +101,14 @@ function CryptoOrderBook({
     <div className="crypto-book">
       <div className="crypto-book-head">
         <div>
-          <span className="provider-section-label">BINANCE USDT ORDER BOOK</span>
+          <span className="provider-section-label">Binance USDT order book</span>
           <p>Top 20 levels · 100 ms public depth stream · not a USD book</p>
         </div>
         <div className="crypto-book-meta">
           <span className={book.status === "connected" ? "value-up" : "value-warn"}>
             {statusLabel(book.status)}
           </span>
-          <span>{imbalance != null ? `${imbalance.toFixed(1)}% bid` : "NO IMBALANCE"}</span>
+          <span>{imbalance != null ? `${imbalance.toFixed(1)}% bid` : "No imbalance"}</span>
           <span>{ageLabel(book.at)}</span>
         </div>
       </div>
@@ -104,17 +122,17 @@ function CryptoOrderBook({
       ) : (
         <div className="crypto-ladder">
           <div className="crypto-ladder-head">
-            <span>PRICE</span>
-            <span>SIZE</span>
-            <span>TOTAL</span>
+            <span>Price</span>
+            <span>Size</span>
+            <span>Total</span>
           </div>
           <div className="crypto-ladder-side is-asks">
             {[...book.asks].reverse().map((level) => (
               <div className="crypto-book-row is-ask" key={`ask-${level.price}`}>
                 <i style={{ width: `${(level.total / maxDepth) * 100}%` }} />
                 <span>{formatPrice(level.price)}</span>
-                <span>{formatCompact(level.size)}</span>
-                <span>{formatCompact(level.total)}</span>
+                <span>{formatBookQty(level.size)}</span>
+                <span>{formatBookQty(level.total)}</span>
               </div>
             ))}
           </div>
@@ -123,7 +141,7 @@ function CryptoOrderBook({
             <span>
               {bookBestAsk != null && bookBestBid != null
                 ? `${formatPrice(bookBestAsk - bookBestBid)} USDT spread`
-                : "no two-sided Binance book"}
+                : "No two-sided Binance book"}
             </span>
           </div>
           <div className="crypto-ladder-side is-bids">
@@ -131,8 +149,8 @@ function CryptoOrderBook({
               <div className="crypto-book-row is-bid" key={`bid-${level.price}`}>
                 <i style={{ width: `${(level.total / maxDepth) * 100}%` }} />
                 <span>{formatPrice(level.price)}</span>
-                <span>{formatCompact(level.size)}</span>
-                <span>{formatCompact(level.total)}</span>
+                <span>{formatBookQty(level.size)}</span>
+                <span>{formatBookQty(level.total)}</span>
               </div>
             ))}
           </div>
@@ -148,7 +166,7 @@ function HyperliquidContext({ symbol, coin }: { symbol: string; coin?: string })
     <div className="crypto-hyper">
       <div className="crypto-book-head">
         <div>
-          <span className="provider-section-label">HYPERLIQUID PERP CONTEXT</span>
+          <span className="provider-section-label">Hyperliquid perp context</span>
           <p>Public info endpoint + allMids stream · read-only · perp, not spot</p>
         </div>
         <div className="crypto-book-meta">
@@ -160,19 +178,19 @@ function HyperliquidContext({ symbol, coin }: { symbol: string; coin?: string })
       </div>
       <div className="crypto-hyper-grid">
         <div>
-          <span>MID</span>
+          <span>Mid</span>
           <b>{hyperliquid.mid != null ? formatPrice(hyperliquid.mid) : "—"}</b>
         </div>
         <div>
-          <span>MARK</span>
+          <span>Mark</span>
           <b>{hyperliquid.mark != null ? formatPrice(hyperliquid.mark) : "—"}</b>
         </div>
         <div>
-          <span>ORACLE</span>
+          <span>Oracle</span>
           <b>{hyperliquid.oracle != null ? formatPrice(hyperliquid.oracle) : "—"}</b>
         </div>
         <div>
-          <span>FUNDING</span>
+          <span>Funding</span>
           <b>
             {hyperliquid.funding != null
               ? `${(hyperliquid.funding * 100).toFixed(4)}%`
@@ -180,7 +198,7 @@ function HyperliquidContext({ symbol, coin }: { symbol: string; coin?: string })
           </b>
         </div>
         <div>
-          <span>OPEN INTEREST</span>
+          <span>Open interest</span>
           <b>
             {hyperliquid.openInterest != null
               ? `${formatCompact(hyperliquid.openInterest)} ${symbol.replace("-USD", "")}`
@@ -188,7 +206,7 @@ function HyperliquidContext({ symbol, coin }: { symbol: string; coin?: string })
           </b>
         </div>
         <div>
-          <span>24H NOTIONAL</span>
+          <span>24h notional</span>
           <b>{hyperliquid.dayVolume != null ? formatCompact(hyperliquid.dayVolume) : "—"}</b>
         </div>
       </div>
@@ -328,119 +346,113 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
 
   return (
     <section className="crypto-desk" aria-label="Crypto desk">
-      <div className="crypto-toolbar">
-        <span className="company-toolbar-label">CRYPTO DESK</span>
-        <span className="crypto-toolbar-note">
-          PUBLIC EXCHANGE WEBSOCKETS · NO KEYS · SPOT · VENUE-LEVEL TRUTH
-        </span>
-      </div>
+      <div className="crypto-controls">
+        <div className="crypto-symbol-strip" role="group" aria-label="Crypto asset">
+          {quickAssets.map((item) => (
+            <button
+              key={item.symbol}
+              className={`crypto-symbol ${symbol === item.symbol ? "is-active" : ""}`}
+              onClick={() => onSymbolChange(item.symbol)}
+              aria-pressed={symbol === item.symbol}
+              title={item.symbol}
+            >
+              {item.base}
+            </button>
+          ))}
+        </div>
 
-      <div className="crypto-symbol-strip" role="group" aria-label="Crypto asset">
-        {quickAssets.map((item) => (
+        <div className="crypto-market-search">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value.toUpperCase())}
+            placeholder={`Search ${assets.length} markets`}
+            aria-label="Search all crypto markets"
+            spellCheck={false}
+          />
           <button
-            key={item.symbol}
-            className={`crypto-symbol ${symbol === item.symbol ? "is-active" : ""}`}
-            onClick={() => onSymbolChange(item.symbol)}
-            aria-pressed={symbol === item.symbol}
+            type="button"
+            className="crypto-market-sync"
+            onClick={() => {
+              if (binanceCatalog.error) binanceCatalog.retry();
+              setBinanceSync(true);
+            }}
+            disabled={binanceCatalog.loading || binanceCatalog.assets.length > 0}
+            title="Fetch Binance's public market directory in this browser; the Vercel region cannot reach it."
           >
-            {item.base}
+            {binanceCatalog.loading
+              ? "Syncing Binance…"
+              : binanceCatalog.error
+                ? "Binance sync failed · Retry"
+                : binanceCatalog.assets.length > 0
+                  ? `${binanceCatalog.assets.length} Binance markets`
+                  : "Sync Binance markets"}
           </button>
-        ))}
-        <span className="crypto-symbol-note">SPOT · USD + USDT</span>
-      </div>
-
-      <div className="crypto-market-search">
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value.toUpperCase())}
-          placeholder={`Search ${assets.length} markets`}
-          aria-label="Search all crypto markets"
-          spellCheck={false}
-        />
-        <button
-          type="button"
-          className="crypto-market-sync"
-          onClick={() => {
-            if (binanceCatalog.error) binanceCatalog.retry();
-            setBinanceSync(true);
-          }}
-          disabled={binanceCatalog.loading || binanceCatalog.assets.length > 0}
-          title="Fetch Binance's public market directory in this browser; the Vercel region cannot reach it."
-        >
-          {binanceCatalog.loading
-            ? "SYNCING BINANCE…"
-            : binanceCatalog.error
-              ? "BINANCE SYNC FAILED · RETRY"
-              : binanceCatalog.assets.length > 0
-                ? `${binanceCatalog.assets.length} BINANCE MARKETS`
-                : "SYNC BINANCE MARKETS"}
-        </button>
-        <span>
-          {catalog.loading
-            ? "DISCOVERING VENUES…"
-            : catalog.error
-              ? `CATALOG UNAVAILABLE · ${catalog.error}`
-              : `${assets.length} MARKETS DISCOVERED`}
-        </span>
-        {matches.length > 0 ? (
-          <div className="crypto-market-results" role="listbox" aria-label="Matching markets">
-            {matches.map((asset) => (
-              <button
-                key={asset.symbol}
-                role="option"
-                aria-selected={asset.symbol === symbol}
-                onClick={() => {
-                  onSymbolChange(asset.symbol);
-                  setQuery("");
-                }}
-              >
-                <b>{asset.base}</b>
-                <span>{asset.symbol}</span>
-                <em>{Object.keys(asset.venues).length} venues</em>
-              </button>
-            ))}
-          </div>
-        ) : queryText ? (
-          <div className="crypto-market-results is-empty">No market matches {queryText}.</div>
-        ) : null}
+          <span>
+            {catalog.loading
+              ? "Discovering venues…"
+              : catalog.error
+                ? `Catalog unavailable · ${catalog.error}`
+                : `${assets.length} markets discovered`}
+          </span>
+          {matches.length > 0 ? (
+            <div className="crypto-market-results" role="listbox" aria-label="Matching markets">
+              {matches.map((asset) => (
+                <button
+                  key={asset.symbol}
+                  role="option"
+                  aria-selected={asset.symbol === symbol}
+                  onClick={() => {
+                    onSymbolChange(asset.symbol);
+                    setQuery("");
+                  }}
+                >
+                  <b>{asset.base}</b>
+                  <span>{asset.symbol}</span>
+                  <em>{Object.keys(asset.venues).length} venues</em>
+                </button>
+              ))}
+            </div>
+          ) : queryText ? (
+            <div className="crypto-market-results is-empty">No market matches {queryText}.</div>
+          ) : null}
+        </div>
       </div>
 
       <div className="crypto-layout">
         <div className="crypto-main">
           <header className="crypto-head">
             <div>
-              <span className="state-kicker">MULTI-VENUE SPOT OBSERVATORY</span>
               <h2>{symbol}</h2>
-              <p>Independent public books. No synthetic consolidated price.</p>
+              <p>Independent public books across venues. No synthetic consolidated price.</p>
             </div>
             <div className="crypto-head-mid">
-              <span>MID · {compareCurrency}</span>
+              <span>Mid · {compareCurrency}</span>
               <b>{mid != null ? formatPrice(mid) : "—"}</b>
               <small className={crossed ? "value-warn" : undefined}>
                 {crossed
-                  ? "CROSSED VENUES · CHECK TIMESTAMPS"
+                  ? "Crossed venues · check timestamps"
                   : spreadBps != null
-                    ? `SPREAD ${spreadBps.toFixed(2)} bps`
-                    : "SPREAD UNAVAILABLE"}
+                    ? `Spread ${spreadBps.toFixed(2)} bps`
+                    : "Spread unavailable"}
               </small>
             </div>
           </header>
 
           {perpOnly ? (
             <div className="crypto-perp-only">
-              HYPERLIQUID PERP ONLY · NO SPOT VENUE FOR THIS MARKET
+              Hyperliquid perp only · no spot venue for this market
             </div>
           ) : null}
 
           <div className="crypto-venue-table" role="table" aria-label="Spot venues">
             <div className="crypto-venue-row is-head" role="row">
-              <span>VENUE</span>
-              <span>PAIR</span>
-              <span>LAST</span>
-              <span>BID</span>
-              <span>ASK</span>
-              <span>STATUS</span>
-              <span>UPDATED</span>
+              <span>Venue</span>
+              <span>Pair</span>
+              <span>Last</span>
+              <span>Bid</span>
+              <span>Ask</span>
+              <span>Status</span>
+              <span>Updated</span>
             </div>
             {venueRows.map((row) => {
               const staticSymbol =
@@ -467,7 +479,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
                 >
                   <span className="crypto-venue-name">{row.label}</span>
                   <span className="crypto-venue-pair">
-                    {venueSymbol ? `${venueSymbol} · ${venueQuoteCurrency}` : "NOT LISTED"}
+                    {venueSymbol ? `${venueSymbol} · ${venueQuoteCurrency}` : "Not listed"}
                   </span>
                   <span className="crypto-venue-last">
                     {row.quote ? formatPrice(row.quote.price) : "—"}
@@ -482,7 +494,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
                     <i aria-hidden="true" />
                     {statusLabel(row.status)}
                   </span>
-                  <span className="crypto-venue-updated">{ageLabel(row.quote?.at ?? null)}</span>
+                  <span className="crypto-venue-updated" title={row.quote?.at ? formatUtc(new Date(row.quote.at).toISOString()) : undefined}>{ageLabel(row.quote?.at ?? null)}</span>
                 </div>
               );
             })}
@@ -499,7 +511,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
 
         <aside className="crypto-side">
           <div className="crypto-side-block">
-            <span className="provider-section-label">CROSS-VENUE PULSE</span>
+            <span className="provider-section-label">Cross-venue pulse</span>
             <div className="crypto-metric">
               <span>{compareCurrency} best bid</span>
               <b>{bestBid != null ? formatPrice(bestBid) : "—"}</b>
@@ -511,7 +523,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
             <div className="crypto-metric">
               <span>{compareCurrency} cross-venue book</span>
               <b className={crossed ? "value-warn" : undefined}>
-                {crossed ? "CROSSED" : bestBid != null && bestAsk != null ? "NORMAL" : "ONE-SIDED"}
+                {crossed ? "Crossed" : bestBid != null && bestAsk != null ? "Normal" : "One-sided"}
               </b>
             </div>
             <div className="crypto-metric">

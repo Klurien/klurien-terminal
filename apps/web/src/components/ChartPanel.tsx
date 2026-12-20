@@ -24,7 +24,7 @@ import type { QuoteEnvelope } from "@/lib/types";
 
 const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
   ssr: false,
-  loading: () => <div className="chart-loading">INITIALISING CHART ENGINE…</div>,
+  loading: () => <div className="chart-loading">Preparing chart…</div>,
 });
 
 const DAILY_RANGES = [
@@ -163,22 +163,22 @@ export default function ChartPanel({
     ? new Date(realtime.at).toISOString()
     : (quote?.meta.retrieved_at ?? meta?.observation_end ?? null);
   const lastPriceSource = realtimeIsCurrent
-    ? "BINANCE WS"
+    ? "Binance WS"
     : quote
-      ? quote.meta.provider.toUpperCase()
+      ? quote.meta.provider
       : lastBar
-        ? "CHART"
+        ? "Chart"
         : null;
   const lastPriceState = realtimeIsCurrent
-    ? "REAL-TIME"
+    ? "Real-time"
     : quote
       ? delayLabel(quote.meta.delay)
       : lastBar
         ? delayLabel(meta?.delay)
-        : "NO QUOTE";
+        : "No quote";
   const wsStatusLabel =
     realtimeStatus !== "idle" && !realtimeIsCurrent
-      ? `WS ${realtimeStatus === "connected" ? "STALE" : realtimeStatus.toUpperCase()}`
+      ? `WS ${realtimeStatus === "connected" ? "stale" : realtimeStatus}`
       : null;
 
   return (
@@ -195,14 +195,13 @@ export default function ChartPanel({
           <span className="chart-panel-spacer" />
           {onClose ? (
             <button className="chart-panel-close" onClick={onClose} aria-label="Close panel">
-              CLOSE ×
+              Close ×
             </button>
           ) : null}
         </div>
       ) : null}
       <div className="chart-toolbar">
         <div className="toolbar-group" role="group" aria-label="Bar interval">
-          <span className="toolbar-label">TF</span>
           {visibleIntervals.map((option) => (
             <button
               key={option.id}
@@ -219,7 +218,6 @@ export default function ChartPanel({
         <div className="toolbar-divider" aria-hidden="true" />
 
         <div className="toolbar-group" role="group" aria-label="Chart range">
-          <span className="toolbar-label">RANGE</span>
           {ranges.map((option) => (
             <button
               key={option.id}
@@ -234,15 +232,12 @@ export default function ChartPanel({
 
         <div className="chart-toolbar-right">
           {meta ? (
-            <>
-              <span className="toolbar-badge" title={meta.provider_name}>
-                {meta.provider.toUpperCase()}
-              </span>
-              <span className="toolbar-badge">{cacheLabel(meta.cache)}</span>
-              <span className={`toolbar-badge quality-${qualityStatus}`}>
-                {qualityStatus.toUpperCase()}
-              </span>
-            </>
+            <span
+              className={`toolbar-badge quality-${qualityStatus}`}
+              title={`${meta.provider_name} · ${cacheLabel(meta.cache)}`}
+            >
+              {meta.provider} · {qualityStatus}
+            </span>
           ) : null}
           <button
             className={`live-button ${live ? "is-live" : ""}`}
@@ -255,7 +250,7 @@ export default function ChartPanel({
             }
           >
             <span className="live-dot" aria-hidden="true" />
-            {live ? `AUTO ${refreshSeconds}s` : "PAUSED"}
+            {live ? `Auto ${refreshSeconds}s` : "Paused"}
           </button>
           <button
             className={`refresh-button ${bars.loading || bars.refreshing ? "is-loading" : ""}`}
@@ -263,22 +258,22 @@ export default function ChartPanel({
             disabled={bars.loading || bars.refreshing}
             title="Refresh chart and quote snapshots"
           >
-            ↻ REFRESH
+            ↻ Refresh
           </button>
         </div>
       </div>
 
       <div className="chart-price-strip" aria-label="Latest available price">
-        <span className="chart-price-caption">LAST</span>
+        <span className="chart-price-caption">Last</span>
         <span className={`chart-price-figure ${realtimeIsCurrent ? "is-realtime" : ""}`}>
           {lastPrice != null ? formatPrice(lastPrice, units) : "—"}
         </span>
         <span className={`chart-price-source ${realtimeIsCurrent ? "is-realtime" : "is-delayed"}`}>
-          {lastPriceSource ?? "NO SOURCE"}
+          {lastPriceSource ?? "No source"}
         </span>
         <span className="chart-price-state">{lastPriceState}</span>
         {lastPriceAt ? (
-          <span className="chart-price-time">AT {formatUtc(lastPriceAt)}</span>
+          <span className="chart-price-time">{formatUtc(lastPriceAt)}</span>
         ) : null}
         {wsStatusLabel ? (
           <span className={`chart-ws-status is-${realtimeStatus}`}>{wsStatusLabel}</span>
@@ -288,7 +283,7 @@ export default function ChartPanel({
       <div className="chart-stage">
         {bars.error && rows.length === 0 ? (
           <div className="chart-state chart-state-error" role="alert">
-            <span className="state-kicker">PROVIDER / API FAILURE</span>
+            <span className="state-kicker">Data source unavailable</span>
             <p className="state-title">No chart data loaded for {symbol}.</p>
             <p className="state-detail">{bars.error}</p>
             <p className="state-note">
@@ -296,20 +291,20 @@ export default function ChartPanel({
               provider status in the footer.
             </p>
             <button className="state-action" onClick={onRefresh}>
-              RETRY FETCH
+              Retry fetch
             </button>
           </div>
         ) : null}
 
         {bars.error && rows.length > 0 ? (
           <div className="chart-inline-error" role="status">
-            REFRESH FAILED · {bars.error} · SHOWING LAST GOOD SERIES
+            Refresh failed · {bars.error} · showing last good series
           </div>
         ) : null}
 
         {!bars.error && bars.loading && rows.length === 0 ? (
           <div className="chart-state">
-            <span className="state-kicker">FETCHING OHLCV</span>
+            <span className="state-kicker">Loading chart</span>
             <p className="state-title">Requesting {symbol} · {interval} · {range}</p>
             <p className="state-note">Waiting for a provider response. No placeholder series is drawn.</p>
             <div className="loading-track" aria-hidden="true">
@@ -320,7 +315,7 @@ export default function ChartPanel({
 
         {!bars.error && !bars.loading && rows.length === 0 ? (
           <div className="chart-state">
-            <span className="state-kicker">EMPTY SERIES</span>
+            <span className="state-kicker">No series returned</span>
             <p className="state-title">The provider returned no usable bars.</p>
             <p className="state-note">
               This can happen outside market hours, for unsupported symbol/range pairs, or when upstream
@@ -343,32 +338,32 @@ export default function ChartPanel({
 
       <div className="chart-stats" aria-label="Series statistics">
         <div className="stat-cell">
-          <span className="stat-label">PERIOD CHANGE</span>
+          <span className="stat-label">Period change</span>
           <span className={`stat-value ${changeTone}`}>{formatPct(stats.changePct)}</span>
           <span className="stat-note">first → last close</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">RANGE HIGH</span>
+          <span className="stat-label">Range high</span>
           <span className="stat-value">{formatPrice(stats.high, units)}</span>
           <span className="stat-note">visible series</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">RANGE LOW</span>
+          <span className="stat-label">Range low</span>
           <span className="stat-value">{formatPrice(stats.low, units)}</span>
           <span className="stat-note">visible series</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">BARS</span>
+          <span className="stat-label">Bars</span>
           <span className="stat-value">{rows.length > 0 ? rows.length : "—"}</span>
           <span className="stat-note">{meta?.frequency ?? interval}</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">VOLUME</span>
+          <span className="stat-label">Volume</span>
           <span className="stat-value">{formatCompact(stats.volume)}</span>
           <span className="stat-note">sum, if reported</span>
         </div>
         <div className="stat-cell">
-          <span className="stat-label">OBSERVED</span>
+          <span className="stat-label">Observed</span>
           <span className="stat-value stat-value-small">
             {meta?.observation_start ? formatDateOnly(meta.observation_start) : "—"}
           </span>
@@ -384,13 +379,13 @@ export default function ChartPanel({
         </span>
         <span>
           {meta?.observation_end
-            ? `LAST BAR ${formatUtc(meta.observation_end, meta.bar_time_format === "epoch_seconds")}`
-            : "LAST BAR —"}
+            ? `Last bar ${formatUtc(meta.observation_end, meta.bar_time_format === "epoch_seconds")}`
+            : "Last bar —"}
         </span>
         <span className={bars.refreshing ? "is-refreshing" : undefined}>
           {bars.refreshing
-            ? "UPDATING…"
-            : `UPDATED ${formatUtc(meta?.served_at ?? meta?.retrieved_at)}`}
+            ? "Updating…"
+            : `Updated ${formatUtc(meta?.served_at ?? meta?.retrieved_at)}`}
         </span>
       </div>
     </section>

@@ -55,17 +55,17 @@ function quoteRows(meta: ProvenanceMeta | undefined) {
   return (
     <div className="provenance-block">
       <div className="provenance-block-head">
-        <span>QUOTE SNAPSHOT</span>
+        <span>Quote snapshot</span>
         <span className={`provenance-status quality-${meta.quality.status}`}>
           {meta.quality.status.toUpperCase()}
         </span>
       </div>
-      <Row label="Provider" value={meta.provider.toUpperCase()} />
+      <Row label="Provider" value={meta.provider_name ?? meta.provider} />
       <Row label="As of" value={formatUtc(meta.market_time, meta.market_time_precision !== "date")} />
       <Row label="Retrieved" value={formatUtc(meta.retrieved_at)} title={meta.retrieved_at} />
       <Row label="Delay" value={delayLabel(meta.delay)} />
       <Row label="Cache" value={cacheLabel(meta.cache)} />
-      <Row label="Live" value={meta.is_live ? "YES" : "NO"} tone={meta.is_live ? "value-up" : "value-warn"} />
+      <Row label="Live" value={meta.is_live ? "Yes" : "No"} tone={meta.is_live ? "value-up" : "value-warn"} />
     </div>
   );
 }
@@ -79,10 +79,10 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
     <aside className="provenance-panel panel" aria-label="Data provenance and licensing">
       <div className="panel-head">
         <div>
-          <span className="panel-kicker">LINEAGE</span>
+          <span className="panel-kicker">Data lineage</span>
           <h2 className="panel-title">Provenance</h2>
         </div>
-        <span className="panel-count">DATASET</span>
+        <span className="panel-count">OHLCV</span>
       </div>
 
       {!meta ? (
@@ -98,7 +98,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
         <>
           <div className="provenance-block">
             <div className="provenance-block-head">
-              <span>OHLCV SERIES</span>
+              <span>OHLCV series</span>
               <span className={`provenance-status quality-${meta.quality.status}`}>
                 {meta.quality.status.toUpperCase()}
               </span>
@@ -112,7 +112,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
               value={sourceHost(meta.provider_homepage)}
               title={meta.provider_homepage}
             />
-            <Row label="Interval" value={meta.frequency.toUpperCase()} />
+            <Row label="Interval" value={meta.frequency} />
             <Row label="Update" value={meta.update_frequency} />
             <Row
               label="Delay"
@@ -121,7 +121,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
             />
             <Row
               label="Live"
-              value={meta.is_live ? "YES" : "NO"}
+              value={meta.is_live ? "Yes" : "No"}
               tone={meta.is_live ? "value-up" : "value-warn"}
             />
             <Row label="Cache" value={cacheLabel(meta.cache)} />
@@ -129,7 +129,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
 
           <div className="provenance-block">
             <div className="provenance-block-head">
-              <span>TIMESTAMPS</span>
+              <span>Timestamps</span>
               <span className="provenance-age">{relativeAge(meta.retrieved_at)}</span>
             </div>
             <Row label="Retrieved" value={formatUtc(meta.retrieved_at)} title={meta.retrieved_at} />
@@ -141,8 +141,8 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
 
           <div className="provenance-block">
             <div className="provenance-block-head">
-              <span>SERIES CONTRACT</span>
-              <span className="provenance-age">{meta.units.replaceAll("_", " ").toUpperCase()}</span>
+              <span>Series contract</span>
+              <span className="provenance-age">{meta.units.replaceAll("_", " ")}</span>
             </div>
             <Row label="Currency" value={meta.currency} />
             <Row label="Units" value={meta.units.replaceAll("_", " ")} />
@@ -175,9 +175,9 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
 
           <div className="provenance-block">
             <div className="provenance-block-head">
-              <span>INSTRUMENT MASTER</span>
+              <span>Instrument master</span>
               <span className="provenance-age">
-                {(meta.instrument?.data_status ?? "prototype_public").replaceAll("_", " ").toUpperCase()}
+                {(meta.instrument?.data_status ?? "prototype_public").replaceAll("_", " ")}
               </span>
             </div>
             <Row label="Country" value={meta.instrument?.country} />
@@ -193,7 +193,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
 
           <div className="provenance-block">
             <div className="provenance-block-head">
-              <span>QUALITY CHECKS</span>
+              <span>Quality checks</span>
               <span className={`provenance-status ${qualityTone(meta.quality.status)}`}>
                 {meta.quality.status.toUpperCase()}
               </span>
@@ -222,7 +222,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
 
           <div className="provenance-block license-block">
             <div className="provenance-block-head">
-              <span>LICENSING</span>
+              <span>Licensing</span>
               <span className="provenance-status license-status">
                 {(meta.license.redistribution || "unknown").toUpperCase()}
               </span>
@@ -241,7 +241,7 @@ export default function ProvenancePanel({ symbol, bars, quote }: ProvenancePanel
                 target="_blank"
                 rel="noreferrer noopener"
               >
-                PROVIDER TERMS ↗
+                Provider terms ↗
               </a>
             ) : null}
             {meta.license.note ? <p className="license-note">{meta.license.note}</p> : null}
