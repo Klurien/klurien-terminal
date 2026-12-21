@@ -16,6 +16,90 @@ export interface ChartDrawing {
   points: ChartPoint[];
 }
 
+/**
+ * A locally sketched trade, never an order. Levels are prices; notional is the
+ * position size in quote currency used for the risk estimate. It is persisted
+ * per symbol and has no path to execution.
+ */
+export interface TradePlan {
+  side: "long" | "short";
+  entry: number | null;
+  stop: number | null;
+  target: number | null;
+  notional: number | null;
+}
+
+export const EMPTY_TRADE_PLAN: TradePlan = {
+  side: "long",
+  entry: null,
+  stop: null,
+  target: null,
+  notional: null,
+};
+
+/** Venue-reported position levels, used to mark the live trade on the chart. */
+export interface ChartPositionLevel {
+  coin: string;
+  szi: string;
+  entryPx: string | null;
+  liquidationPx: string | null;
+}
+
+export interface TradePlanStats {
+  riskPerUnit: number | null;
+  rewardPerUnit: number | null;
+  riskUsd: number | null;
+  rewardUsd: number | null;
+  ratio: number | null;
+  stopPct: number | null;
+  targetPct: number | null;
+  quantity: number | null;
+  valid: boolean;
+}
+
+/** Plan arithmetic only: distances and ratios, never a PnL promise. */
+export function tradePlanStats(plan: TradePlan): TradePlanStats {
+  const { entry, stop, target, notional } = plan;
+  const empty: TradePlanStats = {
+    riskPerUnit: null,
+    rewardPerUnit: null,
+    riskUsd: null,
+    rewardUsd: null,
+    ratio: null,
+    stopPct: null,
+    targetPct: null,
+    quantity: null,
+    valid: false,
+  };
+  if (entry == null || entry <= 0) return empty;
+  const riskPerUnit = stop != null ? Math.abs(entry - stop) : null;
+  const rewardPerUnit = target != null ? Math.abs(target - entry) : null;
+  const quantity = notional != null && notional > 0 ? notional / entry : null;
+  const riskUsd = riskPerUnit != null && quantity != null ? riskPerUnit * quantity : null;
+  const rewardUsd = rewardPerUnit != null && quantity != null ? rewardPerUnit * quantity : null;
+  const ratio =
+    riskPerUnit != null && riskPerUnit > 0 && rewardPerUnit != null
+      ? rewardPerUnit / riskPerUnit
+      : null;
+  const stopPct = stop != null ? ((stop - entry) / entry) * 100 : null;
+  const targetPct = target != null ? ((target - entry) / entry) * 100 : null;
+  const valid =
+    stop != null &&
+    (plan.side === "long" ? stop < entry : stop > entry) &&
+    (target == null || (plan.side === "long" ? target > entry : target < entry));
+  return {
+    riskPerUnit,
+    rewardPerUnit,
+    riskUsd,
+    rewardUsd,
+    ratio,
+    stopPct,
+    targetPct,
+    quantity,
+    valid,
+  };
+}
+
 export interface ChartSettings {
   mode: ChartMode;
   rightOffsetPct: number;

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type FormEvent,
   type KeyboardEvent,
@@ -45,6 +46,7 @@ interface TradeRailProps {
   onOpenWallet: () => void;
   onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
   onResizeKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onAccountSnapshot?: (snapshot: VenueAccountEnvelope["data"] | null) => void;
 }
 
 type SizeMode = "notional" | "size";
@@ -218,6 +220,7 @@ export default function TradeRail({
   onOpenWallet,
   onResizeStart,
   onResizeKeyDown,
+  onAccountSnapshot,
 }: TradeRailProps) {
   const now = useNow(1000);
   const [side, setSide] = useState<Side>("buy");
@@ -252,8 +255,7 @@ export default function TradeRail({
   const [mainnetAuth, setMainnetAuth] = useState<MainnetAuthorizationStatus | null>(null);
   const [mainnetAuthError, setMainnetAuthError] = useState<string | null>(null);
   const [mainnetAuthRetry, setMainnetAuthRetry] = useState(0);
-  const [accountSnapshot, setAccountSnapshot] = useState<VenueAccountEnvelope["data"] | null>(null);
-  const [accountError, setAccountError] = useState<string | null>(null);
+  const [accountSnapshot, setAccountSnapshot] = useState<VenueAccountEnvelope["data"] | null>(null);  const [accountError, setAccountError] = useState<string | null>(null);
   const [accountRetry, setAccountRetry] = useState(0);
   const [openOrderCancel, setOpenOrderCancel] = useState<string | null>(null);
   const [bookState, setBookState] = useState<{
@@ -456,6 +458,7 @@ export default function TradeRail({
       // wallet or network.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setAccountSnapshot(null);
+      onAccountSnapshot?.(null);
       return;
     }
     const controller = new AbortController();
@@ -463,6 +466,7 @@ export default function TradeRail({
       .venueAccount(activeWallet.id, network, controller.signal)
       .then((response) => {
         setAccountSnapshot(response.data);
+        onAccountSnapshot?.(response.data);
         setAccountError(null);
       })
       .catch((error) => {
@@ -470,7 +474,20 @@ export default function TradeRail({
         setAccountError(errorMessage(error));
       });
     return () => controller.abort();
-  }, [signedIn, activeWallet, network, accountRetry]);
+  }, [signedIn, activeWallet, network, accountRetry, onAccountSnapshot]);
+
+  // Venue-reported realized PnL over the fills the account read returned.
+  // userFills has no funding entries, so funding is explicitly excluded.
+  const fillSummary = useMemo(() => {
+    const fills = accountSnapshot?.fills.fills ?? [];
+    let realized = 0;
+    let fees = 0;
+    for (const fill of fills) {
+      realized += Number(fill.closedPnl || 0);
+      fees += Number(fill.fee || 0);
+    }
+    return { count: fills.length, realized, fees, net: realized - fees };
+  }, [accountSnapshot]);
 
   /* ---- Public L2 order book for the selected network ---- */
   useEffect(() => {
@@ -1876,6 +1893,23 @@ export default function TradeRail({
                   </b>
                 </div>
               </div>
+
+              {fillSummary.count > 0 ? (
+                <div className="trade-pnl-strip" aria-label="Realized profit and loss from recent fills">
+                  <div>
+                    <span>Realized · last {fillSummary.count} fills</span>
+                    <b className={fillSummary.net >= 0 ? "value-up" : "value-down"}>
+                      {fillSummary.net >= 0 ? "+" : "−"}$
+                      {formatCompact(Math.abs(fillSummary.net))}
+                    </b>
+                  </div>
+                  <small>
+                    gross {fillSummary.realized >= 0 ? "+" : "−"}$
+                    {formatCompact(Math.abs(fillSummary.realized))} · fees $
+                    {formatCompact(fillSummary.fees)} · excludes funding
+                  </small>
+                </div>
+              ) : null}
 
               <span className="trade-subhead">Positions</span>
               {accountSnapshot.perps.state.assetPositions?.length ? (

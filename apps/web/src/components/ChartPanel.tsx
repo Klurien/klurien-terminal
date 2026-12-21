@@ -27,12 +27,16 @@ import {
   CHART_TIMEZONES,
   DEFAULT_CHART_SETTINGS,
   EMA_WINDOWS,
+  EMPTY_TRADE_PLAN,
   formatTradeTime,
   SMA_WINDOWS,
   timezoneLabel,
+  tradePlanStats,
   type ChartDrawing,
+  type ChartPositionLevel,
   type ChartSettings,
   type ChartTool,
+  type TradePlan,
 } from "@/lib/chartConfig";
 import { intervalSeconds, mergeTradesIntoBars, type VenueTrade } from "@/lib/liveCandles";
 import type { QuoteEnvelope } from "@/lib/types";
@@ -87,6 +91,7 @@ interface ChartPanelProps {
   onClose?: () => void;
   chartFocus?: boolean;
   onToggleFocus?: () => void;
+  position?: ChartPositionLevel | null;
 }
 
 const DRAWING_TOOLS: Array<{ id: ChartTool; glyph: string; label: string }> = [
@@ -151,6 +156,7 @@ export default function ChartPanel({
   onClose,
   chartFocus = false,
   onToggleFocus,
+  position = null,
 }: ChartPanelProps) {
   const envelope = bars.envelope;
   const meta = envelope?.meta;
@@ -194,6 +200,38 @@ export default function ChartPanel({
       [symbol]: [],
     }));
     setTool("cursor");
+  };
+
+  const [plansBySymbol, setPlansBySymbol] = usePersistentState<Record<string, TradePlan>>(
+    "klurien.tradePlans.v1",
+    {},
+  );
+  const plan = plansBySymbol?.[symbol] ?? EMPTY_TRADE_PLAN;
+  const planStats = useMemo(() => tradePlanStats(plan), [plan]);
+  const planActive = [plan.entry, plan.stop, plan.target].some(
+    (level) => level != null && Number.isFinite(level),
+  );
+  const [planOpen, setPlanOpen] = useState(false);
+  const patchPlan = (patch: Partial<TradePlan>) => {
+    setPlansBySymbol((previous) => ({
+      ...(previous && typeof previous === "object" ? previous : {}),
+      [symbol]: { ...(previous?.[symbol] ?? EMPTY_TRADE_PLAN), ...patch },
+    }));
+  };
+  const setPlanLevel = (key: "entry" | "stop" | "target", value: number | null) => {
+    setPlansBySymbol((previous) => {
+      const next = { ...(previous?.[symbol] ?? EMPTY_TRADE_PLAN) };
+      next[key] = value;
+      return { ...(previous && typeof previous === "object" ? previous : {}), [symbol]: next };
+    });
+  };
+  const clearPlan = () => {
+    setPlansBySymbol((previous) => {
+      const next = { ...(previous && typeof previous === "object" ? previous : {}) };
+      delete next[symbol];
+      return next;
+    });
+    setPlanOpen(false);
   };
 
   const merged = useMemo(
@@ -370,6 +408,141 @@ export default function ChartPanel({
           >
             ↻
           </button>
+          <div className="chart-settings-wrap">
+            <button
+              className={`toolbar-button chart-plan-toggle ${planOpen ? "is-active" : ""} ${planActive ? "has-plan" : ""}`}
+              onClick={() => setPlanOpen((value) => !value)}
+              aria-expanded={planOpen}
+              aria-label="Trade plan"
+              title="Trade plan · local sketch, not an order"
+            >
+              ⌖
+            </button>
+            {planOpen ? (
+              <div className="chart-settings chart-plan" role="dialog" aria-label="Trade plan">
+                <div className="chart-settings-head">
+                  <span>Trade plan</span>
+                  <button
+                    className="chart-settings-close"
+                    onClick={() => setPlanOpen(false)}
+                    aria-label="Close trade plan"
+                  >
+                    ×
+                  </button>
+                </div>
+                <p className="chart-plan-note">
+                  A local sketch drawn on the chart. It is not an order and never reaches the venue.
+                </p>
+                <div className="chart-plan-side" role="group" aria-label="Plan side">
+                  <button
+                    className={plan.side === "long" ? "is-active is-long" : ""}
+                    onClick={() => patchPlan({ side: "long" })}
+                    aria-pressed={plan.side === "long"}
+                  >
+                    Long
+                  </button>
+                  <button
+                    className={plan.side === "short" ? "is-active is-short" : ""}
+                    onClick={() => patchPlan({ side: "short" })}
+                    aria-pressed={plan.side === "short"}
+                  >
+                    Short
+                  </button>
+                </div>
+                {(
+                  [
+                    { key: "entry", label: "Entry" },
+                    { key: "stop", label: "Stop loss" },
+                    { key: "target", label: "Take profit" },
+                  ] as const
+                ).map((field) => (
+                  <label className="chart-settings-field" key={field.key}>
+                    <span>{field.label}</span>
+                    <div className="chart-plan-input">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        inputMode="decimal"
+                        value={plan[field.key] ?? ""}
+                        placeholder="price"
+                        onChange={(event) =>
+                          setPlanLevel(
+                            field.key,
+                            event.target.value === "" ? null : Number(event.target.value),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() => lastPrice != null && setPlanLevel(field.key, lastPrice)}
+                        disabled={lastPrice == null}
+                        title={`Use the last chart price${lastPrice != null ? ` (${formatPrice(lastPrice, units)})` : ""}`}
+                      >
+                        last
+                      </button>
+                    </div>
+                  </label>
+                ))}
+                <label className="chart-settings-field">
+                  <span>Size · USD notional</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    value={plan.notional ?? ""}
+                    placeholder="e.g. 1000"
+                    onChange={(event) =>
+                      patchPlan({
+                        notional: event.target.value === "" ? null : Number(event.target.value),
+                      })
+                    }
+                  />
+                </label>
+                <div className="chart-plan-stats">
+                  <div>
+                    <span>Risk</span>
+                    <b>{planStats.riskUsd != null ? `$${formatCompact(planStats.riskUsd)}` : "—"}</b>
+                  </div>
+                  <div>
+                    <span>Reward</span>
+                    <b>
+                      {planStats.rewardUsd != null ? `$${formatCompact(planStats.rewardUsd)}` : "—"}
+                    </b>
+                  </div>
+                  <div>
+                    <span>R:R</span>
+                    <b>{planStats.ratio != null ? `${planStats.ratio.toFixed(2)} : 1` : "—"}</b>
+                  </div>
+                  <div>
+                    <span>Qty</span>
+                    <b>
+                      {planStats.quantity != null ? planStats.quantity.toPrecision(6) : "—"}
+                    </b>
+                  </div>
+                </div>
+                {plan.stop != null && !planStats.valid ? (
+                  <p className="chart-plan-warn">
+                    For a {plan.side}, the stop must be {plan.side === "long" ? "below" : "above"} the
+                    entry, and the target on the other side.
+                  </p>
+                ) : null}
+                <div className="chart-plan-foot">
+                  <span>
+                    {plan.side === "long" ? "LONG" : "SHORT"} · plan only · no order created
+                  </span>
+                  <button
+                    className="chart-settings-close"
+                    onClick={clearPlan}
+                    disabled={!planActive}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
           <div className="chart-settings-wrap">
             <button
               className={`toolbar-button chart-settings-toggle ${settingsOpen ? "is-active" : ""}`}
@@ -686,6 +859,8 @@ export default function ChartPanel({
             tool={tool}
             drawings={symbolDrawings}
             onAddDrawing={addDrawing}
+            plan={planActive ? plan : null}
+            position={position}
           />
         ) : null}
       </div>

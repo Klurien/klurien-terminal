@@ -36,7 +36,7 @@ import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import type { VenueTrade } from "@/lib/liveCandles";
-import type { AssistantAction } from "@/lib/types";
+import type { AssistantAction, VenueAccountEnvelope } from "@/lib/types";
 import {
   CRYPTO_SYMBOLS,
   hasBinanceRealtime,
@@ -222,6 +222,27 @@ export default function Terminal() {
   );
   const watchResize = useEdgeResize(storedWatchWidth, 200, 420, 1, setWatchWidth);
   const railResize = useEdgeResize(storedRailWidth, 280, 520, -1, setRailWidth);
+  const [venueAccount, setVenueAccount] = useState<VenueAccountEnvelope["data"] | null>(null);
+  const handleAccountSnapshot = useCallback(
+    (snapshot: VenueAccountEnvelope["data"] | null) => setVenueAccount(snapshot),
+    [],
+  );
+  const positionFor = useCallback(
+    (chartSymbol: string) => {
+      const base = chartSymbol.split(/[-/]/)[0]?.toUpperCase();
+      const found = venueAccount?.perps.state.assetPositions?.find(
+        ({ position }) => position.coin.toUpperCase() === base,
+      );
+      if (!found) return null;
+      return {
+        coin: found.position.coin,
+        szi: found.position.szi,
+        entryPx: found.position.entryPx ?? null,
+        liquidationPx: found.position.liquidationPx ?? null,
+      };
+    },
+    [venueAccount],
+  );
   const [storedProvWidth, setProvWidth] = usePersistentState<number>(
     "klurien.provenanceWidth.v1",
     304,
@@ -1071,6 +1092,7 @@ export default function Terminal() {
                   onOpenWallet={() => setStoredView("wallet")}
                   onResizeStart={railResize.onPointerDown}
                   onResizeKeyDown={railResize.onKeyDown}
+                  onAccountSnapshot={handleAccountSnapshot}
                 />
               ) : null}
               <div className="trade-chart-area">
@@ -1106,6 +1128,7 @@ export default function Terminal() {
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
               chartFocus={chartFocus}
+              position={positionFor(active)}
               onToggleFocus={() => setChartFocus((value) => !value)}
             />
             {secondary.enabled ? (
@@ -1138,6 +1161,7 @@ export default function Terminal() {
                   panelLabel="Comparison"
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}
+                  position={positionFor(secondary.symbol)}
                   chartFocus={chartFocus}
                   onToggleFocus={() => setChartFocus((value) => !value)}
                   onClose={() => {

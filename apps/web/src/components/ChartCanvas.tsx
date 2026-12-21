@@ -6,6 +6,7 @@ import { BarChart, CandlestickChart, CustomChart, LineChart, ScatterChart } from
 import {
   AxisPointerComponent,
   DataZoomComponent,
+  GraphicComponent,
   GridComponent,
   MarkLineComponent,
   TooltipComponent,
@@ -23,8 +24,10 @@ import {
   type ChartDrawing,
   type ChartMode,
   type ChartPoint,
+  type ChartPositionLevel,
   type ChartTimezone,
   type ChartTool,
+  type TradePlan,
 } from "@/lib/chartConfig";
 import { formatCompact, formatPrice } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -42,6 +45,7 @@ echarts.use([
   DataZoomComponent,
   AxisPointerComponent,
   MarkLineComponent,
+  GraphicComponent,
   CanvasRenderer,
 ]);
 
@@ -80,6 +84,8 @@ export interface ChartCanvasProps {
   tool?: ChartTool;
   drawings?: ChartDrawing[];
   onAddDrawing?: (drawing: ChartDrawing) => void;
+  plan?: TradePlan | null;
+  position?: ChartPositionLevel | null;
 }
 
 interface AxisParam {
@@ -764,6 +770,8 @@ export default function ChartCanvas({
   tool = "cursor",
   drawings = [],
   onAddDrawing,
+  plan = null,
+  position = null,
 }: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -1005,7 +1013,25 @@ export default function ChartCanvas({
     const chart = chartRef.current;
     if (!chart || bars.length === 0) return;
     const pending = pendingPointRef.current;
-    if (drawings.length === 0 && !pending && graphicIdsRef.current.length === 0) return;
+    const hasPlan =
+      plan != null &&
+      [plan.entry, plan.stop, plan.target].some(
+        (level) => level != null && Number.isFinite(level),
+      );
+    const positionEntry = position?.entryPx != null ? Number(position.entryPx) : null;
+    const positionLiq = position?.liquidationPx != null ? Number(position.liquidationPx) : null;
+    const hasPosition = [positionEntry, positionLiq].some(
+      (level) => level != null && Number.isFinite(level),
+    );
+    if (
+      drawings.length === 0 &&
+      !pending &&
+      !hasPlan &&
+      !hasPosition &&
+      graphicIdsRef.current.length === 0
+    ) {
+      return;
+    }
 
     const toPixel = (point: ChartPoint): [number, number] | null => {
       const index = bars.findIndex((bar) => String(bar.time) === String(point.time));
@@ -1079,12 +1105,116 @@ export default function ChartCanvas({
         });
       }
     }
+    if (hasPlan || hasPosition) {
+      const width = chart.getWidth();
+      const unit = priceUnit(precision);
+      const lastEdge = chart.convertToPixel({ xAxisIndex: 0 }, Math.max(0, bars.length - 1));
+      const labelX = Math.min(
+        width - 10,
+        (typeof lastEdge === "number" && Number.isFinite(lastEdge) ? lastEdge : width) - 6,
+      );
+      const priceToY = (price: number): number | null => {
+        const y = chart.convertToPixel({ yAxisIndex: 0 }, price);
+        return typeof y === "number" && Number.isFinite(y) ? y : null;
+      };
+      const entryY = plan?.entry != null ? priceToY(plan.entry) : null;
+      const stopY = plan?.stop != null ? priceToY(plan.stop) : null;
+      const targetY = plan?.target != null ? priceToY(plan.target) : null;
+      const zones = [
+        { id: "plan-risk-zone", from: entryY, to: stopY, fill: "rgba(224, 90, 95, 0.07)" },
+        { id: "plan-reward-zone", from: entryY, to: targetY, fill: "rgba(63, 191, 143, 0.06)" },
+      ];
+      for (const zone of zones) {
+        if (zone.from == null || zone.to == null) continue;
+        ids.push(zone.id);
+        items.push({
+          id: zone.id,
+          $action: "replace",
+          type: "rect",
+          z: 17,
+          silent: true,
+          shape: {
+            x: 0,
+            y: Math.min(zone.from, zone.to),
+            width,
+            height: Math.abs(zone.to - zone.from),
+          },
+          style: { fill: zone.fill },
+        });
+      }
+      const overlays = [
+        ...(plan
+          ? [
+              { key: "entry", price: plan.entry, color: "#e7e9ed", label: "ENTRY", dashed: false },
+              { key: "stop", price: plan.stop, color: "#e05a5f", label: "SL", dashed: true },
+              { key: "target", price: plan.target, color: "#3fbf8f", label: "TP", dashed: true },
+            ]
+          : []),
+        ...(position
+          ? [
+              {
+                key: "pos-entry",
+                price: positionEntry,
+                color: "#72a7d8",
+                label: `POS ${Number(position.szi) < 0 ? "SHORT" : "LONG"}`,
+                dashed: false,
+              },
+              {
+                key: "pos-liq",
+                price: positionLiq,
+                color: "#d7a45a",
+                label: "LIQ",
+                dashed: true,
+              },
+            ]
+          : []),
+      ];
+      for (const level of overlays) {
+        if (level.price == null || !Number.isFinite(level.price)) continue;
+        const y = priceToY(level.price);
+        if (y == null) continue;
+        ids.push(`plan-${level.key}`);
+        items.push({
+          id: `plan-${level.key}`,
+          $action: "replace",
+          type: "line",
+          z: 19,
+          silent: true,
+          shape: { x1: 0, y1: y, x2: width, y2: y },
+          style: {
+            stroke: level.color,
+            lineWidth: 1,
+            lineDash: level.dashed ? [5, 4] : undefined,
+            opacity: 0.9,
+          },
+        });
+        ids.push(`plan-${level.key}-label`);
+        items.push({
+          id: `plan-${level.key}-label`,
+          $action: "replace",
+          type: "text",
+          z: 23,
+          silent: true,
+          style: {
+            text: `${level.label} ${formatPrice(level.price, unit)}`,
+            x: labelX,
+            y: y - 4,
+            fill: level.color,
+            font: "10px ui-monospace, SFMono-Regular, Menlo, monospace",
+            align: "right",
+            verticalAlign: "bottom",
+            stroke: "#07090c",
+            lineWidth: 2,
+          },
+        });
+      }
+    }
     for (const id of graphicIdsRef.current) {
       if (!ids.includes(id)) items.push({ id, $action: "remove" });
     }
     graphicIdsRef.current = ids;
     if (items.length > 0) chart.setOption({ graphic: items });
-  }, [drawings, pendingVersion, zoomVersion, bars]);
+  }, [drawings, pendingVersion, zoomVersion, bars, plan, position, precision]);
 
   // A Live control flips `follow` on: re-anchor to the newest candle without
   // touching the user's window when it is off.
