@@ -46,6 +46,11 @@ class FakeAdapter:
         self.account_value = "100000"
         self.account_margin_used = "0"
         self.account_state_error: VenueAdapterError | None = None
+        self.funding_entries: list[dict] = [
+            {"time": 1_767_000_000_000, "delta": {"coin": "ETH", "usdc": "1.25"}},
+            {"time": 1_767_003_600_000, "delta": {"coin": "ETH", "usdc": "-0.5"}},
+        ]
+        self.funding_error: VenueAdapterError | None = None
 
     def account_state(self, wallet_address: str) -> dict:
         self.calls.append(f"account_state:{wallet_address}")
@@ -60,6 +65,53 @@ class FakeAdapter:
                     "totalMarginUsed": self.account_margin_used,
                 }
             },
+        }
+
+    def spot_state(self, wallet_address: str) -> dict:
+        return {"network": self.network, "address": wallet_address, "state": {"balances": []}}
+
+    def open_orders(self, wallet_address: str) -> dict:
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "orders": [
+                {
+                    "coin": "ETH",
+                    "oid": 7,
+                    "side": "B",
+                    "sz": "0.1",
+                    "limitPx": "2500",
+                    "timestamp": 1_767_000_000_000,
+                }
+            ],
+        }
+
+    def user_fills(self, wallet_address: str) -> dict:
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "fills": [
+                {
+                    "coin": "ETH",
+                    "oid": 8,
+                    "side": "S",
+                    "sz": "0.1",
+                    "px": "2550",
+                    "closedPnl": "5",
+                    "fee": "0.1",
+                    "time": 1_767_003_600_000,
+                    "dir": "Close Long",
+                }
+            ],
+        }
+
+    def user_funding(self, wallet_address: str) -> dict:
+        if self.funding_error is not None:
+            raise self.funding_error
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "entries": self.funding_entries,
         }
 
     def mid(self, symbol: str) -> VenueMid:
@@ -499,6 +551,51 @@ def test_venue_cancel_racing_a_fill_is_not_reported_as_cancelled(
     result = cancelled.json()["data"]["intent"]
     assert result["status"] == "confirmed_filled"
     assert result["cancel"]["status"] == "filled_before_cancel"
+
+
+def test_account_read_includes_funding_and_degrades_when_funding_fails(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client, unique_email("account-read"))
+    _account, wallet = link_wallet(client)
+    response = client.get(
+        "/api/v1/execution/account",
+        params={"wallet_link_id": wallet["id"], "network": "testnet"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["fills"]["fills"][0]["closedPnl"] == "5"
+    assert data["funding"]["entries"] == fake_adapter.funding_entries
+    assert data["funding"].get("unavailable") is not True
+
+    fake_adapter.funding_error = VenueAdapterError("venue_unreachable", "down", 502)
+    degraded = client.get(
+        "/api/v1/execution/account",
+        params={"wallet_link_id": wallet["id"], "network": "testnet"},
+    )
+    assert degraded.status_code == 200, degraded.text
+    funding = degraded.json()["data"]["funding"]
+    assert funding["entries"] == []
+    assert funding["unavailable"] is True
+    # Positions, orders and fills still come through when funding is down.
+    assert degraded.json()["data"]["open_orders"]["orders"][0]["oid"] == 7
+
+
+def test_hyperliquid_user_funding_normalizes_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.execution.hyperliquid import HyperliquidAdapter
+
+    adapter = HyperliquidAdapter("testnet")
+    seen: dict[str, object] = {}
+
+    def fake_request(body: dict[str, object]) -> object:
+        seen.update(body)
+        return [{"time": 1, "delta": {"coin": "ETH", "usdc": "-0.5"}}]
+
+    monkeypatch.setattr(adapter, "_request_info", fake_request)
+    result = adapter.user_funding("0xabc")
+    assert seen == {"type": "userFunding", "user": "0xabc"}
+    assert result["entries"][0]["delta"]["usdc"] == "-0.5"
+    assert result["source"] == 'POST /info {type: "userFunding"}'
 
 
 def test_adapter_is_wired_for_both_networks() -> None:

@@ -16973,6 +16973,19 @@ body {
   cursor: crosshair !important;
 }
 
+.chart-canvas-wrap.is-plan-hover,
+.chart-canvas-wrap.is-plan-hover .chart-canvas,
+.chart-canvas-wrap.is-plan-hover canvas,
+.chart-canvas-wrap.is-plan-drag,
+.chart-canvas-wrap.is-plan-drag .chart-canvas,
+.chart-canvas-wrap.is-plan-drag canvas {
+  cursor: ns-resize !important;
+}
+
+.chart-canvas-wrap.is-plan-drag {
+  touch-action: none;
+}
+
 .workspace.is-chart-focus .workspace-tabs,
 .workspace.is-chart-focus .instrument-header,
 .workspace.is-chart-focus .trade-rail,
@@ -18202,4 +18215,10 @@ body.is-resizing-y {
   color: var(--text-dim);
   font-family: var(--font-mono);
   font-size: 8.5px;
+}
+
+.trade-pnl-strip .trade-pnl-funding-row {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
 }

@@ -504,7 +504,8 @@ export default function ChartPanel({
                   </button>
                 </div>
                 <p className="chart-plan-note">
-                  A local sketch drawn on the chart. It is not an order and never reaches the venue.
+                  A local sketch drawn on the chart — drag the lines or enter prices. It is not an
+                  order and never reaches the venue.
                 </p>
                 <div className="chart-plan-side" role="group" aria-label="Plan side">
                   <button
@@ -934,6 +935,7 @@ export default function ChartPanel({
             drawings={symbolDrawings}
             onAddDrawing={addDrawing}
             plan={planActive ? plan : null}
+            onMovePlanLevel={setPlanLevel}
             position={position}
           />
         ) : null}

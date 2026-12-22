@@ -11,7 +11,7 @@ import {
 } from "react";
 
 import { ApiError, api } from "@/lib/api";
-import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
+import { formatCompact, formatPct, formatPrice, formatUtc } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import type {
   CreateOrderIntentRequest,
@@ -95,6 +95,14 @@ const RECONCILABLE: ReadonlySet<OrderIntentStatus> = new Set<OrderIntentStatus>(
   "confirmed_closed",
   "venue_rejected",
 ]);
+
+function signedUsd(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  const size = Math.abs(value);
+  const body = size >= 1000 ? formatCompact(size) : size.toFixed(2).replace(/\.00$/, "");
+  return `${sign}$${body}`;
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -476,8 +484,9 @@ export default function TradeRail({
     return () => controller.abort();
   }, [signedIn, activeWallet, network, accountRetry, onAccountSnapshot]);
 
-  // Venue-reported realized PnL over the fills the account read returned.
-  // userFills has no funding entries, so funding is explicitly excluded.
+  // Venue-reported realized PnL over the fills and funding entries the
+  // account read returned. Trading PnL (closedPnl - fees) and funding are
+  // reported separately, never blended into one unexplained number.
   const fillSummary = useMemo(() => {
     const fills = accountSnapshot?.fills.fills ?? [];
     let realized = 0;
@@ -486,7 +495,25 @@ export default function TradeRail({
       realized += Number(fill.closedPnl || 0);
       fees += Number(fill.fee || 0);
     }
-    return { count: fills.length, realized, fees, net: realized - fees };
+    const fundingEntries = accountSnapshot?.funding?.entries ?? [];
+    let funding = 0;
+    let fundingCount = 0;
+    for (const entry of fundingEntries) {
+      const amount = Number(entry.delta?.usdc);
+      if (Number.isFinite(amount)) {
+        funding += amount;
+        fundingCount += 1;
+      }
+    }
+    return {
+      count: fills.length,
+      realized,
+      fees,
+      net: realized - fees,
+      funding,
+      fundingCount,
+      fundingUnavailable: accountSnapshot?.funding?.unavailable === true,
+    };
   }, [accountSnapshot]);
 
   /* ---- Public L2 order book for the selected network ---- */
@@ -1894,44 +1921,96 @@ export default function TradeRail({
                 </div>
               </div>
 
-              {fillSummary.count > 0 ? (
-                <div className="trade-pnl-strip" aria-label="Realized profit and loss from recent fills">
-                  <div>
-                    <span>Realized · last {fillSummary.count} fills</span>
-                    <b className={fillSummary.net >= 0 ? "value-up" : "value-down"}>
-                      {fillSummary.net >= 0 ? "+" : "−"}$
-                      {formatCompact(Math.abs(fillSummary.net))}
-                    </b>
-                  </div>
-                  <small>
-                    gross {fillSummary.realized >= 0 ? "+" : "−"}$
-                    {formatCompact(Math.abs(fillSummary.realized))} · fees $
-                    {formatCompact(fillSummary.fees)} · excludes funding
-                  </small>
+              {fillSummary.count > 0 || fillSummary.fundingCount > 0 ? (
+                <div
+                  className="trade-pnl-strip"
+                  aria-label="Realized profit and loss from recent venue activity"
+                >
+                  {fillSummary.count > 0 ? (
+                    <>
+                      <div>
+                        <span>Trading PnL · last {fillSummary.count} fills</span>
+                        <b className={fillSummary.net >= 0 ? "value-up" : "value-down"}>
+                          {signedUsd(fillSummary.net)}
+                        </b>
+                      </div>
+                      <small>
+                        gross {signedUsd(fillSummary.realized)} · fees $
+                        {formatCompact(fillSummary.fees)} · excludes funding
+                      </small>
+                    </>
+                  ) : (
+                    <small>No fills on this account yet.</small>
+                  )}
+                  {fillSummary.fundingCount > 0 ? (
+                    <>
+                      <div className="trade-pnl-funding-row">
+                        <span>Funding · last {fillSummary.fundingCount} payments</span>
+                        <b className={fillSummary.funding >= 0 ? "value-up" : "value-down"}>
+                          {signedUsd(fillSummary.funding)}
+                        </b>
+                      </div>
+                      <small>
+                        {fillSummary.count > 0
+                          ? `Trading + funding ${signedUsd(fillSummary.net + fillSummary.funding)}`
+                          : "Funding payments reported by the venue"}
+                      </small>
+                    </>
+                  ) : fillSummary.fundingUnavailable ? (
+                    <small>Funding history was not available from the venue.</small>
+                  ) : null}
+                </div>
+              ) : fillSummary.fundingUnavailable ? (
+                <div className="trade-pnl-strip">
+                  <small>Funding history was not available from the venue.</small>
                 </div>
               ) : null}
 
               <span className="trade-subhead">Positions</span>
               {accountSnapshot.perps.state.assetPositions?.length ? (
                 <div className="trade-history">
-                  {accountSnapshot.perps.state.assetPositions.map(({ position }) => (
-                    <article className="trade-history-item" key={position.coin}>
-                      <div className="trade-history-head">
-                        <b>
-                          {position.coin} · {position.szi} @ {position.entryPx ?? "—"}
-                        </b>
-                        <span className={Number(position.unrealizedPnl) >= 0 ? "trade-status-chip is-ok" : "trade-status-chip is-rejected"}>
-                          uPnL {position.unrealizedPnl}
-                        </span>
-                      </div>
-                      <small>
-                        value ${formatCompact(Number(position.positionValue))} · margin{" "}
-                        {position.marginUsed != null ? `$${formatCompact(Number(position.marginUsed))}` : "—"} ·
-                        leverage {position.leverage?.value ?? "—"}× {position.leverage?.type ?? ""} · liq.{" "}
-                        {position.liquidationPx ?? "—"}
-                      </small>
-                    </article>
-                  ))}
+                  {accountSnapshot.perps.state.assetPositions.map(({ position }) => {
+                    const szi = Number(position.szi);
+                    const entryPx = position.entryPx != null ? Number(position.entryPx) : null;
+                    const liqPx =
+                      position.liquidationPx != null ? Number(position.liquidationPx) : null;
+                    const roe = Number(position.returnOnEquity) * 100;
+                    const upnl = Number(position.unrealizedPnl);
+                    return (
+                      <article className="trade-history-item" key={position.coin}>
+                        <div className="trade-history-head">
+                          <b>
+                            {position.coin} · {szi < 0 ? "Short" : "Long"}{" "}
+                            {Number.isFinite(szi) ? Math.abs(szi) : position.szi} @{" "}
+                            {entryPx != null && Number.isFinite(entryPx)
+                              ? formatPrice(entryPx, "price")
+                              : "—"}
+                          </b>
+                          <span
+                            className={
+                              upnl >= 0 ? "trade-status-chip is-ok" : "trade-status-chip is-rejected"
+                            }
+                          >
+                            uPnL {signedUsd(upnl)}
+                          </span>
+                        </div>
+                        <small>
+                          value ${formatCompact(Number(position.positionValue))} · margin{" "}
+                          {position.marginUsed != null
+                            ? `$${formatCompact(Number(position.marginUsed))}`
+                            : "—"}{" "}
+                          · {position.leverage?.value ?? "—"}× {position.leverage?.type ?? ""}
+                          {Number.isFinite(roe)
+                            ? ` · ROE ${formatPct(roe)}`
+                            : ""}{" "}
+                          · liq{" "}
+                          {liqPx != null && Number.isFinite(liqPx)
+                            ? formatPrice(liqPx, "price")
+                            : "—"}
+                        </small>
+                      </article>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="trade-note">No open positions.</p>
@@ -1992,7 +2071,7 @@ export default function TradeRail({
                           {fill.coin} · {fill.dir ?? fill.side} · {fill.sz} @ {fill.px}
                         </b>
                         <span className={Number(fill.closedPnl) >= 0 ? "trade-status-chip is-ok" : "trade-status-chip is-rejected"}>
-                          closed {fill.closedPnl}
+                          closed {signedUsd(Number(fill.closedPnl))}
                         </span>
                       </div>
                       <small>

@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import * as echarts from "echarts/core";
 import { BarChart, CandlestickChart, CustomChart, LineChart, ScatterChart } from "echarts/charts";
 import {
@@ -86,7 +92,10 @@ export interface ChartCanvasProps {
   onAddDrawing?: (drawing: ChartDrawing) => void;
   plan?: TradePlan | null;
   position?: ChartPositionLevel | null;
+  onMovePlanLevel?: (key: "entry" | "stop" | "target", price: number) => void;
 }
+
+type PlanLevelKey = "entry" | "stop" | "target";
 
 interface AxisParam {
   dataIndex?: number;
@@ -772,6 +781,7 @@ export default function ChartCanvas({
   onAddDrawing,
   plan = null,
   position = null,
+  onMovePlanLevel,
 }: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
@@ -814,6 +824,11 @@ export default function ChartCanvas({
   const [zoomVersion, setZoomVersion] = useState(0);
   const graphicIdsRef = useRef<string[]>([]);
   const drawingSeqRef = useRef(0);
+  const onMovePlanLevelRef = useRef(onMovePlanLevel);
+  const planLinesRef = useRef<Array<{ key: PlanLevelKey; y: number }>>([]);
+  const planDragRef = useRef<{ pointerId: number; key: PlanLevelKey } | null>(null);
+  const [planHoverKey, setPlanHoverKey] = useState<PlanLevelKey | null>(null);
+  const [planDragKey, setPlanDragKey] = useState<PlanLevelKey | null>(null);
 
   useEffect(() => {
     toolRef.current = tool;
@@ -822,6 +837,10 @@ export default function ChartCanvas({
   useEffect(() => {
     onAddDrawingRef.current = onAddDrawing;
   }, [onAddDrawing]);
+
+  useEffect(() => {
+    onMovePlanLevelRef.current = onMovePlanLevel;
+  }, [onMovePlanLevel]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1030,6 +1049,7 @@ export default function ChartCanvas({
       !hasPosition &&
       graphicIdsRef.current.length === 0
     ) {
+      planLinesRef.current = [];
       return;
     }
 
@@ -1169,10 +1189,24 @@ export default function ChartCanvas({
             ]
           : []),
       ];
+      const planLines: Array<{ key: PlanLevelKey; y: number }> = [];
+      const labelEntries: Array<{
+        key: string;
+        y: number;
+        labelY: number;
+        color: string;
+        text: string;
+      }> = [];
       for (const level of overlays) {
         if (level.price == null || !Number.isFinite(level.price)) continue;
         const y = priceToY(level.price);
         if (y == null) continue;
+        const isPlanLevel =
+          plan != null && (level.key === "entry" || level.key === "stop" || level.key === "target");
+        if (isPlanLevel && y >= 0 && y <= chart.getHeight()) {
+          planLines.push({ key: level.key as PlanLevelKey, y });
+        }
+        const activeLevel = planDragKey === level.key;
         ids.push(`plan-${level.key}`);
         items.push({
           id: `plan-${level.key}`,
@@ -1183,23 +1217,49 @@ export default function ChartCanvas({
           shape: { x1: 0, y1: y, x2: width, y2: y },
           style: {
             stroke: level.color,
-            lineWidth: 1,
+            lineWidth: activeLevel ? 2 : 1,
             lineDash: level.dashed ? [5, 4] : undefined,
-            opacity: 0.9,
+            opacity: activeLevel ? 1 : 0.9,
           },
         });
-        ids.push(`plan-${level.key}-label`);
+        if (y >= 6 && y <= chart.getHeight() - 6) {
+          labelEntries.push({
+            key: level.key,
+            y,
+            labelY: y - 4,
+            color: level.color,
+            text: `${level.label} ${formatPrice(level.price, unit)}`,
+          });
+        }
+      }
+      // Keep level labels legible when prices cluster: push overlapping labels
+      // apart vertically, then pull the stack back inside the canvas.
+      const sortedLabels = [...labelEntries].sort((a, b) => a.y - b.y);
+      for (let index = 0; index < sortedLabels.length; index += 1) {
+        const entry = sortedLabels[index];
+        const minimum = index > 0 ? sortedLabels[index - 1].labelY + 11 : 12;
+        entry.labelY = Math.max(minimum, Math.min(chart.getHeight() - 4, entry.y - 4));
+      }
+      for (let index = sortedLabels.length - 1; index >= 0; index -= 1) {
+        const limit =
+          index === sortedLabels.length - 1
+            ? chart.getHeight() - 4
+            : sortedLabels[index + 1].labelY - 11;
+        if (sortedLabels[index].labelY > limit) sortedLabels[index].labelY = limit;
+      }
+      for (const entry of sortedLabels) {
+        ids.push(`plan-${entry.key}-label`);
         items.push({
-          id: `plan-${level.key}-label`,
+          id: `plan-${entry.key}-label`,
           $action: "replace",
           type: "text",
           z: 23,
           silent: true,
           style: {
-            text: `${level.label} ${formatPrice(level.price, unit)}`,
+            text: entry.text,
             x: labelX,
-            y: y - 4,
-            fill: level.color,
+            y: entry.labelY,
+            fill: entry.color,
             font: "10px ui-monospace, SFMono-Regular, Menlo, monospace",
             align: "right",
             verticalAlign: "bottom",
@@ -1208,13 +1268,16 @@ export default function ChartCanvas({
           },
         });
       }
+      planLinesRef.current = planLines;
+    } else {
+      planLinesRef.current = [];
     }
     for (const id of graphicIdsRef.current) {
       if (!ids.includes(id)) items.push({ id, $action: "remove" });
     }
     graphicIdsRef.current = ids;
     if (items.length > 0) chart.setOption({ graphic: items });
-  }, [drawings, pendingVersion, zoomVersion, bars, plan, position, precision]);
+  }, [drawings, pendingVersion, zoomVersion, bars, plan, position, precision, planDragKey]);
 
   // A Live control flips `follow` on: re-anchor to the newest candle without
   // touching the user's window when it is off.
@@ -1252,6 +1315,76 @@ export default function ChartCanvas({
     chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: index });
   }, [focusTrade, bars, interval]);
 
+  // Plan levels (entry / stop / target) can be dragged vertically on the
+  // canvas. Pointer capture keeps ECharts from panning the chart under the
+  // drag, and prices snap to the symbol's display precision.
+  const planLevelNear = (clientY: number): PlanLevelKey | null => {
+    const container = containerRef.current;
+    if (!container) return null;
+    const y = clientY - container.getBoundingClientRect().top;
+    let hit: { key: PlanLevelKey; distance: number } | null = null;
+    for (const line of planLinesRef.current) {
+      const distance = Math.abs(line.y - y);
+      if (distance <= 7 && (hit == null || distance < hit.distance)) {
+        hit = { key: line.key, distance };
+      }
+    }
+    return hit?.key ?? null;
+  };
+
+  const handlePlanPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || tool !== "cursor" || !plan) return;
+    const key = planLevelNear(event.clientY);
+    if (!key) return;
+    event.preventDefault();
+    event.stopPropagation();
+    planDragRef.current = { pointerId: event.pointerId, key };
+    setPlanDragKey(key);
+    setPlanHoverKey(null);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is an enhancement; drag still works without it.
+    }
+  };
+
+  const handlePlanPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = planDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      if (tool !== "cursor" || !plan) {
+        if (planHoverKey != null) setPlanHoverKey(null);
+        return;
+      }
+      const hit = planLevelNear(event.clientY);
+      if (hit !== planHoverKey) setPlanHoverKey(hit);
+      return;
+    }
+    const chart = chartRef.current;
+    const container = containerRef.current;
+    if (!chart || !container) return;
+    const y = event.clientY - container.getBoundingClientRect().top;
+    const raw = chart.convertFromPixel({ yAxisIndex: 0 }, y);
+    if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return;
+    const factor = 10 ** Math.max(0, Math.min(8, precision));
+    const price = Math.max(1 / factor, Math.round(raw * factor) / factor);
+    event.preventDefault();
+    onMovePlanLevelRef.current?.(drag.key, price);
+  };
+
+  const endPlanDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = planDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    planDragRef.current = null;
+    setPlanDragKey(null);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Capture may already be released by the browser.
+    }
+  };
+
   const active = hovered ?? bars[bars.length - 1] ?? null;
   const activeIsForming = useMemo(() => {
     if (!active || now === 0) return false;
@@ -1269,7 +1402,18 @@ export default function ChartCanvas({
   ];
 
   return (
-    <div className={`chart-canvas-wrap ${tool !== "cursor" ? "is-drawing" : ""}`}>
+    <div
+      className={`chart-canvas-wrap ${tool !== "cursor" ? "is-drawing" : ""} ${
+        planDragKey ? "is-plan-drag" : planHoverKey ? "is-plan-hover" : ""
+      }`}
+      onPointerDownCapture={handlePlanPointerDown}
+      onPointerMove={handlePlanPointerMove}
+      onPointerUp={endPlanDrag}
+      onPointerCancel={endPlanDrag}
+      onPointerLeave={() => {
+        if (!planDragRef.current) setPlanHoverKey(null);
+      }}
+    >
       <div ref={containerRef} className="chart-canvas" aria-label={`${symbol} price chart`} />
       {active ? (
         <div className="chart-legend" aria-live="off">

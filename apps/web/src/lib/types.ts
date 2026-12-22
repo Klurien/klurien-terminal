@@ -1296,6 +1296,20 @@ export interface VenueAccountEnvelope {
         dir?: string;
       }>;
     };
+    funding?: Record<string, unknown> & {
+      entries?: Array<{
+        time?: number;
+        hash?: string;
+        delta?: {
+          coin?: string;
+          usdc?: string;
+          fundingRate?: string;
+          szi?: string;
+          type?: string;
+        };
+      }>;
+      unavailable?: boolean;
+    };
   };
   meta: Record<string, unknown>;
 }

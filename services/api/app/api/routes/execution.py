@@ -188,6 +188,18 @@ def account_state(
         spot = adapter.spot_state(link.address)
         orders = adapter.open_orders(link.address)
         fills = adapter.user_fills(link.address)
+        try:
+            funding = adapter.user_funding(link.address)
+        except VenueAdapterError:
+            # Funding history is an enrichment; a venue hiccup here must not
+            # hide positions, orders or fills from the account owner.
+            funding = {
+                "network": network,
+                "address": link.address,
+                "entries": [],
+                "unavailable": True,
+                "source": 'POST /info {type: "userFunding"}',
+            }
         # Annotate each open order with its perpetual asset index so the
         # browser can build a wallet-signed cancel for it. The venue's
         # openOrders record carries the coin name, not the index.
@@ -210,6 +222,7 @@ def account_state(
             "spot": spot,
             "open_orders": orders,
             "fills": fills,
+            "funding": funding,
         },
         "meta": _meta(
             venue="hyperliquid",
