@@ -1,7 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import {
   cacheLabel,
@@ -212,6 +213,62 @@ export default function ChartPanel({
     (level) => level != null && Number.isFinite(level),
   );
   const [planOpen, setPlanOpen] = useState(false);
+  const [planPos, setPlanPos] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
+  const planWrapRef = useRef<HTMLDivElement | null>(null);
+  const planPopRef = useRef<HTMLDivElement | null>(null);
+  const positionPlan = useCallback(() => {
+    const wrap = planWrapRef.current;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.min(318, vw - 16);
+    const left = Math.round(Math.min(Math.max(8, rect.right - width), vw - width - 8));
+    const top = Math.max(8, Math.min(Math.round(rect.bottom + 6), vh - 180));
+    const maxHeight = Math.max(160, Math.min(560, vh - top - 12));
+    setPlanPos({ left, top, width, maxHeight });
+  }, []);
+  const togglePlan = () => {
+    if (planOpen) {
+      setPlanOpen(false);
+      return;
+    }
+    positionPlan();
+    setPlanOpen(true);
+  };
+  useEffect(() => {
+    if (!planOpen) return;
+    positionPlan();
+    window.addEventListener("resize", positionPlan);
+    window.addEventListener("scroll", positionPlan, true);
+    return () => {
+      window.removeEventListener("resize", positionPlan);
+      window.removeEventListener("scroll", positionPlan, true);
+    };
+  }, [planOpen, positionPlan]);
+  useEffect(() => {
+    if (!planOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPlanOpen(false);
+    };
+    const onPointer = (event: globalThis.PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (planWrapRef.current?.contains(target) || planPopRef.current?.contains(target)) return;
+      setPlanOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [planOpen]);
   const patchPlan = (patch: Partial<TradePlan>) => {
     setPlansBySymbol((previous) => ({
       ...(previous && typeof previous === "object" ? previous : {}),
@@ -408,18 +465,34 @@ export default function ChartPanel({
           >
             ↻
           </button>
-          <div className="chart-settings-wrap">
+          <div className="chart-settings-wrap" ref={planWrapRef}>
             <button
               className={`toolbar-button chart-plan-toggle ${planOpen ? "is-active" : ""} ${planActive ? "has-plan" : ""}`}
-              onClick={() => setPlanOpen((value) => !value)}
+              onClick={togglePlan}
               aria-expanded={planOpen}
               aria-label="Trade plan"
               title="Trade plan · local sketch, not an order"
             >
               ⌖
             </button>
-            {planOpen ? (
-              <div className="chart-settings chart-plan" role="dialog" aria-label="Trade plan">
+          </div>
+          {planOpen && planPos && typeof document !== "undefined"
+            ? createPortal(
+                <div
+                  ref={planPopRef}
+                  className="chart-settings chart-plan"
+                  role="dialog"
+                  aria-label="Trade plan"
+                  style={{
+                    position: "fixed",
+                    left: planPos.left,
+                    top: planPos.top,
+                    right: "auto",
+                    width: planPos.width,
+                    maxWidth: "calc(100vw - 16px)",
+                    maxHeight: planPos.maxHeight,
+                  }}
+                >
                 <div className="chart-settings-head">
                   <span>Trade plan</span>
                   <button
@@ -540,9 +613,10 @@ export default function ChartPanel({
                     Clear
                   </button>
                 </div>
-              </div>
-            ) : null}
-          </div>
+                </div>,
+                document.body,
+              )
+            : null}
           <div className="chart-settings-wrap">
             <button
               className={`toolbar-button chart-settings-toggle ${settingsOpen ? "is-active" : ""}`}
