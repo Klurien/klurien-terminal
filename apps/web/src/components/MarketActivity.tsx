@@ -11,8 +11,10 @@ import {
   type RealtimeStatus,
 } from "@/lib/hooks";
 import type { VenueTrade } from "@/lib/liveCandles";
+import type { VenueAccountEnvelope } from "@/lib/types";
+import VenuePerformance from "./VenuePerformance";
 
-type ActivityTab = "trades" | "book" | "depth";
+type ActivityTab = "trades" | "book" | "depth" | "performance";
 
 interface MarketActivityProps {
   symbol: string;
@@ -20,6 +22,10 @@ interface MarketActivityProps {
   tradesStatus: RealtimeStatus;
   tradesDetail: string | null;
   onSelectTrade: (trade: VenueTrade) => void;
+  performance?: VenueAccountEnvelope["data"]["performance"] | null;
+  signedIn?: boolean;
+  network?: "testnet" | "mainnet";
+  onRequestSignIn?: () => void;
 }
 
 function formatQty(value: number): string {
@@ -173,6 +179,10 @@ export default function MarketActivity({
   tradesStatus,
   tradesDetail,
   onSelectTrade,
+  performance = null,
+  signedIn = false,
+  network = "testnet",
+  onRequestSignIn,
 }: MarketActivityProps) {
   const [tab, setTab] = useState<ActivityTab>("trades");
   const [open, setOpen] = usePersistentState<boolean>("klurien.marketActivity.v1", false);
@@ -180,7 +190,12 @@ export default function MarketActivity({
   const latest = trades[trades.length - 1] ?? null;
 
   return (
-    <section className={`market-activity ${open ? "is-open" : "is-collapsed"}`} aria-label="Market activity">
+    <section
+      className={`market-activity ${open ? "is-open" : "is-collapsed"} ${
+        tab === "performance" ? "is-performance" : ""
+      }`}
+      aria-label="Market activity"
+    >
       <div className="activity-head">
         <div className="activity-tabs" role="tablist" aria-label="Market activity modules">
           {(
@@ -188,6 +203,7 @@ export default function MarketActivity({
               ["trades", "Trades"],
               ["book", "Order book"],
               ["depth", "Depth"],
+              ["performance", "Performance"],
             ] as Array<[ActivityTab, string]>
           ).map(([id, label]) => (
             <button
@@ -273,8 +289,15 @@ export default function MarketActivity({
             )
           ) : tab === "book" ? (
             <BookLadder book={book} />
-          ) : (
+          ) : tab === "depth" ? (
             <DepthChart book={book} />
+          ) : (
+            <VenuePerformance
+              performance={performance}
+              signedIn={signedIn}
+              network={network}
+              onRequestSignIn={onRequestSignIn}
+            />
           )}
         </div>
       ) : null}

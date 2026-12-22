@@ -341,6 +341,17 @@ class HyperliquidAdapter:
             "source": 'POST /info {type: "userFunding"}',
         }
 
+    def portfolio(self, wallet_address: str) -> dict[str, Any]:
+        data = self._request_info({"type": "portfolio", "user": wallet_address})
+        periods = data if isinstance(data, list) else []
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "portfolio": periods,
+            "retrieved_at": iso_utc(datetime.now(UTC)),
+            "source": 'POST /info {type: "portfolio"}',
+        }
+
     def l2_book(self, coin: str) -> dict[str, Any]:
         book = self._post_info({"type": "l2Book", "coin": coin})
         return {

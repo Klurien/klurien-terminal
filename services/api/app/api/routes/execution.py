@@ -200,6 +200,16 @@ def account_state(
                 "unavailable": True,
                 "source": 'POST /info {type: "userFunding"}',
             }
+        try:
+            performance = adapter.portfolio(link.address)
+        except VenueAdapterError:
+            performance = {
+                "network": network,
+                "address": link.address,
+                "portfolio": [],
+                "unavailable": True,
+                "source": 'POST /info {type: "portfolio"}',
+            }
         # Annotate each open order with its perpetual asset index so the
         # browser can build a wallet-signed cancel for it. The venue's
         # openOrders record carries the coin name, not the index.
@@ -223,6 +233,7 @@ def account_state(
             "open_orders": orders,
             "fills": fills,
             "funding": funding,
+            "performance": performance,
         },
         "meta": _meta(
             venue="hyperliquid",

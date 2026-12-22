@@ -51,6 +51,7 @@ class FakeAdapter:
             {"time": 1_767_003_600_000, "delta": {"coin": "ETH", "usdc": "-0.5"}},
         ]
         self.funding_error: VenueAdapterError | None = None
+        self.portfolio_error: VenueAdapterError | None = None
 
     def account_state(self, wallet_address: str) -> dict:
         self.calls.append(f"account_state:{wallet_address}")
@@ -112,6 +113,23 @@ class FakeAdapter:
             "network": self.network,
             "address": wallet_address,
             "entries": self.funding_entries,
+        }
+
+    def portfolio(self, wallet_address: str) -> dict:
+        if self.portfolio_error is not None:
+            raise self.portfolio_error
+        return {
+            "network": self.network,
+            "address": wallet_address,
+            "portfolio": [
+                [
+                    "day",
+                    {
+                        "accountValueHistory": [[1_767_000_000_000, "100"], [1_767_003_600_000, "105"]],
+                        "pnlHistory": [[1_767_000_000_000, "0"], [1_767_003_600_000, "5"]],
+                    },
+                ]
+            ],
         }
 
     def mid(self, symbol: str) -> VenueMid:
@@ -567,8 +585,11 @@ def test_account_read_includes_funding_and_degrades_when_funding_fails(
     assert data["fills"]["fills"][0]["closedPnl"] == "5"
     assert data["funding"]["entries"] == fake_adapter.funding_entries
     assert data["funding"].get("unavailable") is not True
+    assert data["performance"]["portfolio"][0][0] == "day"
+    assert data["performance"].get("unavailable") is not True
 
     fake_adapter.funding_error = VenueAdapterError("venue_unreachable", "down", 502)
+    fake_adapter.portfolio_error = VenueAdapterError("venue_unreachable", "down", 502)
     degraded = client.get(
         "/api/v1/execution/account",
         params={"wallet_link_id": wallet["id"], "network": "testnet"},
@@ -577,6 +598,9 @@ def test_account_read_includes_funding_and_degrades_when_funding_fails(
     funding = degraded.json()["data"]["funding"]
     assert funding["entries"] == []
     assert funding["unavailable"] is True
+    performance = degraded.json()["data"]["performance"]
+    assert performance["portfolio"] == []
+    assert performance["unavailable"] is True
     # Positions, orders and fills still come through when funding is down.
     assert degraded.json()["data"]["open_orders"]["orders"][0]["oid"] == 7
 
@@ -596,6 +620,23 @@ def test_hyperliquid_user_funding_normalizes_payload(monkeypatch: pytest.MonkeyP
     assert seen == {"type": "userFunding", "user": "0xabc"}
     assert result["entries"][0]["delta"]["usdc"] == "-0.5"
     assert result["source"] == 'POST /info {type: "userFunding"}'
+
+
+def test_hyperliquid_portfolio_normalizes_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services.execution.hyperliquid import HyperliquidAdapter
+
+    adapter = HyperliquidAdapter("testnet")
+    seen: dict[str, object] = {}
+
+    def fake_request(body: dict[str, object]) -> object:
+        seen.update(body)
+        return [["day", {"accountValueHistory": [[1, "10"], [2, "11"]], "pnlHistory": []}]]
+
+    monkeypatch.setattr(adapter, "_request_info", fake_request)
+    result = adapter.portfolio("0xabc")
+    assert seen == {"type": "portfolio", "user": "0xabc"}
+    assert result["portfolio"][0][0] == "day"
+    assert result["source"] == 'POST /info {type: "portfolio"}'
 
 
 def test_adapter_is_wired_for_both_networks() -> None:

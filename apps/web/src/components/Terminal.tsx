@@ -1178,6 +1178,10 @@ export default function Terminal() {
             tradesStatus={trades.status}
             tradesDetail={trades.detail}
             onSelectTrade={setFocusTrade}
+            performance={venueAccount?.performance ?? null}
+            signedIn={Boolean(session.user)}
+            network={venueAccount?.network ?? "testnet"}
+            onRequestSignIn={() => setAuthOpen(true)}
           />
           <div className="workspace-notes">
             <div className="workspace-note">

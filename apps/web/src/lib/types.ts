@@ -1310,6 +1310,19 @@ export interface VenueAccountEnvelope {
       }>;
       unavailable?: boolean;
     };
+    performance?: Record<string, unknown> & {
+      portfolio?: Array<
+        [
+          string,
+          {
+            accountValueHistory?: Array<[number, string]>;
+            pnlHistory?: Array<[number, string]>;
+            vlm?: string;
+          },
+        ]
+      >;
+      unavailable?: boolean;
+    };
   };
   meta: Record<string, unknown>;
 }
