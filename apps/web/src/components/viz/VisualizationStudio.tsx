@@ -11,6 +11,7 @@ import { supportedDefinitions, VIZ_DEFINITIONS } from "@/lib/viz/registry";
 import {
   defaultParams,
   VIZ_FAMILIES,
+  type SeriesGroup,
   type VizDataset,
   type VizDefinition,
   type VizFamily,
@@ -45,6 +46,11 @@ interface VisualizationStudioProps {
   run: ResearchRun | null;
   result: QuantLabResult | null;
   marketBars?: MarketBarsInput;
+  /** A longer daily series so month-scale visuals do not depend on the chart window. */
+  historyBars?: MarketBarsInput;
+  /** Multi-pair close series for correlation, PCA and other cross-asset views. */
+  liveSeries?: SeriesGroup[];
+  onFamilyChange?: (family: VizFamily) => void;
   /** Live aggressor tape for the chart's selected pair. */
   liveTrades?: VenueTrade[];
   /** Live order-book snapshot for the chart's selected pair. */
@@ -120,6 +126,9 @@ export default function VisualizationStudio({
   run,
   result,
   marketBars,
+  historyBars,
+  liveSeries,
+  onFamilyChange,
   liveTrades,
   liveDepth = null,
   pairSymbol,
@@ -134,7 +143,8 @@ export default function VisualizationStudio({
     const research = run && result ? datasetsFromQuantRun(run, result) : [];
     // The chart's already-loaded series is offered as an explicitly live,
     // non-pinned dataset. It is never presented as a research snapshot.
-    const live = marketBars ? datasetsFromChartBars(marketBars) : [];
+    const live = marketBars ? datasetsFromChartBars(marketBars, "chart") : [];
+    const history = historyBars ? datasetsFromChartBars(historyBars, "history") : [];
     const liveProvenance = {
       source: "Live chart context · not a pinned research snapshot",
       symbols: marketBars ? [marketBars.symbol] : pairSymbol ? [pairSymbol] : [],
@@ -144,6 +154,9 @@ export default function VisualizationStudio({
       timezone: "UTC",
     };
     const monthly = marketBars ? monthlyReturnTable(marketBars.bars, marketBars.symbol) : null;
+    const historyMonthly = historyBars
+      ? monthlyReturnTable(historyBars.bars, historyBars.symbol)
+      : null;
     const liveTables: VizDataset[] = monthly
       ? [
           {
@@ -155,6 +168,21 @@ export default function VisualizationStudio({
               source: "Live chart bars · monthly close-to-close returns · not a pinned snapshot",
             },
             table: monthly,
+          },
+        ]
+      : [];
+    const historyTables: VizDataset[] = historyMonthly
+      ? [
+          {
+            id: "history-monthly",
+            label: `${historyBars?.symbol ?? pairSymbol ?? "pair"} · monthly returns · full history`,
+            kind: "table",
+            provenance: {
+              ...liveProvenance,
+              source:
+                "Live daily history · monthly close-to-close returns · not a pinned snapshot",
+            },
+            table: historyMonthly,
           },
         ]
       : [];
@@ -189,8 +217,43 @@ export default function VisualizationStudio({
             },
           ]
         : [];
-    return [...research, ...live, ...liveTables, ...liveTape, ...liveBook];
-  }, [run, result, marketBars, liveTrades, liveDepth, pairSymbol]);
+    const liveMulti: VizDataset[] =
+      liveSeries && liveSeries.length > 0
+        ? [
+            {
+              id: "live-multi",
+              label: `${liveSeries.length} pair close series`,
+              kind: "series",
+              provenance: {
+                ...liveProvenance,
+                symbols: liveSeries.map((group) => group.label),
+                source: "Live multi-pair close series · daily closes · not a pinned snapshot",
+              },
+              title: "Multi-pair closes",
+              groups: liveSeries,
+            },
+          ]
+        : [];
+    return [
+      ...research,
+      ...live,
+      ...history,
+      ...liveMulti,
+      ...liveTables,
+      ...historyTables,
+      ...liveTape,
+      ...liveBook,
+    ];
+  }, [
+    run,
+    result,
+    marketBars,
+    historyBars,
+    liveSeries,
+    liveTrades,
+    liveDepth,
+    pairSymbol,
+  ]);
   const [datasetId, setDatasetId] = useState("");
   const [family, setFamily] = useState<VizFamily>(initialFamily ?? "statistics");
   const [definitionId, setDefinitionId] = useState("");
@@ -421,6 +484,7 @@ export default function VisualizationStudio({
                   onClick={() => {
                     setFamily(item.id);
                     setDefinitionId("");
+                    onFamilyChange?.(item.id);
                   }}
                   aria-pressed={family === item.id}
                 >

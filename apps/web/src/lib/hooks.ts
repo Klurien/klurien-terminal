@@ -321,6 +321,26 @@ export function hasBinanceRealtime(symbol: string): boolean {
   return Boolean(streamVenueFor(symbol));
 }
 
+/**
+ * Fetch bars for one pair through the browser-safe venue chain used by the
+ * chart hook. Exported for panels that need their own extra series (long
+ * history, multi-pair correlation) without duplicating venue resolution.
+ */
+export async function fetchLiveBrowserBars(
+  symbol: string,
+  interval: string,
+  range: string,
+  signal: AbortSignal,
+): Promise<OhlcvEnvelope> {
+  let venue = binanceVenueFor(symbol);
+  if (!venue) {
+    await resolveBinancePairs([symbol]).catch(() => undefined);
+    venue = binanceVenueFor(symbol);
+  }
+  if (!venue) throw new Error(`No Binance venue mapping for ${symbol}.`);
+  return fetchBrowserBars(symbol, interval, range, signal, venue);
+}
+
 function parseBinancePair(
   pair: string,
 ): { pair: string; base: string; quote: string; scale: number } | null {

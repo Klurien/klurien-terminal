@@ -419,7 +419,9 @@ function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix"
         )),
       )}
       <text x={116} y={height - 6} className="viz-axis-label">
-        {payload.format === "corr" ? "Pearson r · −1 red · +1 green" : "Linear colour scale · observed min → max"}
+        {payload.format === "corr"
+          ? "Pearson r · −1 red · 0 neutral · +1 blue"
+          : "Linear colour scale · observed min → max"}
       </text>
     </svg>
   );

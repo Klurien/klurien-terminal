@@ -84,7 +84,7 @@ export interface ChartBarsInput {
  * statistics/risk representations work without a Quant Lab run. This is a
  * live session dataset, never presented as a pinned research snapshot.
  */
-export function datasetsFromChartBars(input: ChartBarsInput): VizDataset[] {
+export function datasetsFromChartBars(input: ChartBarsInput, idPrefix = "chart"): VizDataset[] {
   if (input.bars.length === 0) return [];
   const provenance: VizProvenance = {
     source: "Live chart series · not a pinned research snapshot",
@@ -100,14 +100,14 @@ export function datasetsFromChartBars(input: ChartBarsInput): VizDataset[] {
       : String(bar.time ?? index);
   return [
     {
-      id: "chart-bars",
+      id: `${idPrefix}-bars`,
       label: `${input.symbol} · ${input.interval} chart bars`,
       kind: "bars",
       provenance,
       bars: input.bars,
     },
     {
-      id: "chart-series",
+      id: `${idPrefix}-series`,
       label: `${input.symbol} · close series`,
       kind: "series",
       provenance,
