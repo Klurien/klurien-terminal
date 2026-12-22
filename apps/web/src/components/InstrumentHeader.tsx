@@ -1,6 +1,7 @@
 "use client";
 
 import { delayLabel, formatPct, formatPrice, formatUtc } from "@/lib/format";
+import { quoteStatus } from "@/lib/dataStatus";
 import {
   useNow,
   type BarsState,
@@ -9,6 +10,7 @@ import {
   type RealtimeTicker,
 } from "@/lib/hooks";
 import type { QuoteError } from "@/lib/types";
+import DataStatusBadge from "./DataStatusBadge";
 
 interface InstrumentHeaderProps {
   symbol: string;
@@ -72,6 +74,13 @@ export default function InstrumentHeader({
         ? delayLabel(meta.delay)
         : "No source";
   const base = symbol.split("-")[0] ?? symbol;
+  const quoteInfo = quoteStatus({
+    quote,
+    ticker: realtimeCurrent,
+    nowMs: now,
+    source: priceSource,
+    error: quoteError ? `${quoteError.code} · ${quoteError.message}` : null,
+  });
 
   return (
     <section className="instrument-header" aria-label="Active instrument">
@@ -125,7 +134,7 @@ export default function InstrumentHeader({
         </div>
         <div className="quote-topline">
           <span className="quote-label">Last price</span>
-          <span className="quote-source">{priceSource}</span>
+          <DataStatusBadge info={quoteInfo} />
           <span className="quote-time">
             {displayTime ? formatUtc(displayTime, !dateOnly) : "No timestamp"}
           </span>

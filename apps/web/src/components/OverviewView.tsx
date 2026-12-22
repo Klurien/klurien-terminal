@@ -119,6 +119,13 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
         ))}
       </div>
 
+      {!global && !overview.loading ? (
+        <p className="overview-muted" role="status">
+          Aggregates unavailable ·{" "}
+          {overview.error ?? "CoinGecko returned no global market data."}
+        </p>
+      ) : null}
+
       <div className="overview-grid">
         <section className="overview-panel">
           <div className="overview-panel-head">
@@ -127,7 +134,13 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
           </div>
           <div className="trending-strip">
             {trending.length === 0 ? (
-              <span className="overview-muted">No trending assets returned.</span>
+              <span className="overview-muted">
+                {overview.loading && !data
+                  ? "Loading trending assets…"
+                  : overview.error
+                    ? `Trending unavailable · ${overview.error}`
+                    : "No trending assets returned."}
+              </span>
             ) : (
               trending.slice(0, 6).map((item) => (
                 <button
@@ -158,7 +171,13 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
           </div>
           <div className="category-chips">
             {topCategories.length === 0 ? (
-              <span className="overview-muted">Categories unavailable.</span>
+              <span className="overview-muted">
+                {categories.loading
+                  ? "Loading categories…"
+                  : categories.error
+                    ? `Categories unavailable · ${categories.error}`
+                    : "No categories returned by CoinGecko."}
+              </span>
             ) : (
               topCategories.map((category) => (
                 <span className="category-chip" key={category.id}>
@@ -186,7 +205,13 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
               <div className="mover-group" key={group.label}>
                 <span>{group.label}</span>
                 {group.rows.length === 0 ? (
-                  <small className="overview-muted">No rows.</small>
+                  <small className="overview-muted">
+                    {overview.loading && !data
+                      ? "Loading movers…"
+                      : overview.error
+                        ? "Movers unavailable."
+                        : "No rows."}
+                  </small>
                 ) : (
                   group.rows.map((row) => (
                     <button key={`${group.label}-${row.id}`} onClick={() => onOpenAsset(row)}>
@@ -218,7 +243,13 @@ export default function OverviewView({ onOpenAsset, onOpenMarkets }: OverviewVie
           liveTickers={tickers.bySymbol}
           onSelect={onOpenAsset}
           loading={overview.loading}
-          emptyLabel="No market rows returned by CoinGecko."
+          emptyLabel={
+            overview.loading
+              ? "Loading market rows…"
+              : overview.error
+                ? `Market rows unavailable · ${overview.error}`
+                : "No market rows returned by CoinGecko."
+          }
         />
       </section>
 

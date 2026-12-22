@@ -113,6 +113,24 @@ export default function DataCenter({ open, onClose }: DataCenterProps) {
                         </dd>
                       </div>
                       <div>
+                        <dt>Last error</dt>
+                        <dd className={provider.freshness.last_error_code ? "value-warn" : ""}>
+                          {provider.freshness.last_error_code ?? provider.health?.detail ?? "None recorded"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Recovery</dt>
+                        <dd>
+                          {provider.freshness.last_attempt_status === "error"
+                            ? provider.freshness.last_success_at
+                              ? `Last attempt failed · serving data from ${relativeAge(provider.freshness.last_success_at)} ago`
+                              : "Last attempt failed · no successful fetch recorded"
+                            : provider.freshness.last_attempt_at
+                              ? "Last attempt succeeded"
+                              : "No attempt recorded"}
+                        </dd>
+                      </div>
+                      <div>
                         <dt>Real-time</dt>
                         <dd>{provider.capabilities.realtime.replaceAll("_", " ")}</dd>
                       </div>

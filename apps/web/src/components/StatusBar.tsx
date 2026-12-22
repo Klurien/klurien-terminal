@@ -1,9 +1,16 @@
 "use client";
 
 import { apiBase } from "@/lib/api";
-import { delayLabel } from "@/lib/format";
+import {
+  describeStatus,
+  formatAge,
+  healthProviderStatus,
+  metaStatus,
+  worstStatus,
+} from "@/lib/dataStatus";
 import type { HealthState } from "@/lib/hooks";
 import type { ProvenanceMeta } from "@/lib/types";
+import DataStatusBadge from "./DataStatusBadge";
 
 interface StatusBarProps {
   health: HealthState;
@@ -27,6 +34,10 @@ const PROVIDER_LABELS: Record<string, string> = {
   nasdaq: "Nasdaq",
   yahoo: "Yahoo",
   sec_edgar: "SEC EDGAR",
+  coinbase: "Coinbase",
+  kraken: "Kraken",
+  hyperliquid: "Hyperliquid",
+  coingecko: "CoinGecko",
 };
 
 function providerLabel(provider: string): string {
@@ -34,17 +45,25 @@ function providerLabel(provider: string): string {
 }
 
 function healthTone(status: string | undefined): string {
-  if (status === "ok") return "is-ok";
-  if (status === "degraded" || status === "partial") return "is-warn";
-  return "is-error";
+  if (status === "ok" || status === "live") return "is-ok";
+  if (status === "degraded" || status === "partial" || status === "stale") return "is-warn";
+  if (status === "error" || status === "unavailable") return "is-error";
+  return "";
 }
 
 export default function StatusBar({ health, meta, barsError, onOpenDataCenter }: StatusBarProps) {
   const data = health.envelope?.data;
   const providers = data?.checks.providers ?? [];
+  const freshness = data?.checks.data_freshness ?? {};
+  const providerInfos = providers.map((provider) => ({
+    provider,
+    info: healthProviderStatus(provider, freshness[provider.provider]),
+  }));
+  const worst = worstStatus(providerInfos.map((entry) => entry.info));
   const db = data?.checks.database;
   const cache = data?.checks.cache;
   const apiStatus = health.error ? "offline" : data?.status ?? "checking";
+  const seriesInfo = metaStatus(meta, barsError);
 
   return (
     <footer className="statusbar" aria-label="System status">
@@ -67,29 +86,45 @@ export default function StatusBar({ health, meta, barsError, onOpenDataCenter }:
         </span>
         <span className="status-sep" aria-hidden="true" />
         <span className="status-providers" aria-label="Provider health">
-          {providers.length === 0 ? (
-            <span className={`status-provider ${healthTone("error")}`}>No providers</span>
+          {health.loading && providers.length === 0 ? (
+            <span className="status-provider">Checking providers…</span>
+          ) : health.error && providers.length === 0 ? (
+            <span className="status-provider is-error" title={health.error}>
+              Provider health unavailable
+            </span>
+          ) : providers.length === 0 ? (
+            <span className="status-provider">No providers reported</span>
           ) : (
-            providers.map((provider) => (
+            providerInfos.map(({ provider, info }) => (
               <span
                 key={provider.provider}
-                className={`status-provider ${healthTone(provider.status)}`}
-                title={provider.detail ?? provider.status}
+                className={`status-provider ${healthTone(info.status)}`}
+                title={describeStatus(info)}
               >
                 <span className="status-dot" aria-hidden="true" />
                 {providerLabel(provider.provider)}
+                {info.status !== "live" && info.ageSeconds != null
+                  ? ` ${formatAge(info.ageSeconds)}`
+                  : ""}
               </span>
             ))
           )}
+          {worst && worst !== "live" ? (
+            <button
+              className={`status-provider status-data-warning ${healthTone(worst)}`}
+              onClick={onOpenDataCenter}
+              title={providerInfos.map(({ info }) => describeStatus(info)).join("\n\n")}
+            >
+              <span className="status-dot" aria-hidden="true" />
+              Data {worst}
+            </button>
+          ) : null}
         </span>
       </div>
 
       <div className="statusbar-right">
-        {meta ? (
-          <span className="status-item status-source">
-            {meta.provider} · {delayLabel(meta.delay)}
-            {barsError ? " · error" : ""}
-          </span>
+        {seriesInfo ? (
+          <DataStatusBadge info={seriesInfo} showProvider compact />
         ) : (
           <span className="status-item status-source">{barsError ? "Series error" : "No series"}</span>
         )}

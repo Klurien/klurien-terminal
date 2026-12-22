@@ -37,8 +37,10 @@ import {
   type TradePlan,
 } from "@/lib/chartConfig";
 import { buildChartTimeline } from "@/lib/chartTimeline";
+import { barsStatus } from "@/lib/dataStatus";
 import { intervalSeconds, mergeTradesIntoBars, type VenueTrade } from "@/lib/liveCandles";
 import type { QuoteEnvelope, VenueFill } from "@/lib/types";
+import DataStatusBadge from "./DataStatusBadge";
 
 const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
   ssr: false,
@@ -329,6 +331,7 @@ export default function ChartPanel({
     () => buildChartTimeline(merged.bars, interval),
     [merged.bars, interval],
   );
+  const seriesInfo = barsStatus(bars, interval, now);
   const gapNote = chartTimeline.gapExpansionCapped
     ? "gaps not expanded"
     : chartTimeline.gapCount > 0
@@ -851,6 +854,7 @@ export default function ChartPanel({
             <span className="price-concept-meta">{quote?.meta.provider ?? "provider"}</span>
           </span>
         ) : null}
+        <DataStatusBadge info={seriesInfo} showProvider compact />
         {gapNote ? (
           <span
             className="price-concept-meta price-gap-note"

@@ -28,6 +28,7 @@ import MarketTape from "./MarketTape";
 import ProvenancePanel, { type NewsLineageState } from "./ProvenancePanel";
 import QuantLabView from "./QuantLabView";
 import ResearchView from "./ResearchView";
+import SideNav from "./SideNav";
 
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
@@ -36,6 +37,7 @@ import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
+import { PRIMARY_WORKSPACE_NAV } from "@/lib/workspaceNav";
 import type { VenueTrade } from "@/lib/liveCandles";
 import type { AssistantAction, VenueAccountEnvelope, VenueFill } from "@/lib/types";
 import {
@@ -70,19 +72,6 @@ const DEFAULT_WATCHLIST = [
 
 const CHART_INTERVALS = new Set(["15s", "1m", "5m", "15m", "1h", "4h", "1d", "1wk"]);
 const CHART_RANGES = new Set(["1h", "6h", "24h", "7d", "30d", "all"]);
-// Primary navigation: one row, ordered by how often a trader needs it.
-// Secondary modules (Learn) live behind the More menu instead of widening
-// the strip until it scrolls.
-const WORKSPACE_NAV = [
-  { id: "overview", label: "Overview" },
-  { id: "markets", label: "Markets" },
-  { id: "market", label: "Trading" },
-  { id: "crypto", label: "Crypto Desk" },
-  { id: "wallet", label: "Wallet" },
-  { id: "quant", label: "Quant Lab" },
-  { id: "research", label: "Research" },
-  { id: "news", label: "News" },
-] as const;
 // Navigation targets the assistant may propose. The server already drops
 // anything else; this is the client-side second check.
 const ASSISTANT_VIEWS = new Set([
@@ -283,6 +272,7 @@ export default function Terminal() {
   const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
   const [chartFocus, setChartFocus] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [storedRecent, setStoredRecent] = usePersistentState<string[]>(
     "klurien.recentSymbols.v1",
     [],
@@ -530,6 +520,14 @@ export default function Terminal() {
 
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
   const closeLineage = useCallback(() => setLineageMode(null), []);
+  const handleLogout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      // The local session state is refreshed regardless.
+    }
+    session.refresh();
+  }, [session]);
 
   const openSearch = useCallback((intent: SearchIntent = "view") => {
     setSearchIntent(intent);
@@ -876,20 +874,36 @@ export default function Terminal() {
         user={session.user}
         sessionLoading={session.loading}
         watchlistOpen={watchlistOpen}
+        navOpen={navOpen}
+        onToggleNav={() => setNavOpen((value) => !value)}
         onToggleWatchlist={() => setWatchlistOpen((value) => !value)}
         onOpenSearch={() => openSearch("view")}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenWorkspaces={() => setWorkspaceOpen(true)}
         onOpenAlerts={() => setAlertsOpen(true)}
         onOpenAssistant={() => setAssistantOpen((value) => !value)}
-        onLogout={async () => {
-          try {
-            await api.logout();
-          } catch {
-            // The local session state is refreshed regardless.
-          }
-          session.refresh();
-        }}
+        onLogout={() => void handleLogout()}
+      />
+
+      <SideNav
+        open={navOpen}
+        currentView={workspaceView}
+        signedIn={Boolean(session.user)}
+        userName={session.user?.display_name ?? null}
+        isAdmin={session.user?.role === "admin"}
+        watchlistOpen={watchlistOpen}
+        onClose={() => setNavOpen(false)}
+        onSelectView={(view) => setStoredView(view)}
+        onOpenSearch={() => openSearch("view")}
+        onToggleWatchlist={() => setWatchlistOpen((value) => !value)}
+        onOpenAlerts={() => setAlertsOpen(true)}
+        onOpenWorkspaces={() => setWorkspaceOpen(true)}
+        onOpenAssistant={() => setAssistantOpen(true)}
+        onOpenDataCenter={() => setDataCenterOpen(true)}
+        onOpenApiKeys={() => setApiKeysOpen(true)}
+        onOpenAdmin={session.user?.role === "admin" ? () => setAdminOpen(true) : undefined}
+        onOpenAuth={() => setAuthOpen(true)}
+        onLogout={() => void handleLogout()}
       />
 
       <MarketTape
@@ -932,7 +946,7 @@ export default function Terminal() {
           aria-label="Market workspace"
         >
           <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
-            {WORKSPACE_NAV.map((item) => (
+            {PRIMARY_WORKSPACE_NAV.map((item) => (
               <button
                 key={item.id}
                 role="tab"

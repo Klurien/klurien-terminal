@@ -3,6 +3,7 @@
 import type { KeyboardEvent, PointerEvent } from "react";
 
 import { assetTone, formatPct, formatPrice } from "@/lib/format";
+import { describeStatus, quoteStatus } from "@/lib/dataStatus";
 import { useNow, type QuotesState, type RealtimeTicker } from "@/lib/hooks";
 import type { QuoteError } from "@/lib/types";
 
@@ -69,6 +70,12 @@ export default function Watchlist({
           const price = ws?.price ?? quote?.data.price ?? null;
           const change = ws?.changePct ?? quote?.data.change_pct ?? null;
           const tone = change == null ? "" : change >= 0 ? "value-up" : "value-down";
+          const status = quoteStatus({
+            quote,
+            ticker: ws,
+            nowMs: now,
+            error: error ? `${error.code} · ${error.message}` : null,
+          });
           return (
             <div
               key={symbol}
@@ -83,17 +90,22 @@ export default function Watchlist({
                 <span className="watch-ident">
                   <span className="watch-symbol">
                     {symbol}
-                    {ws ? (
-                      <i
-                        className="watch-live"
-                        title="Binance WebSocket live price"
-                        aria-label="Live price"
-                        role="img"
-                      />
-                    ) : null}
+                    <span
+                      className={`watch-status is-${status?.status ?? "pending"}`}
+                      title={describeStatus(status)}
+                      aria-label={`Quote ${status?.label ?? "pending"}`}
+                      role="img"
+                    />
                   </span>
                   <span className="watch-name">
-                    {quote?.meta.instrument.name ?? (ws ? "Binance live" : error ? "No quote" : "—")}
+                    {quote?.meta.instrument.name ??
+                      (ws
+                        ? "Venue stream"
+                        : error
+                          ? "Quote unavailable"
+                          : quotes.loading
+                            ? "Loading quote…"
+                            : "No quote")}
                   </span>
                 </span>
                 <span className={`watch-price ${ws ? "is-ws" : ""}`}>
@@ -143,15 +155,23 @@ export default function Watchlist({
           className={`feed-dot ${quotes.error ? "is-error" : liveCount > 0 ? "is-live" : ""}`}
           aria-hidden="true"
         />
-        {quotes.error
-          ? "Quote feed unavailable"
-          : liveCount > 0
-            ? `Live · ${liveCount}/${symbols.length} streams`
-            : quotes.loading
-              ? "Syncing quotes…"
-              : quotes.retrievedAt
-                ? `Quotes · ${new Date(quotes.retrievedAt).toISOString().slice(11, 16)}Z`
-                : "No quotes yet"}
+        <span
+          title={
+            quotes.error
+              ? quotes.error
+              : `Live streams: ${liveCount}/${symbols.length} · last quote batch ${quotes.retrievedAt ?? "none"}`
+          }
+        >
+          {quotes.error
+            ? "Quote feed unavailable"
+            : liveCount > 0
+              ? `Live · ${liveCount}/${symbols.length} streams`
+              : quotes.loading
+                ? "Syncing quotes…"
+                : quotes.retrievedAt
+                  ? `Quotes · ${new Date(quotes.retrievedAt).toISOString().slice(11, 16)}Z`
+                  : "No quotes yet"}
+        </span>
       </div>
 
       {onResizeStart ? (

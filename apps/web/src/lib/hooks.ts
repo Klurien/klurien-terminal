@@ -1859,6 +1859,12 @@ export interface BarsState {
   loading: boolean;
   refreshing: boolean;
   error: string | null;
+  /**
+   * Providers tried for the visible series, in order. More than one entry
+   * means a fallback produced the chart, which the UI must state rather than
+   * presenting the series as if it came from the preferred venue.
+   */
+  attempts: string[];
 }
 
 interface BarsSnapshot {
@@ -1866,6 +1872,7 @@ interface BarsSnapshot {
   displayKey: string;
   envelope: OhlcvEnvelope | null;
   error: string | null;
+  attempts: string[];
 }
 
 // Poll cadence per interval. The API caches each interval server-side, so a
@@ -1927,6 +1934,7 @@ export function useBars(
     displayKey: "",
     envelope: null,
     error: null,
+    attempts: [],
   });
 
   useEffect(() => {
@@ -1949,13 +1957,22 @@ export function useBars(
     const requested = requestKey;
     const shown = displayKey;
     inFlightKey.current = requested;
+    // Ordered provider chain for this request. It is attached to the snapshot
+    // so the UI can state a fallback instead of silently switching venues.
+    const attempts: string[] = [];
 
     const settle = (envelope: OhlcvEnvelope) => {
       if (controller.signal.aborted) return;
       sourceRef.current = envelope.meta.provider;
       sourceKeyRef.current = shown;
       failuresRef.current = { key: shown, count: 0 };
-      setSnapshot({ requestKey: requested, displayKey: shown, envelope, error: null });
+      setSnapshot({
+        requestKey: requested,
+        displayKey: shown,
+        envelope,
+        error: null,
+        attempts: [...attempts],
+      });
     };
     const fail = (message: string) => {
       if (controller.signal.aborted) return;
@@ -1968,6 +1985,7 @@ export function useBars(
         // the error is still surfaced next to it.
         envelope: previousSnapshot.displayKey === shown ? previousSnapshot.envelope : null,
         error: message,
+        attempts: [...attempts],
       }));
     };
 
@@ -1991,6 +2009,7 @@ export function useBars(
 
           const tryHyperliquid = async (): Promise<boolean> => {
             if (!hyperCoin) return false;
+            attempts.push("hyperliquid");
             try {
               settle(
                 await fetchHyperliquidBars(
@@ -2010,6 +2029,7 @@ export function useBars(
           };
           const tryBinance = async (): Promise<boolean> => {
             if (!binanceVenue) return false;
+            attempts.push("binance");
             try {
               settle(
                 await fetchBrowserBars(
@@ -2053,6 +2073,7 @@ export function useBars(
             if (interval === "4h") {
               throw new Error("the aggregate fallback has no 4H interval");
             }
+            attempts.push("coingecko");
             settle(await api.cryptoOhlcv(symbol, interval, apiRangeFor(range), controller.signal));
             return;
           } catch (error) {
@@ -2068,6 +2089,7 @@ export function useBars(
           if (interval === "4h") {
             throw new Error("the aggregate fallback has no 4H interval");
           }
+          attempts.push("api");
           settle(await api.ohlcv(symbol, interval, apiRangeFor(range), controller.signal));
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") return;
@@ -2089,6 +2111,7 @@ export function useBars(
     loading: Boolean(symbol) && (!belongs || (pending && !hasSeries)),
     refreshing: pending && hasSeries,
     error: belongs ? snapshot.error : null,
+    attempts: belongs ? snapshot.attempts : [],
   };
 }
 

@@ -175,6 +175,8 @@ export interface HealthEnvelope {
       database: { status: string; latency_ms: number; detail?: string };
       cache: { status: string; backend: string; latency_ms?: number; entries?: number };
       providers: ProviderHealth[];
+      /** Per-provider last attempt/success, keyed by provider id. */
+      data_freshness?: Record<string, ProviderFreshness>;
     };
     time: string;
   };
