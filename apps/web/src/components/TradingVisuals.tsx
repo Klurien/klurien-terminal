@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   fetchLiveBrowserBars,
   useBars,
   useBinanceDepth,
   useBinanceTrades,
+  type OrderBookState,
 } from "@/lib/hooks";
-import type { SeriesGroup, VizFamily } from "@/lib/viz/types";
+import type { BookSnapshot, SeriesGroup, VizFamily } from "@/lib/viz/types";
 
 import VisualizationStudio from "./viz/VisualizationStudio";
 
@@ -21,9 +22,45 @@ interface TradingVisualsProps {
 }
 
 /**
+ * Samples the live L2 book once per second into a bounded session buffer.
+ * This is a forward recording only: it starts when the panel mounts and is
+ * discarded on unmount, because no historical depth source is connected.
+ */
+function useBookHistory(book: OrderBookState, symbol: string): BookSnapshot[] {
+  const bookRef = useRef(book);
+  const bufferRef = useRef<BookSnapshot[]>([]);
+  const [snapshots, setSnapshots] = useState<BookSnapshot[]>([]);
+
+  useEffect(() => {
+    bookRef.current = book;
+  }, [book]);
+
+  useEffect(() => {
+    bufferRef.current = [];
+    const timer = window.setInterval(() => {
+      const current = bookRef.current;
+      if (current.bids.length === 0 && current.asks.length === 0) return;
+      const last = bufferRef.current[bufferRef.current.length - 1];
+      const at = Date.now();
+      if (last && at - last.at < 900) return;
+      bufferRef.current.push({
+        at,
+        bids: current.bids.slice(0, 25),
+        asks: current.asks.slice(0, 25),
+      });
+      if (bufferRef.current.length > 600) bufferRef.current.shift();
+      setSnapshots(bufferRef.current.slice());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [symbol]);
+
+  return snapshots;
+}
+
+/**
  * Fetches a handful of watchlist pairs as daily close series for cross-asset
- * visuals. Only runs when the multivariate family is opened, so ordinary chart
- * use does not pay for six extra requests.
+ * visuals. Only runs when a family that needs them is opened, so ordinary
+ * chart use does not pay for six extra requests.
  */
 function useMultiPairSeries(symbols: string[], enabled: boolean) {
   const key = symbols.slice(0, 6).join(",");
@@ -99,6 +136,7 @@ export default function TradingVisuals({
   const history = useBars(symbol, "1d", "all");
   const trades = useBinanceTrades(symbol);
   const book = useBinanceDepth(symbol);
+  const bookHistory = useBookHistory(book, symbol);
   const [family, setFamily] = useState<VizFamily>("price");
 
   const rows = useMemo(() => bars.envelope?.data.bars ?? [], [bars.envelope]);
@@ -181,6 +219,7 @@ export default function TradingVisuals({
             ? { bids: book.bids, asks: book.asks, status: book.status }
             : null
         }
+        bookHistory={bookHistory}
         pairSymbol={symbol}
         pairOptions={pairOptions}
         showPairSelector={false}

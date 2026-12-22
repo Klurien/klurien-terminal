@@ -29,6 +29,13 @@ export interface SeriesGroup {
   points: Array<{ date: string; value: number }>;
 }
 
+/** One sampled order-book snapshot from a live session. */
+export interface BookSnapshot {
+  at: number;
+  bids: OrderBookLevel[];
+  asks: OrderBookLevel[];
+}
+
 export type VizDataset =
   | {
       id: string;
@@ -59,6 +66,13 @@ export type VizDataset =
       provenance: VizProvenance;
       bids: OrderBookLevel[];
       asks: OrderBookLevel[];
+    }
+  | {
+      id: string;
+      label: string;
+      kind: "bookhistory";
+      provenance: VizProvenance;
+      snapshots: BookSnapshot[];
     }
   | {
       id: string;
@@ -154,6 +168,20 @@ export type VizPayload =
       note?: string;
       rows: Array<{ price: number; buy: number; sell: number }>;
       maxTotal: number;
+    }
+  | {
+      kind: "heatmap";
+      title: string;
+      note?: string;
+      xLabels: string[];
+      yLabels: string[];
+      /** Row-major values, row 0 rendered at the top. */
+      values: Array<Array<number | null>>;
+      min: number;
+      max: number;
+      xLabel?: string;
+      yLabel?: string;
+      format?: "number" | "percent";
     };
 
 export interface VizSupport {

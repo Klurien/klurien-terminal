@@ -27,6 +27,7 @@ import {
   paramBool,
   paramNumber,
   paramString,
+  type BookSnapshot,
   type SeriesGroup,
   type VizDataset,
   type VizDefinition,
@@ -137,7 +138,6 @@ function unavailable(reason: string): VizSupport {
 }
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /**
  * Calendar-month returns as a year × month matrix. The last close of each UTC
  * month is compared with the last close of the previous month; a month with
@@ -177,6 +177,105 @@ function monthlyReturnMatrix(
   );
   if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
   return { labels: years, values, min, max };
+}
+
+const BOOK_BUCKETS = 28;
+const BOOK_MAX_COLUMNS = 160;
+
+/**
+ * Bookmap-style liquidity heatmap from a forward-recorded session: price
+ * buckets on the vertical axis, sampled time on the horizontal axis, colour =
+ * displayed resting size. No historical depth is reconstructed.
+ */
+function bookHeatmapPayload(snapshots: BookSnapshot[]): VizPayload | null {
+  if (snapshots.length < 5) return null;
+  let low = Infinity;
+  let high = -Infinity;
+  for (const snapshot of snapshots) {
+    for (const level of [...snapshot.bids, ...snapshot.asks]) {
+      if (!Number.isFinite(level.price)) continue;
+      low = Math.min(low, level.price);
+      high = Math.max(high, level.price);
+    }
+  }
+  if (!Number.isFinite(low) || !Number.isFinite(high) || high <= low) return null;
+  const bucketWidth = (high - low) / BOOK_BUCKETS;
+  if (!Number.isFinite(bucketWidth) || bucketWidth <= 0) return null;
+  const step = Math.max(1, Math.ceil(snapshots.length / BOOK_MAX_COLUMNS));
+  const sampled = snapshots.filter(
+    (_, index) => index % step === 0 || index === snapshots.length - 1,
+  );
+  // Row 0 is the highest price bucket so the rendered heatmap reads like a book.
+  const values: number[][] = Array.from({ length: BOOK_BUCKETS }, () =>
+    sampled.map(() => 0),
+  );
+  for (let column = 0; column < sampled.length; column += 1) {
+    for (const level of [...sampled[column].bids, ...sampled[column].asks]) {
+      if (!Number.isFinite(level.price) || !Number.isFinite(level.size)) continue;
+      const bucket = Math.min(
+        BOOK_BUCKETS - 1,
+        Math.max(0, Math.floor((level.price - low) / bucketWidth)),
+      );
+      values[BOOK_BUCKETS - 1 - bucket][column] += level.size;
+    }
+  }
+  const max = Math.max(0, ...values.flat());
+  if (max <= 0) return null;
+  return {
+    kind: "heatmap",
+    title: "Liquidity heatmap · session recording",
+    note: `Forward-recorded from the live book · ${sampled.length} snapshots · ${BOOK_BUCKETS} price buckets · displayed resting size, not traded volume`,
+    xLabels: sampled.map((snapshot) => new Date(snapshot.at).toISOString().slice(11, 19)),
+    yLabels: Array.from({ length: BOOK_BUCKETS }, (_, row) =>
+      (low + (BOOK_BUCKETS - row - 0.5) * bucketWidth).toFixed(2),
+    ),
+    values,
+    min: 0,
+    max,
+    xLabel: "time (UTC)",
+    yLabel: "price",
+    format: "number",
+  };
+}
+
+function bookSpreadPayload(snapshots: BookSnapshot[]): VizPayload | null {
+  const points: Array<{ at: number; bps: number }> = [];
+  for (const snapshot of snapshots) {
+    if (snapshot.bids.length === 0 || snapshot.asks.length === 0) continue;
+    const bid = Math.max(...snapshot.bids.map((level) => level.price));
+    const ask = Math.min(...snapshot.asks.map((level) => level.price));
+    if (!Number.isFinite(bid) || !Number.isFinite(ask) || ask <= bid) continue;
+    const mid = (bid + ask) / 2;
+    if (mid <= 0) continue;
+    points.push({ at: snapshot.at, bps: ((ask - bid) / mid) * 10_000 });
+  }
+  if (points.length < 2) return null;
+  return {
+    kind: "line",
+    title: "Spread · session recording",
+    note: `Best bid/ask from the live book · ${points.length} samples · basis points · forward-only`,
+    xLabels: points.map((point) => new Date(point.at).toISOString().slice(11, 19)),
+    series: [{ label: "spread (bps)", color: "#5cc8c2", values: points.map((point) => point.bps) }],
+    format: "number",
+    zeroLine: true,
+    area: true,
+  };
+}
+
+function bookHistorySupport(dataset: VizDataset): VizSupport {
+  if (dataset.kind !== "bookhistory") {
+    return {
+      ok: false,
+      reason:
+        "Needs a recorded order-book session. Open Visuals on the chart to start recording the live book.",
+    };
+  }
+  return dataset.snapshots.length >= 5
+    ? { ok: true }
+    : {
+        ok: false,
+        reason: `Recording the live book… ${dataset.snapshots.length}/5 snapshots. The heatmap fills in within a few seconds.`,
+      };
 }
 
 function lineFromGroups(groups: SeriesGroup[], area = false): VizPayload {
@@ -1232,34 +1331,36 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
     id: "micro-spread",
     label: "Spread analysis",
     family: "microstructure",
-    description: "Bid-ask spread over time.",
-    method: "Needs stored book snapshots; relative spread = (ask − bid) / mid.",
-    methodVersion: "1",
-    dataRequirements: ["Order-book snapshot history"],
+    description: "Best bid/ask spread across the recorded session, in basis points.",
+    method:
+      "Spread = (best ask − best bid) / mid × 10,000 at each recorded snapshot. The session is recorded forward from the live book; no historical spread is reconstructed.",
+    methodVersion: "2",
+    dataRequirements: ["Recorded live order-book snapshots"],
     params: [],
-    supports: () =>
-      unavailable(
-        "Needs stored order-book snapshots over time. The terminal keeps only the live snapshot, so no historical spread series exists.",
-      ),
-    build: () => {
-      throw new Error("unsupported");
+    supports: bookHistorySupport,
+    build: (dataset) => {
+      if (dataset.kind !== "bookhistory") throw new Error("book history required");
+      const payload = bookSpreadPayload(dataset.snapshots);
+      if (!payload) throw new Error("not enough valid book snapshots");
+      return payload;
     },
   },
   {
     id: "micro-liquidity",
     label: "Liquidity heatmap",
     family: "microstructure",
-    description: "Depth across price and time.",
-    method: "Needs a persisted sequence of book snapshots; displayed liquidity is not traded volume.",
-    methodVersion: "1",
-    dataRequirements: ["Order-book snapshot history"],
+    description: "Bookmap-style resting liquidity across price and time.",
+    method:
+      "Every second the live L2 snapshot is sampled; displayed size is summed into fixed price buckets. This is a forward recording of this session, not reconstructed history.",
+    methodVersion: "2",
+    dataRequirements: ["Recorded live order-book snapshots"],
     params: [],
-    supports: () =>
-      unavailable(
-        "Needs a persisted sequence of order-book snapshots. None is stored, so a heatmap would have to invent rows.",
-      ),
-    build: () => {
-      throw new Error("unsupported");
+    supports: bookHistorySupport,
+    build: (dataset) => {
+      if (dataset.kind !== "bookhistory") throw new Error("book history required");
+      const payload = bookHeatmapPayload(dataset.snapshots);
+      if (!payload) throw new Error("not enough book snapshots");
+      return payload;
     },
   },
   {

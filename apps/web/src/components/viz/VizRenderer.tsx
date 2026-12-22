@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import type { Bar } from "@/lib/types";
 
 import type { VizPayload } from "@/lib/viz/types";
@@ -573,6 +575,99 @@ function FootprintView({ payload }: { payload: Extract<VizPayload, { kind: "foot
   );
 }
 
+function HeatmapView({ payload }: { payload: Extract<VizPayload, { kind: "heatmap" }> }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const width = WIDTH;
+    const height = HEIGHT;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const left = 62;
+    const right = 12;
+    const top = 8;
+    const bottom = 24;
+    const rows = payload.values.length;
+    const columns = payload.values[0]?.length ?? 0;
+    if (rows === 0 || columns === 0) return;
+    const cellWidth = (width - left - right) / columns;
+    const cellHeight = (height - top - bottom) / rows;
+    const span = payload.max - payload.min || 1;
+
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const value = payload.values[row][column];
+        if (value == null) continue;
+        const ratio = Math.max(0, Math.min(1, (value - payload.min) / span));
+        ctx.fillStyle = `rgba(91, 156, 246, ${0.04 + ratio * 0.9})`;
+        ctx.fillRect(
+          left + column * cellWidth,
+          top + row * cellHeight,
+          Math.ceil(cellWidth),
+          Math.ceil(cellHeight),
+        );
+      }
+    }
+
+    ctx.fillStyle = "#7f8b9c";
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (const fraction of [0, 0.5, 1]) {
+      const index = Math.min(rows - 1, Math.round(fraction * (rows - 1)));
+      ctx.fillText(payload.yLabels[index] ?? "", left - 5, top + index * cellHeight + cellHeight / 2);
+    }
+
+    ctx.textBaseline = "top";
+    for (const fraction of [0, 0.5, 1]) {
+      const index = Math.min(columns - 1, Math.round(fraction * (columns - 1)));
+      ctx.textAlign = fraction === 0 ? "left" : fraction === 1 ? "right" : "center";
+      ctx.fillText(
+        payload.xLabels[index] ?? "",
+        left + index * cellWidth + cellWidth / 2,
+        height - bottom + 5,
+      );
+    }
+
+    ctx.fillStyle = "#5f6b7c";
+    ctx.textAlign = "right";
+    ctx.fillText(payload.xLabel ?? "time", width - right, height - 10);
+    ctx.save();
+    ctx.translate(10, top + 46);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = "left";
+    ctx.fillText(payload.yLabel ?? "price", 0, 0);
+    ctx.restore();
+  }, [payload]);
+
+  return (
+    <div className="viz-heatmap">
+      <canvas
+        ref={canvasRef}
+        className="viz-heatmap-canvas"
+        role="img"
+        aria-label={`${payload.title}. ${payload.note ?? ""}`}
+      />
+      <div className="viz-heatmap-legend">
+        <span>High price at top · low at bottom</span>
+        <span className="viz-heatmap-scale" aria-hidden="true" />
+        <span>
+          {formatNumber(payload.min)} → {formatNumber(payload.max)} (
+          {payload.format === "percent" ? "percent" : "observed"})
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export default function VizRenderer({ payload }: { payload: VizPayload }) {
   return (
     <Frame title={payload.title} note={"note" in payload ? payload.note : undefined}>
@@ -584,6 +679,7 @@ export default function VizRenderer({ payload }: { payload: VizPayload }) {
       {payload.kind === "depth" ? <DepthView payload={payload} /> : null}
       {payload.kind === "candles" ? <CandlesView payload={payload} /> : null}
       {payload.kind === "footprint" ? <FootprintView payload={payload} /> : null}
+      {payload.kind === "heatmap" ? <HeatmapView payload={payload} /> : null}
     </Frame>
   );
 }

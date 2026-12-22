@@ -11,6 +11,7 @@ import { supportedDefinitions, VIZ_DEFINITIONS } from "@/lib/viz/registry";
 import {
   defaultParams,
   VIZ_FAMILIES,
+  type BookSnapshot,
   type SeriesGroup,
   type VizDataset,
   type VizDefinition,
@@ -55,6 +56,8 @@ interface VisualizationStudioProps {
   liveTrades?: VenueTrade[];
   /** Live order-book snapshot for the chart's selected pair. */
   liveDepth?: { bids: OrderBookLevel[]; asks: OrderBookLevel[]; status: string } | null;
+  /** Forward-recorded book samples for the session heatmap and spread history. */
+  bookHistory?: BookSnapshot[];
   /** Pair currently driving the chart datasets. */
   pairSymbol?: string;
   pairOptions?: string[];
@@ -131,6 +134,7 @@ export default function VisualizationStudio({
   onFamilyChange,
   liveTrades,
   liveDepth = null,
+  bookHistory,
   pairSymbol,
   pairOptions,
   showPairSelector = true,
@@ -234,6 +238,22 @@ export default function VisualizationStudio({
             },
           ]
         : [];
+    const liveBookHistory: VizDataset[] =
+      bookHistory && bookHistory.length > 1
+        ? [
+            {
+              id: "live-book-history",
+              label: "Session order-book recording",
+              kind: "bookhistory",
+              provenance: {
+                ...liveProvenance,
+                source:
+                  "Forward-recorded live order book · session only · no historical backfill",
+              },
+              snapshots: bookHistory,
+            },
+          ]
+        : [];
     return [
       ...research,
       ...live,
@@ -243,6 +263,7 @@ export default function VisualizationStudio({
       ...historyTables,
       ...liveTape,
       ...liveBook,
+      ...liveBookHistory,
     ];
   }, [
     run,
@@ -252,6 +273,7 @@ export default function VisualizationStudio({
     liveSeries,
     liveTrades,
     liveDepth,
+    bookHistory,
     pairSymbol,
   ]);
   const [datasetId, setDatasetId] = useState("");

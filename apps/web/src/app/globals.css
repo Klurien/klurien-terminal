@@ -24535,6 +24535,34 @@ body.is-nav-open {
   font-weight: 500;
 }
 
+.viz-heatmap {
+  display: flex;
+  flex-direction: column;
+}
+
+.viz-heatmap-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.viz-heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 8px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+}
+
+.viz-heatmap-scale {
+  width: 80px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(91, 156, 246, 0.06), rgba(91, 156, 246, 0.95));
+}
+
 @media (max-width: 900px) {
   .visuals-page .chart-visuals .viz-studio {
     grid-template-columns: minmax(0, 1fr);
