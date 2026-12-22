@@ -13,7 +13,7 @@ import type { VenueTrade } from "@/lib/liveCandles";
 import type { VenueAccountEnvelope } from "@/lib/types";
 import VenuePerformance from "./VenuePerformance";
 
-type ActivityTab = "trades" | "book" | "depth" | "performance" | "statistics";
+type ActivityTab = "trades" | "book" | "depth" | "performance" | "statistics" | "visuals";
 
 interface MarketActivityProps {
   symbol: string;
@@ -27,6 +27,8 @@ interface MarketActivityProps {
   onRequestSignIn?: () => void;
   /** Series statistics panel rendered by the Statistics tab. */
   statistics?: ReactNode;
+  /** Visualization gallery rendered by the Visuals tab. */
+  visuals?: ReactNode;
 }
 
 const TABS: Array<{ id: ActivityTab; label: string }> = [
@@ -35,6 +37,7 @@ const TABS: Array<{ id: ActivityTab; label: string }> = [
   { id: "depth", label: "Depth" },
   { id: "performance", label: "Performance" },
   { id: "statistics", label: "Statistics" },
+  { id: "visuals", label: "Visuals" },
 ];
 
 function formatQty(value: number): string {
@@ -193,6 +196,7 @@ export default function MarketActivity({
   network = "testnet",
   onRequestSignIn,
   statistics = null,
+  visuals = null,
 }: MarketActivityProps) {
   const [tab, setTab] = useState<ActivityTab | null>(null);
   const book = useBinanceDepth(symbol);
@@ -223,7 +227,9 @@ export default function MarketActivity({
                     ? `Binance spot · ${book.status}`
                     : tab === "statistics"
                       ? "chart series"
-                      : `Hyperliquid ${network}`}
+                      : tab === "visuals"
+                        ? "chart series, tape and book"
+                        : `Hyperliquid ${network}`}
               </span>
             </div>
             <button
@@ -297,6 +303,8 @@ export default function MarketActivity({
                 network={network}
                 onRequestSignIn={onRequestSignIn}
               />
+            ) : tab === "visuals" ? (
+              visuals
             ) : (
               statistics
             )}

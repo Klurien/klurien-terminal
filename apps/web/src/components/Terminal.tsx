@@ -33,6 +33,7 @@ import SideNav from "./SideNav";
 import StatusBar from "./StatusBar";
 import TopBar from "./TopBar";
 import TradeRail from "./TradeRail";
+import TradingVisuals from "./TradingVisuals";
 import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
@@ -1211,6 +1212,15 @@ export default function Terminal() {
                 realtimeStatus={panelARealtimeStatus}
                 interval={interval}
                 range={effectiveRange}
+              />
+            }
+            visuals={
+              <TradingVisuals
+                symbol={active}
+                interval={interval}
+                range={effectiveRange}
+                symbols={watchlist}
+                onSelectSymbol={selectSymbol}
               />
             }
           />

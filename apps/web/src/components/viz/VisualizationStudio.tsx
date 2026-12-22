@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from "react";
 
-import { usePersistentState } from "@/lib/hooks";
-import type { Bar, QuantLabResult, ResearchRun } from "@/lib/types";
+import { barEpoch } from "@/lib/chartConfig";
+import { usePersistentState, type OrderBookLevel } from "@/lib/hooks";
+import type { VenueTrade } from "@/lib/liveCandles";
+import type { Bar, QuantLabResult, QuantLabTable, ResearchRun } from "@/lib/types";
 import { datasetsFromChartBars, datasetsFromQuantRun } from "@/lib/viz/datasets";
 import { supportedDefinitions, VIZ_DEFINITIONS } from "@/lib/viz/registry";
 import {
@@ -43,17 +45,82 @@ interface VisualizationStudioProps {
   run: ResearchRun | null;
   result: QuantLabResult | null;
   marketBars?: MarketBarsInput;
-  onOpenResearch: () => void;
+  /** Live aggressor tape for the chart's selected pair. */
+  liveTrades?: VenueTrade[];
+  /** Live order-book snapshot for the chart's selected pair. */
+  liveDepth?: { bids: OrderBookLevel[]; asks: OrderBookLevel[]; status: string } | null;
+  /** Pair currently driving the chart datasets. */
+  pairSymbol?: string;
+  pairOptions?: string[];
+  /** The chart shell can render its own pair switcher above the studio. */
+  showPairSelector?: boolean;
+  onSelectSymbol?: (symbol: string) => void;
+  initialFamily?: VizFamily;
+  onOpenResearch?: () => void;
 }
 
 function initialParams(definition: VizDefinition): VizParams {
   return defaultParams(definition);
 }
 
+/**
+ * Month-by-month close-to-close returns as a numeric table so the existing
+ * matrix renderer can show a genuine seasonality heatmap. Values are percent,
+ * and a month with no previous close is left null rather than filled.
+ */
+function monthlyReturnTable(bars: Bar[], symbol: string): QuantLabTable | null {
+  if (bars.length < 3) return null;
+  const monthLastClose = new Map<string, number>();
+  for (const bar of bars) {
+    const epoch = barEpoch(bar.time);
+    if (epoch == null || !Number.isFinite(bar.close)) continue;
+    const date = new Date(epoch * 1000);
+    const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    monthLastClose.set(key, bar.close);
+  }
+  const keys = [...monthLastClose.keys()].sort();
+  if (keys.length < 2) return null;
+  const byYear = new Map<string, Record<string, unknown>>();
+  for (let index = 1; index < keys.length; index += 1) {
+    const key = keys[index];
+    const previous = monthLastClose.get(keys[index - 1]);
+    const current = monthLastClose.get(key);
+    if (previous == null || current == null || previous === 0) continue;
+    const [year, month] = key.split("-");
+    const row = byYear.get(year) ?? { year };
+    row[month] = Number((((current - previous) / previous) * 100).toFixed(4));
+    byYear.set(year, row);
+  }
+  const rows = [...byYear.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([, row]) => row);
+  if (rows.length === 0) return null;
+  const monthLabels = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return {
+    title: `${symbol} · monthly return %`,
+    columns: [
+      { key: "year", label: "Year", format: "text" },
+      ...monthLabels.map((label, index) => ({
+        key: String(index + 1).padStart(2, "0"),
+        label,
+        format: "percent",
+      })),
+    ],
+    rows,
+  };
+}
+
 export default function VisualizationStudio({
   run,
   result,
   marketBars,
+  liveTrades,
+  liveDepth = null,
+  pairSymbol,
+  pairOptions,
+  showPairSelector = true,
+  onSelectSymbol,
+  initialFamily,
   onOpenResearch,
 }: VisualizationStudioProps) {
   const datasets = useMemo(() => {
@@ -61,10 +128,64 @@ export default function VisualizationStudio({
     // The chart's already-loaded series is offered as an explicitly live,
     // non-pinned dataset. It is never presented as a research snapshot.
     const live = marketBars ? datasetsFromChartBars(marketBars) : [];
-    return [...research, ...live];
-  }, [run, result, marketBars]);
+    const liveProvenance = {
+      source: "Live chart context · not a pinned research snapshot",
+      symbols: marketBars ? [marketBars.symbol] : pairSymbol ? [pairSymbol] : [],
+      interval: marketBars?.interval,
+      range: marketBars?.range,
+      retrievedAt: marketBars?.at ?? undefined,
+      timezone: "UTC",
+    };
+    const monthly = marketBars ? monthlyReturnTable(marketBars.bars, marketBars.symbol) : null;
+    const liveTables: VizDataset[] = monthly
+      ? [
+          {
+            id: "chart-monthly",
+            label: `${marketBars?.symbol ?? pairSymbol ?? "pair"} · monthly returns`,
+            kind: "table",
+            provenance: {
+              ...liveProvenance,
+              source: "Live chart bars · monthly close-to-close returns · not a pinned snapshot",
+            },
+            table: monthly,
+          },
+        ]
+      : [];
+    const liveTape: VizDataset[] =
+      liveTrades && liveTrades.length > 0
+        ? [
+            {
+              id: "live-trades",
+              label: `${pairSymbol ?? "pair"} · live trade tape`,
+              kind: "trades",
+              provenance: {
+                ...liveProvenance,
+                source: "Live venue trade tape · aggressor side as reported by the venue",
+              },
+              trades: liveTrades,
+            },
+          ]
+        : [];
+    const liveBook: VizDataset[] =
+      liveDepth && liveDepth.bids.length + liveDepth.asks.length > 1
+        ? [
+            {
+              id: "live-depth",
+              label: `${pairSymbol ?? "pair"} · live order book`,
+              kind: "depth",
+              provenance: {
+                ...liveProvenance,
+                source: `Live order-book snapshot · ${liveDepth.status} · displayed liquidity only`,
+              },
+              bids: liveDepth.bids,
+              asks: liveDepth.asks,
+            },
+          ]
+        : [];
+    return [...research, ...live, ...liveTables, ...liveTape, ...liveBook];
+  }, [run, result, marketBars, liveTrades, liveDepth, pairSymbol]);
   const [datasetId, setDatasetId] = useState("");
-  const [family, setFamily] = useState<VizFamily>("statistics");
+  const [family, setFamily] = useState<VizFamily>(initialFamily ?? "statistics");
   const [definitionId, setDefinitionId] = useState("");
   const [paramsByViz, setParamsByViz] = useState<Record<string, VizParams>>({});
   const [savedConfigs, setSavedConfigs] = usePersistentState<SavedConfig[]>(
@@ -185,14 +306,17 @@ export default function VisualizationStudio({
   if (datasets.length === 0) {
     return (
       <div className="viz-studio-empty">
-        <span className="state-kicker">No dataset yet</span>
+        <span className="state-kicker">{pairOptions ? "Waiting for market data" : "No dataset yet"}</span>
         <p>
-          The Visualization Studio consumes results from a Quant Lab run. Run any analysis first,
-          then change its representation here without fetching different market data.
+          {pairOptions
+            ? `The live series, tape and book for ${pairSymbol ?? "this pair"} appear here as they connect. No placeholder visualization is drawn.`
+            : "The Visualization Studio consumes results from a Quant Lab run. Run any analysis first, then change its representation here without fetching different market data."}
         </p>
-        <button className="workspace-action" onClick={onOpenResearch}>
-          Open research log
-        </button>
+        {onOpenResearch ? (
+          <button className="workspace-action" onClick={onOpenResearch}>
+            Open research log
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -200,6 +324,26 @@ export default function VisualizationStudio({
   return (
     <div className="viz-studio">
       <aside className="viz-controls" aria-label="Visualization configuration">
+        {showPairSelector && pairOptions && pairOptions.length > 0 ? (
+          <div className="viz-control-block">
+            <span className="viz-control-label">Pair</span>
+            <select
+              value={pairSymbol ?? pairOptions[0]}
+              onChange={(event) => onSelectSymbol?.(event.target.value)}
+              aria-label="Visualization pair"
+            >
+              {pairOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+            <small className="viz-control-note">
+              Switching pairs updates the chart behind this panel too.
+            </small>
+          </div>
+        ) : null}
+
         <div className="viz-control-block">
           <span className="viz-control-label">Dataset</span>
           <select

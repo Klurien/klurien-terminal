@@ -1,4 +1,5 @@
-import { heikinAshi } from "@/lib/chartConfig";
+import { barEpoch, heikinAshi } from "@/lib/chartConfig";
+import type { Bar } from "@/lib/types";
 
 import { tableMatrix } from "./datasets";
 import {
@@ -96,7 +97,7 @@ function analysedValues(
 function seriesSupport(minGroups = 1) {
   return (dataset: VizDataset): VizSupport => {
     if (dataset.kind !== "series") {
-      return { ok: false, reason: "Needs a Quant Lab series dataset (run an analysis first)." };
+      return { ok: false, reason: "Needs a numeric series dataset. Choose a close series or run a Quant Lab analysis." };
     }
     if (dataset.groups.length < minGroups) {
       return {
@@ -110,7 +111,7 @@ function seriesSupport(minGroups = 1) {
 
 function barsSupport(dataset: VizDataset): VizSupport {
   if (dataset.kind !== "bars") {
-    return { ok: false, reason: "Needs an OHLC bar snapshot; none is attached to a Quant Lab run." };
+    return { ok: false, reason: "Needs an OHLC bar snapshot." };
   }
   return dataset.bars.length >= 2 ? { ok: true } : { ok: false, reason: "The bar snapshot is empty." };
 }
@@ -133,6 +134,49 @@ function tradesSupport(dataset: VizDataset): VizSupport {
 
 function unavailable(reason: string): VizSupport {
   return { ok: false, reason };
+}
+
+const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Calendar-month returns as a year × month matrix. The last close of each UTC
+ * month is compared with the last close of the previous month; a month with
+ * no observation stays null instead of being interpolated.
+ */
+function monthlyReturnMatrix(
+  bars: Bar[],
+): { labels: string[]; values: Array<Array<number | null>>; min: number; max: number } | null {
+  const monthLast = new Map<string, number>();
+  for (const bar of bars) {
+    const epoch = barEpoch(bar.time);
+    if (epoch == null || !Number.isFinite(bar.close)) continue;
+    const date = new Date(epoch * 1000);
+    monthLast.set(
+      `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`,
+      bar.close,
+    );
+  }
+  const keys = [...monthLast.keys()].sort();
+  if (keys.length < 2) return null;
+  const years = [...new Set(keys.map((key) => key.slice(0, 4)))].sort();
+  let min = Infinity;
+  let max = -Infinity;
+  const values = years.map((year) =>
+    MONTH_LABELS.map((_, index) => {
+      const key = `${year}-${String(index + 1).padStart(2, "0")}`;
+      const position = keys.indexOf(key);
+      if (position <= 0) return null;
+      const previous = monthLast.get(keys[position - 1]);
+      const current = monthLast.get(key);
+      if (previous == null || current == null || previous === 0) return null;
+      const pct = ((current - previous) / previous) * 100;
+      min = Math.min(min, pct);
+      max = Math.max(max, pct);
+      return Number(pct.toFixed(4));
+    }),
+  );
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  return { labels: years, values, min, max };
 }
 
 function lineFromGroups(groups: SeriesGroup[], area = false): VizPayload {
@@ -397,6 +441,40 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
           value: entry.count,
           tone: "muted",
         })),
+        format: "number",
+      };
+    },
+  },
+
+  {
+    id: "price-monthly-heatmap",
+    label: "Monthly returns heatmap",
+    family: "price",
+    description: "Calendar-month returns by year as a heatmap.",
+    method:
+      "Last close of each UTC month compared with the previous month's last close. Blank cells had no observation. Values are percent, not annualised.",
+    methodVersion: "1",
+    dataRequirements: ["OHLC bars spanning ≥2 calendar months"],
+    params: [],
+    supports: (dataset) => {
+      if (dataset.kind !== "bars") return { ok: false, reason: "Needs OHLC bars." };
+      return monthlyReturnMatrix(dataset.bars)
+        ? { ok: true }
+        : { ok: false, reason: "Needs bars spanning at least two calendar months." };
+    },
+    build: (dataset) => {
+      if (dataset.kind !== "bars") throw new Error("bars required");
+      const matrix = monthlyReturnMatrix(dataset.bars);
+      if (!matrix) throw new Error("not enough monthly history");
+      return {
+        kind: "matrix",
+        title: "Monthly returns heatmap",
+        note: "Close-to-close · percent · blank = no observation",
+        labels: matrix.labels,
+        columnLabels: MONTH_LABELS,
+        values: matrix.values,
+        min: matrix.min,
+        max: matrix.max,
         format: "number",
       };
     },
