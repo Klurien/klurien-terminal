@@ -280,6 +280,7 @@ export default function VisualizationStudio({
   const [family, setFamily] = useState<VizFamily>(initialFamily ?? "statistics");
   const [definitionId, setDefinitionId] = useState("");
   const [paramsByViz, setParamsByViz] = useState<Record<string, VizParams>>({});
+  const [definitionQuery, setDefinitionQuery] = useState("");
   const [savedConfigs, setSavedConfigs] = usePersistentState<SavedConfig[]>(
     "klurien.vizConfigs.v1",
     [],
@@ -319,6 +320,47 @@ export default function VisualizationStudio({
   const activeDataset = datasetFor(definition);
   const groupOptions =
     activeDataset?.kind === "series" ? activeDataset.groups.map((group) => group.label) : [];
+  const visibleFamilyEntries = familyEntries.filter((entry) => {
+    const needle = definitionQuery.trim().toLowerCase();
+    if (!needle) return true;
+    return `${entry.definition.label} ${entry.definition.description}`
+      .toLowerCase()
+      .includes(needle);
+  });
+  // Large families (the generated live catalog) are grouped by metric so the
+  // list stays scannable instead of becoming a wall of chips.
+  const groupDefinitions = !definitionQuery && visibleFamilyEntries.length > 18;
+  const definitionGroups = (() => {
+    if (!groupDefinitions) return [];
+    const groups = new Map<string, typeof visibleFamilyEntries>();
+    for (const entry of visibleFamilyEntries) {
+      const key = entry.definition.label.includes(" · ")
+        ? entry.definition.label.split(" · ")[0]
+        : "Core views";
+      groups.set(key, [...(groups.get(key) ?? []), entry]);
+    }
+    return [...groups.entries()];
+  })();
+  const renderDefinition = (entry: (typeof entries)[number], shortLabel: boolean) => (
+    <button
+      key={entry.definition.id}
+      className={`viz-definition ${definition?.id === entry.definition.id ? "is-active" : ""} ${
+        entry.support.ok ? "" : "is-disabled"
+      }`}
+      disabled={!entry.support.ok}
+      title={
+        entry.support.ok
+          ? entry.definition.description
+          : `${entry.definition.description} · ${entry.support.reason}`
+      }
+      onClick={() => setDefinitionId(entry.definition.id)}
+      aria-pressed={definition?.id === entry.definition.id}
+    >
+      {shortLabel && entry.definition.label.includes(" · ")
+        ? entry.definition.label.split(" · ").slice(1).join(" · ")
+        : entry.definition.label}
+    </button>
+  );
 
   const params: VizParams = (() => {
     if (!definition) return {};
@@ -524,31 +566,42 @@ export default function VisualizationStudio({
           <span className="viz-control-label">
             Visual type · {familyEntries.filter((entry) => entry.support.ok).length} available
           </span>
-          <div className="viz-definition-list" role="group" aria-label="Visualization">
-            {familyEntries.map((entry) => (
-              <button
-                key={entry.definition.id}
-                className={`viz-definition ${definition?.id === entry.definition.id ? "is-active" : ""} ${
-                  entry.support.ok ? "" : "is-disabled"
-                }`}
-                disabled={!entry.support.ok}
-                title={
-                  entry.support.ok
-                    ? entry.definition.description
-                    : `${entry.definition.description} · ${entry.support.reason}`
-                }
-                onClick={() => setDefinitionId(entry.definition.id)}
-                aria-pressed={definition?.id === entry.definition.id}
-              >
-                {entry.definition.label}
-              </button>
-            ))}
-          </div>
+          {familyEntries.length > 12 ? (
+            <input
+              className="viz-definition-search"
+              type="search"
+              value={definitionQuery}
+              onChange={(event) => setDefinitionQuery(event.target.value)}
+              placeholder={`Filter ${familyEntries.length} visual types…`}
+              aria-label="Filter visual types"
+            />
+          ) : null}
+          {groupDefinitions ? (
+            <div className="viz-definition-groups">
+              {definitionGroups.map(([groupLabel, groupEntries]) => (
+                <div className="viz-definition-group" key={groupLabel}>
+                  <span className="viz-definition-group-label">{groupLabel}</span>
+                  <div className="viz-definition-list">
+                    {groupEntries.map((entry) => renderDefinition(entry, true))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="viz-definition-list" role="group" aria-label="Visualization">
+              {visibleFamilyEntries.map((entry) => renderDefinition(entry, false))}
+            </div>
+          )}
+          {visibleFamilyEntries.length === 0 ? (
+            <small className="viz-control-note">
+              No visual type matches “{definitionQuery}”.
+            </small>
+          ) : null}
           {familyEntries.some((entry) => !entry.support.ok) ? (
             <details className="viz-unavailable">
               <summary>
-                {familyEntries.filter((entry) => !entry.support.ok).length} unavailable for this
-                dataset
+                {familyEntries.filter((entry) => !entry.support.ok).length} unavailable
+                {autoMode ? " with the live data" : " for this dataset"}
               </summary>
               {familyEntries
                 .filter((entry) => !entry.support.ok)

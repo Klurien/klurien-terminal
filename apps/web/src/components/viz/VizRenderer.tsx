@@ -1,10 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef } from "react";
 
 import type { Bar } from "@/lib/types";
 
 import type { VizPayload } from "@/lib/viz/types";
+
+const EChartView = dynamic(() => import("./EChartView"), {
+  ssr: false,
+  loading: () => <div className="viz-echart is-loading">Loading visualization engine…</div>,
+});
 
 const WIDTH = 720;
 const HEIGHT = 260;
@@ -680,6 +686,9 @@ export default function VizRenderer({ payload }: { payload: VizPayload }) {
       {payload.kind === "candles" ? <CandlesView payload={payload} /> : null}
       {payload.kind === "footprint" ? <FootprintView payload={payload} /> : null}
       {payload.kind === "heatmap" ? <HeatmapView payload={payload} /> : null}
+      {payload.kind === "echarts" ? (
+        <EChartView option={payload.option} title={payload.title} />
+      ) : null}
     </Frame>
   );
 }

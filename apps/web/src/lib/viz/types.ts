@@ -182,6 +182,13 @@ export type VizPayload =
       xLabel?: string;
       yLabel?: string;
       format?: "number" | "percent";
+    }
+  | {
+      kind: "echarts";
+      title: string;
+      note?: string;
+      /** A prepared Apache ECharts option; engines are lazy-loaded. */
+      option: Record<string, unknown>;
     };
 
 export interface VizSupport {

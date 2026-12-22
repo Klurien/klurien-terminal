@@ -2,6 +2,7 @@ import { barEpoch, heikinAshi } from "@/lib/chartConfig";
 import type { Bar } from "@/lib/types";
 
 import { tableMatrix } from "./datasets";
+import { LIVE_VIZ_DEFINITIONS } from "./live";
 import {
   alignedReturns,
   autocorrelation,
@@ -1380,6 +1381,7 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
       throw new Error("unsupported");
     },
   },
+  ...LIVE_VIZ_DEFINITIONS,
 ];
 
 export function vizById(id: string): VizDefinition | undefined {
