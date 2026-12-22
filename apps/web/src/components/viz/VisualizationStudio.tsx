@@ -217,7 +217,10 @@ export default function VisualizationStudio({
           definition: item,
           support: target
             ? item.supports(target)
-            : { ok: false, reason: "No live dataset can support this visual yet." },
+            : {
+                ok: false,
+                reason: `No live dataset can support this visual yet. Needs ${item.dataRequirements.join(" or ")}.`,
+              },
         };
       })
     : supportedDefinitions(dataset);

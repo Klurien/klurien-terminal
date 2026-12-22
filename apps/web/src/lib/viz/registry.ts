@@ -460,7 +460,11 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
       if (dataset.kind !== "bars") return { ok: false, reason: "Needs OHLC bars." };
       return monthlyReturnMatrix(dataset.bars)
         ? { ok: true }
-        : { ok: false, reason: "Needs bars spanning at least two calendar months." };
+        : {
+            ok: false,
+            reason:
+              "Needs bars spanning at least two calendar months. Try the 1D interval with a 30D or longer range.",
+          };
     },
     build: (dataset) => {
       if (dataset.kind !== "bars") throw new Error("bars required");
