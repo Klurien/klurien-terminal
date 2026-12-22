@@ -84,6 +84,7 @@ export default function TradingVisuals({
         pairSymbol={symbol}
         pairOptions={pairOptions}
         showPairSelector={false}
+        autoDataset
         onSelectSymbol={onSelectSymbol}
         initialFamily="price"
       />

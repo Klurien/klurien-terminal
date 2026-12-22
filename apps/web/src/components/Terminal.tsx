@@ -82,6 +82,7 @@ const ASSISTANT_VIEWS = new Set([
   "market",
   "wallet",
   "quant",
+  "visuals",
   "research",
   "news",
   "learn",
@@ -312,6 +313,7 @@ export default function Terminal() {
     | "market"
     | "wallet"
     | "quant"
+    | "visuals"
     | "research"
     | "news"
     | "learn" =
@@ -325,13 +327,15 @@ export default function Terminal() {
             ? "wallet"
             : storedView === "quant"
               ? "quant"
-              : storedView === "research"
-                ? "research"
-                : storedView === "news"
-                  ? "news"
-                  : storedView === "learn"
-                    ? "learn"
-                    : "overview";
+              : storedView === "visuals"
+                ? "visuals"
+                : storedView === "research"
+                  ? "research"
+                  : storedView === "news"
+                    ? "news"
+                    : storedView === "learn"
+                      ? "learn"
+                      : "overview";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
@@ -473,6 +477,7 @@ export default function Terminal() {
     workspaceView === "crypto" ||
     workspaceView === "overview" ||
     workspaceView === "markets" ||
+    workspaceView === "visuals" ||
     workspaceView === "wallet"
       ? ""
       : active,
@@ -753,6 +758,7 @@ export default function Terminal() {
       if (layout.workspaceView === "crypto") setStoredView("crypto");
       if (layout.workspaceView === "wallet") setStoredView("wallet");
       if (layout.workspaceView === "quant") setStoredView("quant");
+      if (layout.workspaceView === "visuals") setStoredView("visuals");
       if (layout.workspaceView === "research") setStoredView("research");
       if (layout.workspaceView === "news") setStoredView("news");
       if (layout.workspaceView === "learn") setStoredView("learn");
@@ -1080,6 +1086,36 @@ export default function Terminal() {
               onRequestSignIn={() => setAuthOpen(true)}
               onOpenResearch={() => setStoredView("research")}
             />
+          ) : workspaceView === "visuals" ? (
+            <section className="visuals-page" aria-label="Visualization gallery">
+              <header className="view-head">
+                <div>
+                  <h2>Visuals</h2>
+                  <p>
+                    Every audited representation of your pair: price, statistics, risk,
+                    microstructure and multivariate. Switch the pair here and the chart follows.
+                  </p>
+                </div>
+                <div className="view-provenance">
+                  <div className="provenance-line">
+                    <span className="source-pill">Live chart context</span>
+                    <span>Not a pinned research snapshot</span>
+                  </div>
+                  <span className="provenance-time">
+                    Bars, aggressor tape and order book from the active pair
+                  </span>
+                </div>
+              </header>
+              <div className="visuals-page-body">
+                <TradingVisuals
+                  symbol={active}
+                  interval={interval}
+                  range={effectiveRange}
+                  symbols={watchlist}
+                  onSelectSymbol={selectSymbol}
+                />
+              </div>
+            </section>
           ) : workspaceView === "research" ? (
             <ResearchView
               symbol={focusSymbol}

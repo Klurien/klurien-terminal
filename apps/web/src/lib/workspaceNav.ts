@@ -47,6 +47,12 @@ export const WORKSPACE_NAV: WorkspaceNavItem[] = [
     group: "analysis",
   },
   {
+    id: "visuals",
+    label: "Visuals",
+    description: "Every visual type for the active pair",
+    group: "analysis",
+  },
+  {
     id: "research",
     label: "Research",
     description: "Saved research runs and snapshots",

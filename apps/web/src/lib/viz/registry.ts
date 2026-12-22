@@ -957,9 +957,21 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
     params: [],
     supports: (dataset) => {
       if (dataset.kind === "table") {
-        return tableMatrix(dataset)
+        const parsed = tableMatrix(dataset);
+        if (!parsed) {
+          return { ok: false, reason: "The table has no numeric columns to correlate." };
+        }
+        const square = parsed.values.length === parsed.columns.length;
+        const bounded = parsed.values
+          .flat()
+          .every((value) => value == null || (value >= -1 && value <= 1));
+        return square && bounded
           ? { ok: true }
-          : { ok: false, reason: "The table has no numeric columns to correlate." };
+          : {
+              ok: false,
+              reason:
+                "This table is not a square correlation matrix. Use Numeric matrix to view it as a heatmap.",
+            };
       }
       return seriesSupport(2)(dataset);
     },

@@ -54,6 +54,12 @@ interface VisualizationStudioProps {
   pairOptions?: string[];
   /** The chart shell can render its own pair switcher above the studio. */
   showPairSelector?: boolean;
+  /**
+   * Resolve a dataset per visual automatically instead of asking the user to
+   * pick one. Used on the chart page, where every visual should just work with
+   * the live bars, tape and book.
+   */
+  autoDataset?: boolean;
   onSelectSymbol?: (symbol: string) => void;
   initialFamily?: VizFamily;
   onOpenResearch?: () => void;
@@ -119,6 +125,7 @@ export default function VisualizationStudio({
   pairSymbol,
   pairOptions,
   showPairSelector = true,
+  autoDataset = false,
   onSelectSymbol,
   initialFamily,
   onOpenResearch,
@@ -196,7 +203,24 @@ export default function VisualizationStudio({
 
   const dataset: VizDataset | null =
     datasets.find((item) => item.id === datasetId) ?? datasets[0] ?? null;
-  const entries = supportedDefinitions(dataset);
+  const autoMode = autoDataset;
+  // In auto mode each visual gets the first live dataset it can actually
+  // render, so nobody has to understand dataset kinds to see a chart.
+  const datasetFor = (target: VizDefinition | null): VizDataset | null => {
+    if (!target || !autoMode) return dataset;
+    return datasets.find((item) => target.supports(item).ok) ?? null;
+  };
+  const entries = autoMode
+    ? VIZ_DEFINITIONS.map((item) => {
+        const target = datasetFor(item);
+        return {
+          definition: item,
+          support: target
+            ? item.supports(target)
+            : { ok: false, reason: "No live dataset can support this visual yet." },
+        };
+      })
+    : supportedDefinitions(dataset);
   const familyEntries = entries.filter((entry) => entry.definition.family === family);
   const selectedEntry =
     familyEntries.find((entry) => entry.definition.id === definitionId) ??
@@ -204,8 +228,9 @@ export default function VisualizationStudio({
     familyEntries[0] ??
     null;
   const definition = selectedEntry?.definition ?? null;
+  const activeDataset = datasetFor(definition);
   const groupOptions =
-    dataset?.kind === "series" ? dataset.groups.map((group) => group.label) : [];
+    activeDataset?.kind === "series" ? activeDataset.groups.map((group) => group.label) : [];
 
   const params: VizParams = (() => {
     if (!definition) return {};
@@ -226,13 +251,13 @@ export default function VisualizationStudio({
   })();
 
   const payload = (() => {
-    if (!dataset || !definition) return null;
-    const support = definition.supports(dataset);
+    if (!activeDataset || !definition) return null;
+    const support = definition.supports(activeDataset);
     if (!support.ok) {
       return { error: support.reason ?? "This dataset cannot support the visualization." };
     }
     try {
-      return { value: definition.build(dataset, params) };
+      return { value: definition.build(activeDataset, params) };
     } catch (error) {
       return {
         error: error instanceof Error ? error.message : "The visualization could not be built.",
@@ -241,12 +266,12 @@ export default function VisualizationStudio({
   })();
 
   const artifact = (() => {
-    if (!dataset || !definition) return null;
+    if (!activeDataset || !definition) return null;
     return {
       schema: "klurien.viz.artifact.v1",
       createdAt: new Date().toISOString(),
-      dataset: { id: dataset.id, label: dataset.label, kind: dataset.kind },
-      provenance: dataset.provenance,
+      dataset: { id: activeDataset.id, label: activeDataset.label, kind: activeDataset.kind },
+      provenance: activeDataset.provenance,
       visualization: {
         id: definition.id,
         label: definition.label,
@@ -255,7 +280,7 @@ export default function VisualizationStudio({
         methodVersion: definition.methodVersion,
       },
       parameters: params,
-      timezone: dataset.provenance.timezone,
+      timezone: activeDataset.provenance.timezone,
       runId: run?.id,
       resultHash: run?.result_hash,
     };
@@ -270,12 +295,12 @@ export default function VisualizationStudio({
   };
 
   const saveConfiguration = () => {
-    if (!artifact || !definition || !dataset) return;
+    if (!artifact || !definition || !activeDataset) return;
     const entry: SavedConfig = {
       id: `${artifact.createdAt}-${savedConfigs.length}`,
-      name: `${definition.label} · ${dataset.label}`,
+      name: `${definition.label} · ${activeDataset.label}`,
       savedAt: artifact.createdAt,
-      datasetId: dataset.id,
+      datasetId: activeDataset.id,
       definitionId: definition.id,
       family: definition.family,
       params,
@@ -344,53 +369,72 @@ export default function VisualizationStudio({
           </div>
         ) : null}
 
-        <div className="viz-control-block">
-          <span className="viz-control-label">Dataset</span>
-          <select
-            value={dataset?.id ?? ""}
-            onChange={(event) => {
-              setDatasetId(event.target.value);
-              setDefinitionId("");
-            }}
-          >
-            {datasets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label} · {item.kind}
-              </option>
-            ))}
-          </select>
-          {dataset ? (
-            <small className="viz-control-note">
-              {dataset.provenance.source}
-              {dataset.provenance.symbols.length > 0
-                ? ` · ${dataset.provenance.symbols.join(" · ")}`
-                : ""}
-            </small>
-          ) : null}
-        </div>
+        {!autoMode ? (
+          <div className="viz-control-block">
+            <span className="viz-control-label">Dataset</span>
+            <div className="viz-dataset-list" role="group" aria-label="Dataset">
+              {datasets.map((item) => (
+                <button
+                  key={item.id}
+                  className={`viz-dataset ${dataset?.id === item.id ? "is-active" : ""}`}
+                  onClick={() => {
+                    setDatasetId(item.id);
+                    setDefinitionId("");
+                  }}
+                  aria-pressed={dataset?.id === item.id}
+                  title={item.provenance.source}
+                >
+                  <span>{item.label}</span>
+                  <small>{item.kind}</small>
+                </button>
+              ))}
+            </div>
+            {dataset ? (
+              <small className="viz-control-note">
+                {dataset.provenance.source}
+                {dataset.provenance.symbols.length > 0
+                  ? ` · ${dataset.provenance.symbols.join(" · ")}`
+                  : ""}
+              </small>
+            ) : null}
+          </div>
+        ) : null}
+
+        <p className="viz-availability" role="status">
+          <b>{entries.filter((entry) => entry.support.ok).length}</b> of {entries.length} visual
+          types {autoMode ? "can render from the live data" : "can render from this dataset"}.
+        </p>
 
         <div className="viz-control-block">
           <span className="viz-control-label">Family</span>
           <div className="viz-family-list" role="group" aria-label="Visualization family">
-            {VIZ_FAMILIES.map((item) => (
-              <button
-                key={item.id}
-                className={`viz-family ${family === item.id ? "is-active" : ""}`}
-                onClick={() => {
-                  setFamily(item.id);
-                  setDefinitionId("");
-                }}
-                aria-pressed={family === item.id}
-              >
-                <span>{item.label}</span>
-                <small>{item.note}</small>
-              </button>
-            ))}
+            {VIZ_FAMILIES.map((item) => {
+              const familyEntries = entries.filter((entry) => entry.definition.family === item.id);
+              const ready = familyEntries.filter((entry) => entry.support.ok).length;
+              return (
+                <button
+                  key={item.id}
+                  className={`viz-family ${family === item.id ? "is-active" : ""}`}
+                  onClick={() => {
+                    setFamily(item.id);
+                    setDefinitionId("");
+                  }}
+                  aria-pressed={family === item.id}
+                >
+                  <span>{item.label}</span>
+                  <small>
+                    {ready}/{familyEntries.length} ready · {item.note}
+                  </small>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="viz-control-block">
-          <span className="viz-control-label">Visualization</span>
+          <span className="viz-control-label">
+            Visual type · {familyEntries.filter((entry) => entry.support.ok).length} available
+          </span>
           <div className="viz-definition-list" role="group" aria-label="Visualization">
             {familyEntries.map((entry) => (
               <button
@@ -399,7 +443,11 @@ export default function VisualizationStudio({
                   entry.support.ok ? "" : "is-disabled"
                 }`}
                 disabled={!entry.support.ok}
-                title={entry.support.reason}
+                title={
+                  entry.support.ok
+                    ? entry.definition.description
+                    : `${entry.definition.description} · ${entry.support.reason}`
+                }
                 onClick={() => setDefinitionId(entry.definition.id)}
                 aria-pressed={definition?.id === entry.definition.id}
               >
@@ -504,6 +552,12 @@ export default function VisualizationStudio({
           <VizRenderer payload={payload.value} />
         ) : null}
 
+        {autoMode && activeDataset ? (
+          <p className="viz-live-source">
+            Live source · <b>{activeDataset.label}</b> · {activeDataset.provenance.source}
+          </p>
+        ) : null}
+
         {definition ? (
           <div className="viz-method">
             <span className="provider-section-label">Method &amp; conventions</span>
@@ -519,14 +573,18 @@ export default function VisualizationStudio({
               </div>
               <div>
                 <span>Timezone</span>
-                <b>{dataset?.provenance.timezone ?? "UTC"}</b>
+                <b>{activeDataset?.provenance.timezone ?? "UTC"}</b>
               </div>
               <div>
                 <span>Provenance</span>
-                <b title={dataset?.provenance.resultHash ?? dataset?.provenance.source}>
-                  {dataset?.provenance.resultHash
-                    ? `${dataset.provenance.resultHash.slice(0, 20)}…`
-                    : "Live chart series"}
+                <b
+                  title={
+                    activeDataset?.provenance.resultHash ?? activeDataset?.provenance.source
+                  }
+                >
+                  {activeDataset?.provenance.resultHash
+                    ? `${activeDataset.provenance.resultHash.slice(0, 20)}…`
+                    : (activeDataset?.label ?? "Live chart series")}
                 </b>
               </div>
             </div>
