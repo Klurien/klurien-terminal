@@ -74,7 +74,7 @@ function Empty({ message }: { message: string }) {
   return <p className="viz-empty">{message}</p>;
 }
 
-const FALLBACK_COLORS = ["#4ade9a", "#72a7d8", "#d7a45a", "#e05a5f"];
+const FALLBACK_COLORS = ["#5b9cf6", "#72a7d8", "#d7a45a", "#f0616d"];
 
 function LineView({ payload }: { payload: Extract<VizPayload, { kind: "line" }> }) {
   const allValues = payload.series.flatMap((series) => series.values);
@@ -342,11 +342,11 @@ function colorFor(value: number | null, min: number, max: number, diverging: boo
     const limit = Math.max(Math.abs(min), Math.abs(max), 1e-9);
     const ratio = Math.max(-1, Math.min(1, value / limit));
     return ratio >= 0
-      ? `rgba(74, 222, 154, ${0.1 + Math.abs(ratio) * 0.72})`
-      : `rgba(224, 90, 95, ${0.1 + Math.abs(ratio) * 0.72})`;
+      ? `rgba(91, 156, 246, ${0.1 + Math.abs(ratio) * 0.72})`
+      : `rgba(240, 97, 109, ${0.1 + Math.abs(ratio) * 0.72})`;
   }
   const ratio = max === min ? 0.5 : (value - min) / (max - min);
-  return `rgba(74, 222, 154, ${0.08 + Math.max(0, Math.min(1, ratio)) * 0.68})`;
+  return `rgba(91, 156, 246, ${0.08 + Math.max(0, Math.min(1, ratio)) * 0.68})`;
 }
 
 function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix" }> }) {

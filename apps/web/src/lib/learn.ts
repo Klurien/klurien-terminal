@@ -425,7 +425,7 @@ export const LESSONS: LearnLesson[] = [
       {
         heading: "Workspace modules",
         body: [
-          "Overview summarises the market. Markets ranks the crypto universe. Crypto Desk compares venues and shows spot books with perp context. Trade is the chart and order ticket. Wallet links and inspects public addresses. Quant Lab runs reproducible analyses. Research Log stores their snapshots. News and Learn are the reading layer.",
+          "Overview summarises the market. Markets ranks the crypto universe. Crypto Desk compares venues and shows spot books with perp context. Trading is the chart and order ticket. Wallet links and inspects public addresses. Quant Lab runs reproducible analyses. Research stores their snapshots. News and Learn are the reading layer.",
           "The watchlist and market tape are shortcuts, not permissions. Any market can be selected through search or the tab you are in.",
         ],
       },

@@ -24,8 +24,8 @@ const PERIODS: Array<{ id: PeriodId; label: string }> = [
   { id: "allTime", label: "ALL" },
 ];
 
-const UP_COLOR = "#3fbf8f";
-const DOWN_COLOR = "#e05a5f";
+const UP_COLOR = "#3fb968";
+const DOWN_COLOR = "#f0616d";
 const FLAT_COLOR = "#778290";
 const TIP_WIDTH = 154;
 const TIP_HEIGHT = 56;

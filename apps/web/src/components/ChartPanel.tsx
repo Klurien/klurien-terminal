@@ -8,10 +8,7 @@ import {
   cacheLabel,
   delayLabel,
   formatCompact,
-  formatDateOnly,
-  formatPct,
   formatPrice,
-  formatUtc,
   pricePrecision,
 } from "@/lib/format";
 import {
@@ -39,6 +36,7 @@ import {
   type ChartTool,
   type TradePlan,
 } from "@/lib/chartConfig";
+import { buildChartTimeline } from "@/lib/chartTimeline";
 import { intervalSeconds, mergeTradesIntoBars, type VenueTrade } from "@/lib/liveCandles";
 import type { QuoteEnvelope, VenueFill } from "@/lib/types";
 
@@ -105,38 +103,6 @@ const DRAWING_TOOLS: Array<{ id: ChartTool; glyph: string; label: string }> = [
   { id: "rect", glyph: "▭", label: "Rectangle" },
 ];
 
-interface BarStats {
-  changePct: number | null;
-  high: number | null;
-  low: number | null;
-  volume: number | null;
-}
-
-function computeStats(bars: BarsState["envelope"]): BarStats {
-  const rows = bars?.data.bars ?? [];
-  if (rows.length === 0) return { changePct: null, high: null, low: null, volume: null };
-  const firstClose = rows[0].close;
-  const lastClose = rows[rows.length - 1].close;
-  let high = rows[0].high;
-  let low = rows[0].low;
-  let volume = 0;
-  let hasVolume = false;
-  for (const row of rows) {
-    if (row.high > high) high = row.high;
-    if (row.low < low) low = row.low;
-    if (row.volume != null) {
-      volume += row.volume;
-      hasVolume = true;
-    }
-  }
-  return {
-    changePct: firstClose !== 0 ? ((lastClose - firstClose) / firstClose) * 100 : null,
-    high,
-    low,
-    volume: hasVolume ? volume : null,
-  };
-}
-
 export default function ChartPanel({
   symbol,
   interval,
@@ -169,7 +135,6 @@ export default function ChartPanel({
   const units = meta?.units ?? "price";
   const lastClose = rows[rows.length - 1]?.close ?? null;
   const precision = pricePrecision(units, lastClose);
-  const stats = useMemo(() => computeStats(envelope), [envelope]);
   const visibleIntervals = INTERVALS.filter(
     (option) => !("cryptoOnly" in option && option.cryptoOnly) || allowSubMinute,
   );
@@ -185,6 +150,7 @@ export default function ChartPanel({
     DEFAULT_CHART_SETTINGS,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsWrapRef = useRef<HTMLDivElement | null>(null);
   const [follow, setFollow] = useState(true);
   const [tool, setTool] = useState<ChartTool>("cursor");
   const [drawingsBySymbol, setDrawingsBySymbol] = usePersistentState<
@@ -273,6 +239,23 @@ export default function ChartPanel({
       document.removeEventListener("pointerdown", onPointer);
     };
   }, [planOpen]);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSettingsOpen(false);
+    };
+    const onPointer = (event: globalThis.PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && settingsWrapRef.current?.contains(target)) return;
+      setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [settingsOpen]);
   const patchPlan = (patch: Partial<TradePlan>) => {
     setPlansBySymbol((previous) => ({
       ...(previous && typeof previous === "object" ? previous : {}),
@@ -341,15 +324,16 @@ export default function ChartPanel({
     realtimeStatus !== "idle" && !realtimeIsCurrent
       ? `WS ${realtimeStatus === "connected" ? "stale" : realtimeStatus}`
       : null;
-  const changeTone = (stats.changePct ?? 0) >= 0 ? "value-up" : "value-down";
-  const twentyFourChange = realtimeIsCurrent ? (realtime.changePct ?? stats.changePct) : stats.changePct;
-  const twentyFourHigh = realtimeIsCurrent ? (realtime.high ?? stats.high) : stats.high;
-  const twentyFourLow = realtimeIsCurrent ? (realtime.low ?? stats.low) : stats.low;
-  const twentyFourVolume = realtimeIsCurrent
-    ? (realtime.quoteVolume ?? stats.volume)
-    : stats.volume;
-  const twentyFourVolumeIsQuote = realtimeIsCurrent && realtime.quoteVolume != null;
   const seconds = intervalSeconds(interval);
+  const chartTimeline = useMemo(
+    () => buildChartTimeline(merged.bars, interval),
+    [merged.bars, interval],
+  );
+  const gapNote = chartTimeline.gapExpansionCapped
+    ? "gaps not expanded"
+    : chartTimeline.gapCount > 0
+      ? `${chartTimeline.gapCount} empty ${chartTimeline.gapCount === 1 ? "slot" : "slots"}`
+      : null;
 
   return (
     <section
@@ -622,7 +606,7 @@ export default function ChartPanel({
                 document.body,
               )
             : null}
-          <div className="chart-settings-wrap">
+          <div className="chart-settings-wrap" ref={settingsWrapRef}>
             <button
               className={`toolbar-button chart-settings-toggle ${settingsOpen ? "is-active" : ""}`}
               onClick={() => setSettingsOpen((value) => !value)}
@@ -861,10 +845,18 @@ export default function ChartPanel({
           <span className="price-concept-meta">last completed</span>
         </span>
         {referencePrice != null ? (
-          <span className="price-concept">
+          <span className="price-concept price-concept-reference">
             <span className="price-concept-label">Reference</span>
             <b className="price-concept-value">{formatPrice(referencePrice, units)}</b>
             <span className="price-concept-meta">{quote?.meta.provider ?? "provider"}</span>
+          </span>
+        ) : null}
+        {gapNote ? (
+          <span
+            className="price-concept-meta price-gap-note"
+            title="The provider returned no candle for these interval buckets. Empty time slots are drawn as empty columns — no synthetic prices are filled in."
+          >
+            {gapNote}
           </span>
         ) : null}
         <span className="price-concept-meta price-concept-summary">
@@ -960,77 +952,6 @@ export default function ChartPanel({
             showExecutions={settings.showExecutions !== false}
           />
         ) : null}
-      </div>
-
-      <div className="chart-stats" aria-label="Series statistics">
-        <div className="stat-cell">
-          <span className="stat-label">{realtimeIsCurrent ? "24h change" : "Period change"}</span>
-          <span className={`stat-value ${changeTone}`}>{formatPct(twentyFourChange)}</span>
-          <span className="stat-note">{realtimeIsCurrent ? "venue ticker" : "first → last close"}</span>
-        </div>
-        <div className="stat-cell">
-          <span className="stat-label">{realtimeIsCurrent ? "24h high" : "Range high"}</span>
-          <span className="stat-value">{formatPrice(twentyFourHigh, units)}</span>
-          <span className="stat-note">{realtimeIsCurrent ? "rolling window" : "visible series"}</span>
-        </div>
-        <div className="stat-cell">
-          <span className="stat-label">{realtimeIsCurrent ? "24h low" : "Range low"}</span>
-          <span className="stat-value">{formatPrice(twentyFourLow, units)}</span>
-          <span className="stat-note">{realtimeIsCurrent ? "rolling window" : "visible series"}</span>
-        </div>
-        <div className="stat-cell">
-          <span className="stat-label">{realtimeIsCurrent ? "24h volume" : "Volume"}</span>
-          <span className="stat-value">{formatCompact(twentyFourVolume)}</span>
-          <span className="stat-note">
-            {twentyFourVolumeIsQuote ? "quote, USD" : "base units, if reported"}
-          </span>
-        </div>
-        <div className="stat-cell">
-          <span className="stat-label">Bars</span>
-          <span className="stat-value">{rows.length > 0 ? rows.length : "—"}</span>
-          <span className="stat-note">
-            {meta?.frequency ?? interval} · offset {settings.rightOffsetPct}%
-          </span>
-        </div>
-        <div className="stat-cell">
-          <span className="stat-label">Updated</span>
-          <span
-            className="stat-value stat-value-small"
-            title={
-              meta?.served_at || meta?.retrieved_at
-                ? formatUtc(meta.served_at ?? meta.retrieved_at)
-                : undefined
-            }
-          >
-            {meta?.served_at || meta?.retrieved_at
-              ? formatUtc(meta.served_at ?? meta.retrieved_at)
-              : "—"}
-          </span>
-          <span
-            className="stat-note"
-            title={
-              meta?.observation_start
-                ? `${formatDateOnly(meta.observation_start)} → ${formatDateOnly(meta.observation_end)}`
-                : undefined
-            }
-          >
-            {meta?.observation_start
-              ? `${formatDateOnly(meta.observation_start)} → ${formatDateOnly(meta.observation_end)}`
-              : "no observation range"}
-          </span>
-        </div>
-      </div>
-
-      <div className="chart-foot">
-        <span>{meta ? `${delayLabel(meta.delay)} · ${meta.update_frequency}` : "No series metadata"}</span>
-        <span>
-          {meta?.observation_end
-            ? `Last bar ${formatUtc(meta.observation_end, meta.bar_time_format === "epoch_seconds")}`
-            : "Last bar —"}
-        </span>
-        <span className={bars.refreshing ? "is-refreshing" : undefined}>
-          {bars.refreshing ? "Updating…" : `Updated ${formatUtc(meta?.served_at ?? meta?.retrieved_at)}`}
-        </span>
       </div>
     </section>
   );

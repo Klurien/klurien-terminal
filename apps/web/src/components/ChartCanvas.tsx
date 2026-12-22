@@ -38,6 +38,12 @@ import {
 import { formatCompact, formatPrice } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { intervalSeconds, type VenueTrade } from "@/lib/liveCandles";
+import {
+  buildChartTimeline,
+  slotIndexForEpoch,
+  type ChartSlot,
+  type ChartTimeline,
+} from "@/lib/chartTimeline";
 import type { Bar, VenueFill } from "@/lib/types";
 
 echarts.use([
@@ -55,12 +61,13 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-const UP = "#3fbf8f";
-const DOWN = "#e05a5f";
-const ACCENT = "#4ade9a";
-const TEXT_MUTED = "#8b95a3";
-const GRID_LINE = "#141a22";
-const MONO = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+const UP = "#3fb968";
+const DOWN = "#f0616d";
+const ACCENT = "#5b9cf6";
+const TEXT_MUTED = "#8b95a5";
+const GRID_LINE = "#1c2430";
+const AXIS_LINE = "#222c39";
+const MONO = "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export interface ChartCanvasProps {
   bars: Bar[];
@@ -192,13 +199,6 @@ function vwapValues(bars: Bar[]): Array<number | null> {
   return output;
 }
 
-function padValues(values: Array<number | null>, length: number): Array<number | null> {
-  const output = [...values];
-  while (output.length < length) output.push(null);
-  return output;
-}
-
-/** Nearest category index for a pixel, searched inside the visible window. */
 function indexFromPixel(chart: EChartsType, px: number, count: number): number | null {
   if (count === 0) return null;
   const option = chart.getOption();
@@ -317,18 +317,13 @@ function executionSide(fill: VenueFill): ExecutionSide | null {
  */
 function executionSets(
   executions: VenueFill[],
-  bars: Bar[],
+  timeline: ChartTimeline,
   interval: string,
 ): ExecutionSets {
   const seconds = intervalSeconds(interval);
-  if (seconds == null || executions.length === 0 || bars.length === 0) {
+  if (seconds == null || executions.length === 0 || timeline.slots.length === 0) {
     return { buys: [], sells: [], byBar: new Map() };
   }
-  const indexByBucket = new Map<number, number>();
-  bars.forEach((bar, index) => {
-    const epoch = barEpoch(bar.time);
-    if (epoch != null) indexByBucket.set(epoch, index);
-  });
   const grouped = new Map<string, ExecutionGroup>();
   const flat: ExecutionGroup[] = [];
   for (const fill of executions) {
@@ -340,9 +335,8 @@ function executionSets(
     }
     const side = executionSide(fill);
     if (!side) continue;
-    const bucket = Math.floor(time / 1000 / seconds) * seconds;
-    const index = indexByBucket.get(bucket);
-    if (index == null) continue;
+    const index = slotIndexForEpoch(timeline, time / 1000);
+    if (index == null || !timeline.slots[index]?.bar) continue;
     const closedPnl = Number(fill.closedPnl);
     const fee = Number(fill.fee);
     const dir = fill.dir?.trim() ?? "";
@@ -407,35 +401,86 @@ function barLabel(bar: Bar, timezone: ChartTimezone, interval: string): string {
 
 function tooltipFor(
   params: unknown,
-  bars: Bar[],
+  timeline: ChartTimeline,
   symbol: string,
   pairLabel: string | undefined,
   precision: number,
   timezone: ChartTimezone,
+  interval: string,
   executionsByBar: Map<number, ExecutionGroup[]>,
 ): string {
   const list = Array.isArray(params) ? (params as AxisParam[]) : [];
   const index = list.find((item) => typeof item.dataIndex === "number")?.dataIndex;
-  const bar = index != null ? bars[index] : undefined;
+  if (index == null) return "";
+  const slot = timeline.slots[index];
+  // Right-offset padding has no slot and hovering it shows nothing.
+  if (!slot) return "";
   const unit = priceUnit(precision);
-  const lines: string[] = [];
-  if (bar) {
-    const epoch = barEpoch(bar.time);
-    const head = [
-      `<b>${escapeHtml(symbol)}</b>`,
-      pairLabel ? `<span style="color:#77808f">${escapeHtml(pairLabel)}</span>` : "",
+  const sections: string[] = [];
+  const bar = slot.bar;
+  if (!bar) {
+    const epoch = slot.epoch;
+    const dateText = formatChartIso(epoch);
+    const timeText = formatChartTime(epoch, timezone, {
+      withDate: true,
+      withSeconds: (intervalSeconds(interval) ?? 60) < 60,
+      withZone: true,
+    });
+    return (
+      `<div style="padding:10px 12px;font-family:${MONO};font-size:11px;line-height:1.5;min-width:190px;max-width:260px">` +
+      `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid #232d3b">` +
+      `<b style="color:#f0f3f8;font-weight:600">${escapeHtml(symbol)}</b>` +
+      `<span style="color:#7f8b9c;font-size:10px">${escapeHtml(dateText)}</span></div>` +
+      `<div style="color:#d9a757;font-weight:600;margin-bottom:3px">No candle for this interval</div>` +
+      `<div style="color:#8b95a5">The provider returned no OHLCV row for this bucket. The empty time slot is kept on the axis rather than compressing past it.</div>` +
+      (timeText
+        ? `<div style="color:#7f8b9c;margin-top:6px;padding-top:6px;border-top:1px solid #232d3b">Bucket time · ${escapeHtml(timeText)}</div>`
+        : "") +
+      `</div>`
+    );
+  }
+  {
+    const epoch = slot.epoch;
+    const direction = bar.close >= bar.open;
+    const tone = direction ? UP : DOWN;
+    const change = bar.open !== 0 ? ((bar.close - bar.open) / bar.open) * 100 : null;
+    const changeText =
+      change == null
+        ? "—"
+        : `${change >= 0 ? "+" : "−"}${Math.abs(change).toFixed(2)}%`;
+    const dateText = epoch != null ? formatChartIso(epoch) : "";
+    const timeText =
       epoch != null
-        ? `<span style="color:#77808f">${escapeHtml(formatChartIso(epoch))} · ${escapeHtml(
-            formatChartTime(epoch, timezone, { withDate: true, withSeconds: true, withZone: true }),
-          )}</span>`
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    lines.push(head);
-    lines.push(`O ${formatPrice(bar.open, unit)} &nbsp; H ${formatPrice(bar.high, unit)}`);
-    lines.push(`L ${formatPrice(bar.low, unit)} &nbsp; C ${formatPrice(bar.close, unit)}`);
-    lines.push(`VOL ${formatCompact(bar.volume)}`);
+        ? formatChartTime(epoch, timezone, { withDate: false, withSeconds: true, withZone: true })
+        : "";
+    const exchange = pairLabel?.includes("·")
+      ? pairLabel.split("·").slice(1).join("·").trim()
+      : pairLabel ?? "";
+    const cell = (label: string, value: string, color = "#e6e9ef") =>
+      `<span style="color:#7f8b9c">${label}</span><span style="color:${color};text-align:right;font-variant-numeric:tabular-nums">${value}</span>`;
+    const stat = (label: string, value: string, color = "#e6e9ef") =>
+      `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:16px"><span style="color:#7f8b9c">${label}</span><span style="color:${color};font-variant-numeric:tabular-nums">${value}</span></div>`;
+    const head = `
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid #232d3b">
+        <span><b style="color:#f0f3f8;font-weight:600">${escapeHtml(symbol)}</b>${
+          exchange ? ` <span style="color:#7f8b9c">· ${escapeHtml(exchange)}</span>` : ""
+        }</span>
+        <span style="color:#7f8b9c;font-size:10px">${escapeHtml(dateText)}</span>
+      </div>`;
+    const grid = `
+      <div style="display:grid;grid-template-columns:auto 1fr auto 1fr;gap:3px 10px;font-size:10.5px">
+        ${cell("Open", formatPrice(bar.open, unit))}
+        ${cell("High", formatPrice(bar.high, unit))}
+        ${cell("Low", formatPrice(bar.low, unit))}
+        ${cell("Close", formatPrice(bar.close, unit), tone)}
+      </div>`;
+    const stats = `
+      <div style="display:flex;flex-direction:column;gap:2px;margin-top:7px;padding-top:6px;border-top:1px solid #232d3b;font-size:10.5px">
+        ${stat("Change", changeText, tone)}
+        ${stat("Volume", formatCompact(bar.volume))}
+        ${timeText ? stat("Bar time", timeText, "#aeb7c4") : ""}
+      </div>`;
+    sections.push(`<div>${head}${grid}${stats}</div>`);
   }
   const barExecutions = index != null ? (executionsByBar.get(index) ?? []) : [];
   for (const execution of barExecutions.slice(-4)) {
@@ -448,10 +493,16 @@ function tooltipFor(
       extras.push(`closed ${signedUsd(execution.closedPnl)}`);
     }
     if (Math.abs(execution.fee) > 1e-12) extras.push(`fee $${usdAmount(execution.fee)}`);
-    lines.push(
-      `<span style="color:${execution.side === "sell" ? DOWN : UP}">◆ Venue fill · ${label}${dir}</span> ` +
-        detail +
-        (extras.length ? `<br/><span style="color:#77808f">${extras.join(" · ")}</span>` : ""),
+    const tone = execution.side === "sell" ? DOWN : UP;
+    sections.push(
+      `<div style="margin-top:7px;padding-top:6px;border-top:1px solid #232d3b;font-size:10.5px">` +
+        `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px">` +
+        `<span style="color:${tone};font-weight:600">◆ Venue fill · ${label}${dir}</span>` +
+        `<span style="color:#e6e9ef;font-variant-numeric:tabular-nums">${detail}</span></div>` +
+        (extras.length
+          ? `<div style="color:#7f8b9c;margin-top:1px">${extras.join(" · ")}</div>`
+          : "") +
+        `</div>`,
     );
   }
   const trades = list
@@ -459,17 +510,23 @@ function tooltipFor(
     .filter((trade): trade is VenueTrade => Boolean(trade))
     .slice(-3);
   for (const trade of trades) {
+    const tone = trade.side === "sell" ? DOWN : UP;
     const side =
       trade.side == null
         ? "Side unavailable"
-        : `${trade.side === "buy" ? "Buy" : "Sell"} aggressor`;
-    lines.push(
-      `<span style="color:${trade.side === "sell" ? DOWN : UP}">● ${side}</span> ` +
-        `${formatPrice(trade.price, unit)} × ${formatQty(trade.qty)} · ${escapeHtml(trade.venue)}<br/>` +
-        `<span style="color:#77808f">${formatTradeTimeMs(trade.tradeAt)} · ${escapeHtml(trade.source)}</span>`,
+        : trade.side === "buy"
+          ? "▲ Buy aggressor"
+          : "▼ Sell aggressor";
+    sections.push(
+      `<div style="margin-top:7px;padding-top:6px;border-top:1px solid #232d3b;font-size:10.5px">` +
+        `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px">` +
+        `<span style="color:${tone};font-weight:600">${side}</span>` +
+        `<span style="color:#e6e9ef;font-variant-numeric:tabular-nums">${formatPrice(trade.price, unit)} × ${formatQty(trade.qty)}</span></div>` +
+        `<div style="color:#7f8b9c;margin-top:1px">${escapeHtml(trade.venue)} · ${formatTradeTimeMs(trade.tradeAt)} · ${escapeHtml(trade.source)}</div>` +
+        `</div>`,
     );
   }
-  return lines.join("<br/>");
+  return `<div style="padding:10px 12px;font-family:${MONO};font-size:11px;line-height:1.5;min-width:224px;max-width:300px">${sections.join("")}</div>`;
 }
 
 function candleItem(bar: Bar, active: boolean): unknown {
@@ -484,19 +541,35 @@ function candleItem(bar: Bar, active: boolean): unknown {
   };
 }
 
-function lineValues(bars: Bar[], paddedLength: number): Array<number | null> {
-  const values: Array<number | null> = bars.map((bar) => bar.close);
+function slotLineValues(timeline: ChartTimeline, paddedLength: number): Array<number | null> {
+  const values: Array<number | null> = timeline.slots.map((slot) =>
+    slot.bar ? slot.bar.close : null,
+  );
   while (values.length < paddedLength) values.push(null);
   return values;
 }
 
+/** Expand values computed over real bars onto the gap-aware slot axis. */
+function expandOverSlots(
+  values: Array<number | null>,
+  timeline: ChartTimeline,
+  paddedLength: number,
+): Array<number | null> {
+  const expanded: Array<number | null> = timeline.slots.map((slot) =>
+    slot.realIndex != null ? (values[slot.realIndex] ?? null) : null,
+  );
+  while (expanded.length < paddedLength) expanded.push(null);
+  return expanded;
+}
+
 function seriesFor(
-  bars: Bar[],
+  timeline: ChartTimeline,
   paddedLength: number,
   mode: ChartMode,
   activeIndex: number,
   showVolume: boolean,
 ): unknown[] {
+  const slots = timeline.slots;
   const series: unknown[] = [];
   if (mode === "line" || mode === "area") {
     series.push({
@@ -505,13 +578,25 @@ function seriesFor(
       type: "line",
       showSymbol: false,
       symbol: "none",
+      connectNulls: false,
       lineStyle: { color: ACCENT, width: 1.4 },
       itemStyle: { color: ACCENT },
-      areaStyle: mode === "area" ? { color: "rgba(74, 222, 154, 0.12)" } : undefined,
-      data: lineValues(bars, paddedLength),
+      areaStyle: mode === "area" ? { color: "rgba(91, 156, 246, 0.12)" } : undefined,
+      data: slotLineValues(timeline, paddedLength),
       z: 3,
     });
   } else if (mode === "ohlc") {
+    const data: unknown[] = [];
+    slots.forEach((slot, index) => {
+      if (!slot.bar) return;
+      data.push({
+        value: [index, slot.bar.open, slot.bar.high, slot.bar.low, slot.bar.close],
+        itemStyle: {
+          stroke: slot.bar.close >= slot.bar.open ? UP : DOWN,
+          ...(index === activeIndex ? { stroke: ACCENT } : {}),
+        },
+      });
+    });
     series.push({
       id: "price",
       name: "OHLC",
@@ -548,18 +633,16 @@ function seriesFor(
           ],
         };
       },
-      data: bars.map((bar, index) => ({
-        value: [index, bar.open, bar.high, bar.low, bar.close],
-        itemStyle: {
-          stroke: bar.close >= bar.open ? UP : DOWN,
-          ...(index === activeIndex ? { stroke: ACCENT } : {}),
-        },
-      })),
+      data,
       z: 3,
     });
   } else {
-    const source = mode === "heikin" ? heikinAshi(bars) : bars;
-    const data: unknown[] = source.map((bar, index) => candleItem(bar, index === activeIndex));
+    const heikin = mode === "heikin" ? heikinAshi(timeline.realBars) : null;
+    const data: unknown[] = slots.map((slot, index) => {
+      if (!slot.bar || slot.realIndex == null) return "-";
+      const source = heikin ? heikin[slot.realIndex] : slot.bar;
+      return candleItem(source, index === activeIndex);
+    });
     while (data.length < paddedLength) data.push("-");
     series.push({
       id: "price",
@@ -577,6 +660,16 @@ function seriesFor(
     });
   }
   if (showVolume) {
+    const volumeData: unknown[] = slots.map((slot) => {
+      if (!slot.bar) return "-";
+      return {
+        value: slot.bar.volume ?? 0,
+        itemStyle: {
+          color: slot.bar.close >= slot.bar.open ? "rgba(63, 185, 104, 0.5)" : "rgba(240, 97, 109, 0.5)",
+        },
+      };
+    });
+    for (let index = slots.length; index < paddedLength; index += 1) volumeData.push("-");
     series.push({
       id: "volume",
       name: "Volume",
@@ -584,16 +677,7 @@ function seriesFor(
       xAxisIndex: 1,
       yAxisIndex: 1,
       barWidth: "58%",
-      data: (() => {
-        const volumeData: unknown[] = bars.map((bar) => ({
-          value: bar.volume ?? 0,
-          itemStyle: {
-            color: bar.close >= bar.open ? "rgba(63, 191, 143, 0.38)" : "rgba(224, 90, 95, 0.38)",
-          },
-        }));
-        for (let index = bars.length; index < paddedLength; index += 1) volumeData.push("-");
-        return volumeData;
-      })(),
+      data: volumeData,
       z: 2,
     });
   }
@@ -612,20 +696,15 @@ interface MarkerDatum {
 
 function markerData(
   trades: VenueTrade[],
-  bars: Bar[],
+  timeline: ChartTimeline,
   interval: string,
 ): MarkerDatum[] {
   const seconds = intervalSeconds(interval);
-  if (seconds == null) return [];
-  const indexByBucket = new Map<number, number>();
-  bars.forEach((bar, index) => {
-    if (typeof bar.time === "number") indexByBucket.set(bar.time, index);
-  });
+  if (seconds == null || timeline.slots.length === 0) return [];
   const markers: MarkerDatum[] = [];
   for (const trade of trades) {
-    const bucket = Math.floor(trade.tradeAt / 1000 / seconds) * seconds;
-    const index = indexByBucket.get(bucket);
-    if (index == null) continue;
+    const index = slotIndexForEpoch(timeline, trade.tradeAt / 1000);
+    if (index == null || !timeline.slots[index]?.bar) continue;
     markers.push({ value: [index, trade.price], trade });
   }
   return markers.slice(-140);
@@ -637,7 +716,7 @@ function axisGutterFor(bars: Bar[], precision: number, lastPrice: number | null)
 }
 
 function baseOption(
-  bars: Bar[],
+  timeline: ChartTimeline,
   symbol: string,
   pairLabel: string | undefined,
   precision: number,
@@ -655,24 +734,24 @@ function baseOption(
   rightOffsetPct: number,
   indicators: { sma: number; ema: number; bollinger: boolean; vwap: boolean },
   logScale: boolean,
+  visibleBars: number,
 ): EChartsCoreOption {
   const unit = priceUnit(precision);
   const seconds = intervalSeconds(interval);
-  const visibleBars = Math.min(bars.length, 180);
+  const slots: ChartSlot[] = timeline.slots;
+  const realBars = timeline.realBars;
   const padCount =
     rightOffsetPct > 0 ? Math.max(3, Math.round(visibleBars * (rightOffsetPct / 100))) : 0;
-  const labels = bars.map((bar) => {
-    const epoch = barEpoch(bar.time);
-    if (epoch == null) return String(bar.time);
-    return formatChartTime(epoch, timezone, {
+  const labels = slots.map((slot) =>
+    formatChartTime(slot.epoch, timezone, {
       withDate: seconds != null && seconds >= 86_400,
       withSeconds: seconds != null && seconds < 60,
-    });
-  });
+    }),
+  );
   for (let index = 0; index < padCount; index += 1) labels.push("");
 
-  const lows = bars.map((bar) => bar.low);
-  const highs = bars.map((bar) => bar.high);
+  const lows = realBars.map((bar) => bar.low);
+  const highs = realBars.map((bar) => bar.high);
   const extras = [lastPrice, prevClose].filter((value): value is number => value != null);
   let minimum = Math.min(...lows, ...extras);
   let maximum = Math.max(...highs, ...extras);
@@ -688,19 +767,19 @@ function baseOption(
   minimum -= padding;
   maximum += padding;
 
-  const volumeMax = Math.max(0, ...bars.map((bar) => bar.volume ?? 0));
-  const gutter = axisGutterFor(bars, precision, lastPrice);
-  const markers = showMarkers ? markerData(trades, bars, interval) : [];
+  const volumeMax = Math.max(0, ...realBars.map((bar) => bar.volume ?? 0));
+  const gutter = axisGutterFor(realBars, precision, lastPrice);
+  const markers = showMarkers ? markerData(trades, timeline, interval) : [];
   const myExecutions = showExecutions
-    ? executionSets(executions, bars, interval)
+    ? executionSets(executions, timeline, interval)
     : NO_EXECUTION_SETS;
 
   const grid = showVolume
     ? [
-        { left: 12, right: gutter, top: 14, height: "60%" },
-        { left: 12, right: gutter, top: "76%", height: "12%" },
+        { left: 10, right: gutter, top: 34, height: "58%" },
+        { left: 10, right: gutter, top: "72%", height: "15%" },
       ]
-    : [{ left: 12, right: gutter, top: 14, height: "74%" }];
+    : [{ left: 10, right: gutter, top: 34, height: "76%" }];
 
   const xAxis = showVolume
     ? [
@@ -708,7 +787,7 @@ function baseOption(
           type: "category",
           data: labels,
           boundaryGap: true,
-          axisLine: { lineStyle: { color: "#1b2028" } },
+          axisLine: { lineStyle: { color: AXIS_LINE } },
           axisTick: { show: false },
           axisLabel: { show: false },
           splitLine: { show: false },
@@ -719,23 +798,23 @@ function baseOption(
           gridIndex: 1,
           data: labels,
           boundaryGap: true,
-          axisLine: { lineStyle: { color: "#1b2028" } },
+          axisLine: { lineStyle: { color: AXIS_LINE } },
           axisTick: { show: false },
           name: timezoneLabel(timezone),
           nameLocation: "end",
           nameGap: 6,
           nameTextStyle: {
-            color: "#5f6a78",
+            color: "#7c8898",
             fontFamily: MONO,
-            fontSize: 8.5,
+            fontSize: 9.5,
             padding: [0, 0, 0, 4],
           },
           axisLabel: {
             color: TEXT_MUTED,
             fontFamily: MONO,
-            fontSize: 10,
+            fontSize: 10.5,
             hideOverlap: true,
-            margin: 8,
+            margin: 10,
           },
           splitLine: { show: false },
           axisPointer: { label: { show: true, formatter: (params: unknown) => axisPointerText(params, labels) } },
@@ -746,23 +825,23 @@ function baseOption(
           type: "category",
           data: labels,
           boundaryGap: true,
-          axisLine: { lineStyle: { color: "#1b2028" } },
+          axisLine: { lineStyle: { color: AXIS_LINE } },
           axisTick: { show: false },
           name: timezoneLabel(timezone),
           nameLocation: "end",
           nameGap: 6,
           nameTextStyle: {
-            color: "#5f6a78",
+            color: "#7c8898",
             fontFamily: MONO,
-            fontSize: 8.5,
+            fontSize: 9.5,
             padding: [0, 0, 0, 4],
           },
           axisLabel: {
             color: TEXT_MUTED,
             fontFamily: MONO,
-            fontSize: 10,
+            fontSize: 10.5,
             hideOverlap: true,
-            margin: 8,
+            margin: 10,
           },
           splitLine: { show: false },
           axisPointer: { label: { show: true, formatter: (params: unknown) => axisPointerText(params, labels) } },
@@ -776,15 +855,23 @@ function baseOption(
     min: minimum,
     max: maximum,
     position: "right",
+    splitNumber: 5,
     axisLine: { show: false },
     axisTick: { show: false },
-    splitLine: { lineStyle: { color: GRID_LINE } },
+    splitLine: { lineStyle: { color: GRID_LINE, width: 1 } },
     axisLabel: {
       color: TEXT_MUTED,
       fontFamily: MONO,
-      fontSize: 10,
-      margin: 8,
+      fontSize: 10.5,
+      margin: 10,
       formatter: (value: number) => formatPrice(value, unit),
+    },
+    axisPointer: {
+      label: {
+        show: true,
+        formatter: (params: { value?: number }) =>
+          formatPrice(Number(params.value), unit),
+      },
     },
   };
   const volumeAxis = {
@@ -793,15 +880,23 @@ function baseOption(
     max: volumeMax > 0 ? volumeMax * 1.15 : 1,
     gridIndex: 1,
     position: "right",
+    splitNumber: 2,
     axisLine: { show: false },
     axisTick: { show: false },
     splitLine: { show: false },
-    axisLabel: { show: false },
+    axisLabel: {
+      show: true,
+      color: "#6f7c8d",
+      fontFamily: MONO,
+      fontSize: 9.5,
+      margin: 10,
+      formatter: (value: number) => (value > 0 ? formatCompact(value) : ""),
+    },
   };
   const yAxis = showVolume ? [priceAxis, volumeAxis] : [priceAxis];
 
-  const series = seriesFor(bars, labels.length, mode, activeIndex, showVolume);
-  const closes = bars.map((bar) => bar.close);
+  const series = seriesFor(timeline, labels.length, mode, activeIndex, showVolume);
+  const closes = realBars.map((bar) => bar.close);
   const overlay = (
     id: string,
     name: string,
@@ -815,9 +910,9 @@ function baseOption(
     showSymbol: false,
     symbol: "none",
     connectNulls: false,
-    lineStyle: { color, width: 1.1, type: dashed ? "dashed" : "solid", opacity: 0.9 },
+    lineStyle: { color, width: 1.25, type: dashed ? "dashed" : "solid", opacity: 0.95 },
     itemStyle: { color },
-    data: padValues(values, labels.length),
+    data: expandOverSlots(values, timeline, labels.length),
     z: 4,
   });
   if (indicators.sma > 0) {
@@ -833,7 +928,7 @@ function baseOption(
     series.push(overlay("bb-lower", "BB lower", bands.lower, "#72a7d8", true));
   }
   if (indicators.vwap) {
-    series.push(overlay("vwap", "VWAP", vwapValues(bars), "#5cc8c2"));
+    series.push(overlay("vwap", "VWAP", vwapValues(realBars), "#5cc8c2"));
   }
   if (markers.length > 0) {
     series.push({
@@ -895,26 +990,30 @@ function baseOption(
   // close are visually distinct and never imply an executed trade.
   const levels: unknown[] = [];
   if (lastPrice != null) {
+    const lastTone =
+      prevClose != null && lastPrice < prevClose ? DOWN : prevClose != null ? UP : ACCENT;
     levels.push({
       yAxis: lastPrice,
-      lineStyle: { color: ACCENT, type: "dashed", width: 1, opacity: 0.85 },
+      lineStyle: { color: lastTone, type: "dashed", width: 1, opacity: 0.65 },
       label: {
         show: true,
-        position: "insideEndTop",
-        formatter: () => `Last ${formatPrice(lastPrice, unit)}`,
-        color: "#07100c",
-        backgroundColor: ACCENT,
-        padding: [2, 4],
-        borderRadius: 3,
+        position: "end",
+        distance: 4,
+        formatter: () => formatPrice(lastPrice, unit),
+        color: "#081018",
+        backgroundColor: lastTone,
+        padding: [3, 5],
+        borderRadius: 4,
         fontFamily: MONO,
-        fontSize: 9,
+        fontSize: 10,
+        fontWeight: 600,
       },
     });
   }
   if (prevClose != null && (lastPrice == null || Math.abs(prevClose - lastPrice) > 1e-12)) {
     levels.push({
       yAxis: prevClose,
-      lineStyle: { color: "#5b6675", type: "dotted", width: 1, opacity: 0.8 },
+      lineStyle: { color: "#596575", type: "dotted", width: 1, opacity: 0.65 },
       label: { show: false },
     });
   }
@@ -938,17 +1037,31 @@ function baseOption(
     backgroundColor: "transparent",
     axisPointer: {
       link: [{ xAxisIndex: "all" }],
-      label: { backgroundColor: ACCENT, color: "#07090c", fontFamily: MONO, fontSize: 9.5 },
+      lineStyle: { color: "#4a586c", width: 1, type: "dashed" },
+      crossStyle: { color: "#4a586c", width: 1, type: "dashed" },
+      label: {
+        backgroundColor: "#243044",
+        borderColor: "#3a4a61",
+        borderWidth: 1,
+        color: "#eef2f7",
+        padding: [4, 7],
+        borderRadius: 4,
+        fontFamily: MONO,
+        fontSize: 10,
+      },
     },
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "cross" },
-      backgroundColor: "#0d1218",
-      borderColor: "#27313d",
+      confine: true,
+      backgroundColor: "#0f141c",
+      borderColor: "#2c3849",
       borderWidth: 1,
-      textStyle: { color: "#d5dbe4", fontFamily: MONO, fontSize: 11 },
+      padding: 0,
+      extraCssText: "border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.52);",
+      textStyle: { color: "#e6e9ef", fontFamily: MONO, fontSize: 11 },
       formatter: (params: unknown) =>
-        tooltipFor(params, bars, symbol, pairLabel, precision, timezone, myExecutions.byBar),
+        tooltipFor(params, timeline, symbol, pairLabel, precision, timezone, interval, myExecutions.byBar),
     },
     grid,
     xAxis,
@@ -995,11 +1108,17 @@ export default function ChartCanvas({
   const windowRef = useRef<{ startIdx: number; endIdx: number } | null>(null);
   const programmaticRef = useRef(false);
   const barsRef = useRef(bars);
+  const timeline = useMemo(() => buildChartTimeline(bars, interval), [bars, interval]);
+  const timelineRef = useRef(timeline);
   const now = useNow(5_000);
 
   useEffect(() => {
     barsRef.current = bars;
   }, [bars]);
+
+  useEffect(() => {
+    timelineRef.current = timeline;
+  }, [timeline]);
 
   useEffect(() => {
     followRef.current = follow;
@@ -1009,16 +1128,17 @@ export default function ChartCanvas({
   }, [onFollowChange]);
 
   const activeIndex = useMemo(() => {
-    if (!bars.length) return -1;
-    const last = bars[bars.length - 1];
-    const epoch = barEpoch(last.time);
+    const lastIndex = timeline.lastRealIndex;
+    if (lastIndex < 0) return -1;
+    const last = timeline.slots[lastIndex];
+    const epoch = last?.epoch ?? barEpoch(last?.time ?? "");
     const seconds = intervalSeconds(interval);
     if (seconds == null || epoch == null) return -1;
     // The last bucket is still forming when its interval has not ended yet.
     // This works for epoch bars and calendar-date daily/weekly bars alike.
     if (now === 0) return -1;
-    return epoch + seconds > now / 1000 ? bars.length - 1 : -1;
-  }, [bars, interval, now]);
+    return epoch + seconds > now / 1000 ? lastIndex : -1;
+  }, [timeline, interval, now]);
   const [hovered, setHovered] = useState<Bar | null>(null);
   const focusRef = useRef<VenueTrade | null>(null);
   const toolRef = useRef<ChartTool>(tool);
@@ -1081,12 +1201,18 @@ export default function ChartCanvas({
       const x = Number(offset.offsetX);
       const y = Number(offset.offsetY);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      const source = barsRef.current;
-      const index = indexFromPixel(chart, x, source.length);
-      if (index == null || !source[index]) return;
+      const source = timelineRef.current;
+      const optionData = (chart.getOption().xAxis as Array<{ data?: unknown[] }> | undefined)?.[0]
+        ?.data;
+      const total = optionData?.length ?? source.slots.length;
+      const index = indexFromPixel(chart, x, total);
+      const slot = index != null ? source.slots[index] : undefined;
+      if (index == null || !slot) return;
       const price = chart.convertFromPixel({ yAxisIndex: 0 }, y);
       if (typeof price !== "number" || !Number.isFinite(price)) return;
-      const point: ChartPoint = { time: source[index].time, price };
+      // Drawings anchor to slot time, including empty gap slots, so their
+      // horizontal position stays faithful to the time axis.
+      const point: ChartPoint = { time: slot.time, price };
       if (activeTool === "hline") {
         drawingSeqRef.current += 1;
         onAddDrawingRef.current?.({
@@ -1117,9 +1243,8 @@ export default function ChartCanvas({
 
     const handleShowTip = (event: unknown) => {
       const dataIndex = (event as { dataIndex?: number }).dataIndex;
-      setHovered(
-        typeof dataIndex === "number" ? (barsRef.current[dataIndex] ?? null) : null,
-      );
+      const slot = typeof dataIndex === "number" ? timelineRef.current.slots[dataIndex] : undefined;
+      setHovered(slot?.bar ?? null);
     };
     const handleHideTip = () => {
       setHovered(null);
@@ -1148,8 +1273,11 @@ export default function ChartCanvas({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || bars.length === 0) return;
+    const chartWidth = chart.getWidth() || 760;
+    const targetBars = Math.max(64, Math.min(148, Math.round(chartWidth / 6.6)));
+    const visibleBars = Math.min(timeline.slots.length, targetBars);
     const option = baseOption(
-      bars,
+      timeline,
       symbol,
       pairLabel,
       precision,
@@ -1167,19 +1295,23 @@ export default function ChartCanvas({
       rightOffsetPct,
       { sma, ema, bollinger, vwap },
       logScale,
+      visibleBars,
     );
     const total = (option.xAxis as Array<{ data: unknown[] }>)[0].data.length;
+    const padCount =
+      rightOffsetPct > 0 ? Math.max(3, Math.round(visibleBars * (rightOffsetPct / 100))) : 0;
+    const visibleSpan = Math.min(total, visibleBars + padCount);
     let startPct: number;
     let endPct: number;
     if (followRef.current) {
-      const visible = Math.min(total, 180);
+      const visible = visibleSpan;
       startPct = Math.max(0, (1 - visible / total) * 100);
       endPct = 100;
     } else if (windowRef.current) {
       startPct = Math.min(100, Math.max(0, (windowRef.current.startIdx / (total - 1)) * 100));
       endPct = Math.min(100, Math.max(startPct, (windowRef.current.endIdx / (total - 1)) * 100));
     } else {
-      const visible = Math.min(total, 180);
+      const visible = visibleSpan;
       startPct = Math.max(0, (1 - visible / total) * 100);
       endPct = 100;
     }
@@ -1212,7 +1344,8 @@ export default function ChartCanvas({
       programmaticRef.current = false;
     }, 0);
   }, [
-    bars,
+    timeline,
+    bars.length,
     symbol,
     pairLabel,
     precision,
@@ -1263,8 +1396,8 @@ export default function ChartCanvas({
     }
 
     const toPixel = (point: ChartPoint): [number, number] | null => {
-      const index = bars.findIndex((bar) => String(bar.time) === String(point.time));
-      if (index < 0) return null;
+      const index = timeline.slotIndexByTime.get(String(point.time));
+      if (index == null) return null;
       const x = chart.convertToPixel({ xAxisIndex: 0 }, index);
       const y = chart.convertToPixel({ yAxisIndex: 0 }, point.price);
       if (typeof x !== "number" || typeof y !== "number") return null;
@@ -1315,7 +1448,7 @@ export default function ChartCanvas({
             width: Math.abs(second[0] - first[0]),
             height: Math.abs(second[1] - first[1]),
           },
-          style: { fill: "rgba(74, 222, 154, 0.08)", stroke: ACCENT, lineWidth: 1 },
+          style: { fill: "rgba(91, 156, 246, 0.08)", stroke: ACCENT, lineWidth: 1 },
         });
       }
     }
@@ -1337,7 +1470,10 @@ export default function ChartCanvas({
     if (hasPlan || hasPosition) {
       const width = chart.getWidth();
       const unit = priceUnit(precision);
-      const lastEdge = chart.convertToPixel({ xAxisIndex: 0 }, Math.max(0, bars.length - 1));
+      const lastEdge = chart.convertToPixel(
+        { xAxisIndex: 0 },
+        Math.max(0, timeline.slots.length - 1),
+      );
       const labelX = Math.min(
         width - 10,
         (typeof lastEdge === "number" && Number.isFinite(lastEdge) ? lastEdge : width) - 6,
@@ -1350,8 +1486,8 @@ export default function ChartCanvas({
       const stopY = plan?.stop != null ? priceToY(plan.stop) : null;
       const targetY = plan?.target != null ? priceToY(plan.target) : null;
       const zones = [
-        { id: "plan-risk-zone", from: entryY, to: stopY, fill: "rgba(224, 90, 95, 0.07)" },
-        { id: "plan-reward-zone", from: entryY, to: targetY, fill: "rgba(63, 191, 143, 0.06)" },
+        { id: "plan-risk-zone", from: entryY, to: stopY, fill: "rgba(240, 97, 109, 0.07)" },
+        { id: "plan-reward-zone", from: entryY, to: targetY, fill: "rgba(63, 185, 104, 0.06)" },
       ];
       for (const zone of zones) {
         if (zone.from == null || zone.to == null) continue;
@@ -1375,8 +1511,8 @@ export default function ChartCanvas({
         ...(plan
           ? [
               { key: "entry", price: plan.entry, color: "#e7e9ed", label: "ENTRY", dashed: false },
-              { key: "stop", price: plan.stop, color: "#e05a5f", label: "SL", dashed: true },
-              { key: "target", price: plan.target, color: "#3fbf8f", label: "TP", dashed: true },
+              { key: "stop", price: plan.stop, color: "#f0616d", label: "SL", dashed: true },
+              { key: "target", price: plan.target, color: "#3fb968", label: "TP", dashed: true },
             ]
           : []),
         ...(position
@@ -1486,7 +1622,7 @@ export default function ChartCanvas({
     }
     graphicIdsRef.current = ids;
     if (items.length > 0) chart.setOption({ graphic: items });
-  }, [drawings, pendingVersion, zoomVersion, bars, plan, position, precision, planDragKey]);
+  }, [drawings, pendingVersion, zoomVersion, timeline, bars.length, plan, position, precision, planDragKey]);
 
   // A Live control flips `follow` on: re-anchor to the newest candle without
   // touching the user's window when it is off.
@@ -1496,7 +1632,11 @@ export default function ChartCanvas({
     const option = chart.getOption();
     const total = (option.xAxis as Array<{ data?: unknown[] }> | undefined)?.[0]?.data?.length ?? 0;
     if (total < 2) return;
-    const visible = Math.min(total, 180);
+    const chartWidth = chart.getWidth() || 760;
+    const sourceTotal = timelineRef.current.slots.length || total;
+    const targetBars = Math.min(sourceTotal, Math.max(64, Math.min(148, Math.round(chartWidth / 6.6))));
+    const padCount = rightOffsetPct > 0 ? Math.max(3, Math.round(targetBars * (rightOffsetPct / 100))) : 0;
+    const visible = Math.min(total, targetBars + padCount);
     const start = Math.max(0, (1 - visible / total) * 100);
     programmaticRef.current = true;
     chart.setOption({ dataZoom: [{ start, end: 100 }] });
@@ -1504,7 +1644,7 @@ export default function ChartCanvas({
     window.setTimeout(() => {
       programmaticRef.current = false;
     }, 0);
-  }, [follow]);
+  }, [follow, rightOffsetPct]);
 
   // Selecting a tape row moves the chart crosshair to that transaction's
   // candle. It reads only already-loaded data.
@@ -1517,12 +1657,11 @@ export default function ChartCanvas({
     if (!chart || focusRef.current === focusTrade) return;
     const seconds = intervalSeconds(interval);
     if (seconds == null) return;
-    const bucket = Math.floor(focusTrade.tradeAt / 1000 / seconds) * seconds;
-    const index = bars.findIndex((bar) => Number(bar.time) === bucket);
-    if (index < 0) return;
+    const index = slotIndexForEpoch(timeline, focusTrade.tradeAt / 1000);
+    if (index == null) return;
     focusRef.current = focusTrade;
     chart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: index });
-  }, [focusTrade, bars, interval]);
+  }, [focusTrade, timeline, interval]);
 
   // Plan levels (entry / stop / target) can be dragged vertically on the
   // canvas. Pointer capture keeps ECharts from panning the chart under the
@@ -1594,7 +1733,7 @@ export default function ChartCanvas({
     }
   };
 
-  const active = hovered ?? bars[bars.length - 1] ?? null;
+  const active = hovered ?? timeline.realBars[timeline.realBars.length - 1] ?? null;
   const activeIsForming = useMemo(() => {
     if (!active || now === 0) return false;
     const seconds = intervalSeconds(interval);

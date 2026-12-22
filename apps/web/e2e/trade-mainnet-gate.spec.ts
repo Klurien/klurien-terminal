@@ -30,7 +30,7 @@ test("mainnet gate and testnet ticket render without console errors", async ({
   page.on("pageerror", (error) => errors.push(String(error)));
 
   await page.goto("/");
-  await page.getByRole("tab", { name: "TRADE" }).click();
+  await page.getByRole("tab", { name: "Trading", exact: true }).click();
 
   await expect(page.getByText("HYPERLIQUID TESTNET TICKET", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /MAINNET · REAL/ }).click();

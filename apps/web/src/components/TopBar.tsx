@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+
 import { useClock } from "@/lib/hooks";
 import type { User } from "@/lib/types";
 
@@ -7,9 +9,7 @@ interface TopBarProps {
   user: User | null;
   sessionLoading: boolean;
   watchlistOpen: boolean;
-  provenanceOpen: boolean;
   onToggleWatchlist: () => void;
-  onToggleProvenance: () => void;
   onOpenSearch: () => void;
   onOpenAuth: () => void;
   onOpenWorkspaces: () => void;
@@ -22,9 +22,7 @@ export default function TopBar({
   user,
   sessionLoading,
   watchlistOpen,
-  provenanceOpen,
   onToggleWatchlist,
-  onToggleProvenance,
   onOpenSearch,
   onOpenAuth,
   onOpenWorkspaces,
@@ -34,9 +32,27 @@ export default function TopBar({
 }: TopBarProps) {
   const clock = useClock();
   const time = clock ? `${clock.toISOString().slice(11, 19)}Z` : "--:--:--Z";
+  const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    const onPointer = (event: globalThis.PointerEvent) => {
+      if (!headerRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [menuOpen]);
 
   return (
-    <header className="topbar">
+    <header className="topbar" ref={headerRef}>
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
           K
@@ -59,7 +75,17 @@ export default function TopBar({
         <kbd>⌘K</kbd>
       </button>
 
-      <div className="topbar-right">
+      <div
+        id="topbar-actions"
+        className={`topbar-right ${menuOpen ? "is-mobile-open" : ""}`}
+        onClickCapture={(event) => {
+          if ((event.target as HTMLElement).closest("button")) setMenuOpen(false);
+        }}
+      >
+        <span className="topbar-market-status" title="Crypto markets trade continuously">
+          <span className="topbar-market-dot" aria-hidden="true" />
+          Crypto · 24/7
+        </span>
         <button
           className={`topbar-action topbar-toggle ${watchlistOpen ? "is-active" : ""}`}
           onClick={onToggleWatchlist}
@@ -67,14 +93,6 @@ export default function TopBar({
           title="Show or hide the watchlist"
         >
           Watchlist
-        </button>
-        <button
-          className={`topbar-action topbar-toggle ${provenanceOpen ? "is-active" : ""}`}
-          onClick={onToggleProvenance}
-          aria-pressed={provenanceOpen}
-          title="Show or hide the data lineage panel"
-        >
-          Lineage
         </button>
         <button className="topbar-action" onClick={onOpenAlerts} title="Price and change alerts">
           Alerts
@@ -110,6 +128,17 @@ export default function TopBar({
           {time}
         </span>
       </div>
+      <button
+        type="button"
+        className={`topbar-more ${menuOpen ? "is-active" : ""}`}
+        onClick={() => setMenuOpen((value) => !value)}
+        aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={menuOpen}
+        aria-controls="topbar-actions"
+        title="Navigation menu"
+      >
+        <span aria-hidden="true">{menuOpen ? "✕" : "☰"}</span>
+      </button>
     </header>
   );
 }

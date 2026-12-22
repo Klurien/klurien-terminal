@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { formatPrice } from "@/lib/format";
 import { formatTradeTimeMs } from "@/lib/chartConfig";
 import {
   useBinanceDepth,
-  usePersistentState,
   type OrderBookState,
   type RealtimeStatus,
 } from "@/lib/hooks";
@@ -14,7 +13,7 @@ import type { VenueTrade } from "@/lib/liveCandles";
 import type { VenueAccountEnvelope } from "@/lib/types";
 import VenuePerformance from "./VenuePerformance";
 
-type ActivityTab = "trades" | "book" | "depth" | "performance";
+type ActivityTab = "trades" | "book" | "depth" | "performance" | "statistics";
 
 interface MarketActivityProps {
   symbol: string;
@@ -26,7 +25,17 @@ interface MarketActivityProps {
   signedIn?: boolean;
   network?: "testnet" | "mainnet";
   onRequestSignIn?: () => void;
+  /** Series statistics panel rendered by the Statistics tab. */
+  statistics?: ReactNode;
 }
+
+const TABS: Array<{ id: ActivityTab; label: string }> = [
+  { id: "trades", label: "Trades" },
+  { id: "book", label: "Order book" },
+  { id: "depth", label: "Depth" },
+  { id: "performance", label: "Performance" },
+  { id: "statistics", label: "Statistics" },
+];
 
 function formatQty(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -183,41 +192,131 @@ export default function MarketActivity({
   signedIn = false,
   network = "testnet",
   onRequestSignIn,
+  statistics = null,
 }: MarketActivityProps) {
-  const [tab, setTab] = useState<ActivityTab>("trades");
-  const [open, setOpen] = usePersistentState<boolean>("klurien.marketActivity.v1", false);
+  const [tab, setTab] = useState<ActivityTab | null>(null);
   const book = useBinanceDepth(symbol);
   const latest = trades[trades.length - 1] ?? null;
+  const tabLabel = TABS.find((item) => item.id === tab)?.label ?? "";
 
   return (
     <section
-      className={`market-activity ${open ? "is-open" : "is-collapsed"} ${
-        tab === "performance" ? "is-performance" : ""
-      }`}
-      aria-label="Market activity"
+      className={`market-activity ${tab ? "is-open" : "is-collapsed"}`}
+      aria-label="Market analysis"
     >
-      <div className="activity-head">
-        <div className="activity-tabs" role="tablist" aria-label="Market activity modules">
-          {(
-            [
-              ["trades", "Trades"],
-              ["book", "Order book"],
-              ["depth", "Depth"],
-              ["performance", "Performance"],
-            ] as Array<[ActivityTab, string]>
-          ).map(([id, label]) => (
+      {tab ? (
+        <div
+          className="activity-sheet"
+          role="tabpanel"
+          aria-label={`${tabLabel} panel`}
+        >
+          <div className="activity-sheet-head">
+            <div className="activity-sheet-title">
+              <span className="activity-sheet-kicker">{symbol}</span>
+              <b>{tabLabel}</b>
+              <span className="activity-sheet-meta">
+                {tab === "trades"
+                  ? tradesStatus === "connected"
+                    ? `${latest?.pair ?? "Binance"} · live`
+                    : `tape ${tradesStatus}`
+                  : tab === "book" || tab === "depth"
+                    ? `Binance spot · ${book.status}`
+                    : tab === "statistics"
+                      ? "chart series"
+                      : `Hyperliquid ${network}`}
+              </span>
+            </div>
             <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              className={`activity-tab ${tab === id ? "is-active" : ""}`}
-              onClick={() => {
-                setTab(id);
-                if (!open) setOpen(true);
-              }}
+              type="button"
+              className="activity-close"
+              onClick={() => setTab(null)}
+              aria-label="Close analysis panel"
+              title="Close analysis panel and return to the full chart"
             >
-              {label}
-              {id === "trades" ? <span className="activity-count">{trades.length}</span> : null}
+              Close <span aria-hidden="true">×</span>
+            </button>
+          </div>
+          <div className="activity-body">
+            {tab === "trades" ? (
+              trades.length === 0 ? (
+                <p className="activity-empty">
+                  {tradesStatus === "unavailable"
+                    ? (tradesDetail ?? "No venue trade stream for this instrument.")
+                    : "Waiting for the first executed trade…"}
+                </p>
+              ) : (
+                <div className="activity-trade-wrap">
+                  <div className="activity-trade-head">
+                    <span>Time (UTC)</span>
+                    <span>Side</span>
+                    <span>Price</span>
+                    <span>Quantity</span>
+                    <span>Venue</span>
+                  </div>
+                  <div className="activity-trade-rows">
+                    {[...trades].reverse().map((trade) => (
+                      <button
+                        key={trade.id}
+                        className="activity-trade-row"
+                        onClick={() => onSelectTrade(trade)}
+                        title={`Trade ${trade.id} · trade time ${formatTradeTimeMs(trade.tradeAt)} · event time ${formatTradeTimeMs(trade.at)} · ${trade.source} · click to move the chart crosshair`}
+                      >
+                        <span>{formatTradeTimeMs(trade.tradeAt)}</span>
+                        <span
+                          className={
+                            trade.side === "buy"
+                              ? "trade-side is-buy"
+                              : trade.side === "sell"
+                                ? "trade-side is-sell"
+                                : "trade-side is-unknown"
+                          }
+                        >
+                          {trade.side === "buy" ? "▲ Buy" : trade.side === "sell" ? "▼ Sell" : "—"}
+                        </span>
+                        <span>{formatPrice(trade.price)}</span>
+                        <span>{formatQty(trade.qty)}</span>
+                        <span>{trade.venue}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <p className="activity-foot">
+                    Side is the aggressor reported by the venue ({trades[0]?.sideSource ?? "provider"}).
+                    Nothing is inferred from price direction. Times are exchange trade times in UTC.
+                    Click a row to move the chart crosshair to that trade.
+                  </p>
+                </div>
+              )
+            ) : tab === "book" ? (
+              <BookLadder book={book} />
+            ) : tab === "depth" ? (
+              <DepthChart book={book} />
+            ) : tab === "performance" ? (
+              <VenuePerformance
+                performance={performance}
+                signedIn={signedIn}
+                network={network}
+                onRequestSignIn={onRequestSignIn}
+              />
+            ) : (
+              statistics
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="activity-bar">
+        <span className="activity-bar-label">Analysis</span>
+        <div className="activity-tabs" role="tablist" aria-label="Market analysis modules">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`activity-tab ${tab === item.id ? "is-active" : ""}`}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+              {item.id === "trades" ? <span className="activity-count">{trades.length}</span> : null}
             </button>
           ))}
         </div>
@@ -227,80 +326,11 @@ export default function MarketActivity({
               ? `${symbol} · ${latest?.pair ?? "Binance"} · live`
               : `${symbol} · tape ${tradesStatus}`}
           </span>
-          <button
-            className="activity-collapse"
-            onClick={() => setOpen((value) => !value)}
-            aria-expanded={open}
-          >
-            {open ? "Collapse" : "Expand"}
-          </button>
+          <span className="activity-hint">
+            {tab ? "overlay panel · chart stays loaded" : "opens over the chart"}
+          </span>
         </div>
       </div>
-
-      {open ? (
-        <div className="activity-body">
-          {tab === "trades" ? (
-            trades.length === 0 ? (
-              <p className="activity-empty">
-                {tradesStatus === "unavailable"
-                  ? (tradesDetail ?? "No venue trade stream for this instrument.")
-                  : "Waiting for the first executed trade…"}
-              </p>
-            ) : (
-              <div className="activity-trade-wrap">
-                <div className="activity-trade-head">
-                  <span>Time (UTC)</span>
-                  <span>Side</span>
-                  <span>Price</span>
-                  <span>Quantity</span>
-                  <span>Venue</span>
-                </div>
-                <div className="activity-trade-rows">
-                  {[...trades].reverse().map((trade) => (
-                    <button
-                      key={trade.id}
-                      className="activity-trade-row"
-                      onClick={() => onSelectTrade(trade)}
-                      title={`Trade ${trade.id} · trade time ${formatTradeTimeMs(trade.tradeAt)} · event time ${formatTradeTimeMs(trade.at)} · ${trade.source} · click to move the chart crosshair`}
-                    >
-                      <span>{formatTradeTimeMs(trade.tradeAt)}</span>
-                      <span
-                        className={
-                          trade.side === "buy"
-                            ? "trade-side is-buy"
-                            : trade.side === "sell"
-                              ? "trade-side is-sell"
-                              : "trade-side is-unknown"
-                        }
-                      >
-                        {trade.side === "buy" ? "Buy" : trade.side === "sell" ? "Sell" : "—"}
-                      </span>
-                      <span>{formatPrice(trade.price)}</span>
-                      <span>{formatQty(trade.qty)}</span>
-                      <span>{trade.venue}</span>
-                    </button>
-                  ))}
-                </div>
-                <p className="activity-foot">
-                  Side is the aggressor reported by the venue ({trades[0]?.sideSource ?? "provider"}).
-                  Nothing is inferred from price direction. Times are exchange trade times in UTC.
-                </p>
-              </div>
-            )
-          ) : tab === "book" ? (
-            <BookLadder book={book} />
-          ) : tab === "depth" ? (
-            <DepthChart book={book} />
-          ) : (
-            <VenuePerformance
-              performance={performance}
-              signedIn={signedIn}
-              network={network}
-              onRequestSignIn={onRequestSignIn}
-            />
-          )}
-        </div>
-      ) : null}
     </section>
   );
 }

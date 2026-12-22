@@ -52,6 +52,7 @@ interface TradeRailProps {
 
 type SizeMode = "notional" | "size";
 type Side = "buy" | "sell";
+type RailTab = "ticket" | "account" | "orders" | "safety";
 type TradingNetwork = "testnet" | "mainnet";
 type OrderType = "limit" | "market" | "trigger";
 type TriggerKind = "tp" | "sl";
@@ -71,6 +72,13 @@ interface MidState {
   source: string | null;
   error: string | null;
 }
+
+const RAIL_TABS: Array<{ id: RailTab; label: string; hint: string }> = [
+  { id: "ticket", label: "Ticket", hint: "Order entry, preview and venue reference" },
+  { id: "account", label: "Account", hint: "Balances, positions, open orders and fills" },
+  { id: "orders", label: "Orders", hint: "Recent order intents and their status" },
+  { id: "safety", label: "Safety", hint: "Mainnet authorization and custody model" },
+];
 
 const DEFAULT_FAUCET_URL = "https://app.hyperliquid-testnet.xyz/drip";
 const DECIMAL_RE = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
@@ -269,6 +277,7 @@ export default function TradeRail({
   onSelectSymbol,
 }: TradeRailProps) {
   const now = useNow(1000);
+  const [railTab, setRailTab] = useState<RailTab>("ticket");
   const [side, setSide] = useState<Side>("buy");
   const [network, setNetwork] = useState<TradingNetwork>("testnet");
   const [orderType, setOrderType] = useState<OrderType>("limit");
@@ -1168,6 +1177,7 @@ export default function TradeRail({
 
   const previewing = busy === "preview";
   const controlsDisabled = previewing || signingActive;
+  const effectiveRailTab: RailTab = signedIn ? railTab : "ticket";
   const signButtonLabel =
     signingStage === "preflight"
       ? "Checking wallet link…"
@@ -1183,6 +1193,79 @@ export default function TradeRail({
 
   return (
     <aside className="trade-rail" aria-label="Order ticket and account">
+      <header className="trade-rail-head">
+        <div className="trade-rail-title">
+          <span className="trade-rail-venue">HYPERLIQUID {network.toUpperCase()} TICKET</span>
+          <em>{symbol}</em>
+        </div>
+        <div className="trade-network" role="group" aria-label="Trading network">
+          <button
+            type="button"
+            className={!isMainnet ? "trade-network-active" : ""}
+            onClick={() => setNetwork("testnet")}
+            disabled={controlsDisabled}
+            aria-pressed={!isMainnet}
+          >
+            TESTNET · MOCK
+          </button>
+          <button
+            type="button"
+            className={isMainnet ? "trade-network-active" : "trade-network-locked"}
+            title={
+              mainnetAuthorized
+                ? "Owner-authorized real-money mainnet execution."
+                : (mainnetNet?.reason ?? "Mainnet requires an owner authorization.")
+            }
+            onClick={() => setNetwork("mainnet")}
+            disabled={controlsDisabled}
+            aria-pressed={isMainnet}
+          >
+            MAINNET · REAL{mainnetAuthorized ? "" : " · LOCKED"}
+          </button>
+        </div>
+        <div className="trade-rail-status">
+          <span className={`trade-rail-net ${isMainnet ? "is-mainnet" : "is-testnet"}`}>
+            {isMainnet ? "MAINNET · REAL" : "TESTNET · MOCK"}
+          </span>
+          <span className="trade-rail-wallet">
+            {activeWallet
+              ? shortAddress(activeWallet.address)
+              : signedIn
+                ? "No verified wallet"
+                : "Signed out"}
+          </span>
+          {accountSnapshot?.perps.state.marginSummary?.accountValue != null ? (
+            <span className="trade-rail-equity">
+              ${formatCompact(Number(accountSnapshot.perps.state.marginSummary.accountValue))}
+            </span>
+          ) : null}
+        </div>
+      </header>
+
+      {signedIn ? (
+        <div className="trade-rail-tabs" role="tablist" aria-label="Trading rail sections">
+          {RAIL_TABS.map((item) => (
+            <button
+              key={item.id}
+              role="tab"
+              aria-selected={effectiveRailTab === item.id}
+              className={`trade-rail-tab ${effectiveRailTab === item.id ? "is-active" : ""}`}
+              onClick={() => setRailTab(item.id)}
+              title={item.hint}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div
+        className="trade-rail-body"
+        role="tabpanel"
+        aria-label={`${RAIL_TABS.find((item) => item.id === effectiveRailTab)?.label ?? "Ticket"} section`}
+      >
+      {effectiveRailTab === "ticket" ? (
+        <>
       {/* -------------------------------------------------- Session gates */}
       {!signedIn ? (
         <section className="trade-panel">
@@ -2033,34 +2116,8 @@ export default function TradeRail({
       {/* ------------------------------------------------ Reference panel */}
       <section className="trade-panel trade-reference-panel">
         <div className="trade-panel-head">
-          <span>HYPERLIQUID {network.toUpperCase()} TICKET</span>
-          <em>{symbol}</em>
-        </div>
-
-        <div className="trade-network" role="group" aria-label="Trading network">
-          <button
-            type="button"
-            className={!isMainnet ? "trade-network-active" : ""}
-            onClick={() => setNetwork("testnet")}
-            disabled={controlsDisabled}
-            aria-pressed={!isMainnet}
-          >
-            TESTNET · MOCK
-          </button>
-          <button
-            type="button"
-            className={isMainnet ? "trade-network-active" : "trade-network-locked"}
-            title={
-              mainnetAuthorized
-                ? "Owner-authorized real-money mainnet execution."
-                : (mainnetNet?.reason ?? "Mainnet requires an owner authorization.")
-            }
-            onClick={() => setNetwork("mainnet")}
-            disabled={controlsDisabled}
-            aria-pressed={isMainnet}
-          >
-            MAINNET · REAL{mainnetAuthorized ? "" : " · LOCKED"}
-          </button>
+          <span>Venue reference</span>
+          <em>{network}</em>
         </div>
 
         <div className="trade-price">
@@ -2138,10 +2195,12 @@ export default function TradeRail({
           </p>
         </details>
       </section>
+        </>
+      ) : null}
 
 
       {/* ------------------------------------------------- Intent history */}
-      {signedIn ? (
+      {effectiveRailTab === "orders" && signedIn ? (
         <section className="trade-panel" aria-label="Recent order intents">
           <div className="trade-panel-head">
             <span>Recent intents</span>
@@ -2236,7 +2295,22 @@ export default function TradeRail({
       ) : null}
 
       {/* ------------------------------------------- Venue account (owner) */}
-      {signedIn && activeWallet ? (
+      {effectiveRailTab === "account" && signedIn && !activeWallet ? (
+        <section className="trade-panel">
+          <div className="trade-panel-head">
+            <span>No verified wallet</span>
+            <em>Account</em>
+          </div>
+          <p className="trade-note">
+            Link and verify a wallet to read Hyperliquid balances, positions, open orders and
+            fills. Klurien only reads public account data; it cannot move funds.
+          </p>
+          <button className="workspace-action" onClick={onOpenWallet}>
+            Open wallet
+          </button>
+        </section>
+      ) : null}
+      {effectiveRailTab === "account" && signedIn && activeWallet ? (
         <section className="trade-panel" aria-label="Venue account">
           <div className="trade-panel-head">
             <span>Venue account · {network === "mainnet" ? "Mainnet" : "Testnet"}</span>
@@ -2477,6 +2551,8 @@ export default function TradeRail({
       ) : null}
 
       {/* -------------------------------------------------------- Mainnet */}
+      {effectiveRailTab === "safety" ? (
+        <>
       <section className="trade-panel">
         <div className="trade-panel-head">
           <span>Mainnet execution authorization</span>
@@ -2535,6 +2611,9 @@ export default function TradeRail({
           Open wallet &amp; account
         </button>
       </section>
+        </>
+      ) : null}
+      </div>
 
       {onResizeStart ? (
         <div

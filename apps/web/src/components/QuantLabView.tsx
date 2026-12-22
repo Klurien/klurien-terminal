@@ -94,7 +94,7 @@ const STRATEGY_DETAILS: Array<{
 ];
 
 const DEFAULT_RANGES = ["1mo", "3mo", "6mo", "1y"];
-const CHART_COLORS = ["#4ade9a", "#72a7d8", "#d7a45a", "#e05a5f", "#a78bfa", "#5cc8c2"];
+const CHART_COLORS = ["#5b9cf6", "#72a7d8", "#d7a45a", "#f0616d", "#a78bfa", "#5cc8c2"];
 
 function isAnalysis(value: LabModule): value is Analysis {
   return (ANALYSIS_MODULES as string[]).includes(value);

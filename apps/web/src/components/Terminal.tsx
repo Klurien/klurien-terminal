@@ -14,6 +14,7 @@ import AssetDrawer from "./AssetDrawer";
 import AssistantPanel from "./AssistantPanel";
 import AuthPanel from "./AuthPanel";
 import ChartPanel from "./ChartPanel";
+import ChartStatistics from "./ChartStatistics";
 import CommandSearch from "./CommandSearch";
 import CryptoView from "./CryptoView";
 import DataCenter from "./DataCenter";
@@ -24,7 +25,7 @@ import OverviewView from "./OverviewView";
 import InstrumentHeader from "./InstrumentHeader";
 import LearnView from "./LearnView";
 import MarketTape from "./MarketTape";
-import ProvenancePanel from "./ProvenancePanel";
+import ProvenancePanel, { type NewsLineageState } from "./ProvenancePanel";
 import QuantLabView from "./QuantLabView";
 import ResearchView from "./ResearchView";
 
@@ -69,6 +70,19 @@ const DEFAULT_WATCHLIST = [
 
 const CHART_INTERVALS = new Set(["15s", "1m", "5m", "15m", "1h", "4h", "1d", "1wk"]);
 const CHART_RANGES = new Set(["1h", "6h", "24h", "7d", "30d", "all"]);
+// Primary navigation: one row, ordered by how often a trader needs it.
+// Secondary modules (Learn) live behind the More menu instead of widening
+// the strip until it scrolls.
+const WORKSPACE_NAV = [
+  { id: "overview", label: "Overview" },
+  { id: "markets", label: "Markets" },
+  { id: "market", label: "Trading" },
+  { id: "crypto", label: "Crypto Desk" },
+  { id: "wallet", label: "Wallet" },
+  { id: "quant", label: "Quant Lab" },
+  { id: "research", label: "Research" },
+  { id: "news", label: "News" },
+] as const;
 // Navigation targets the assistant may propose. The server already drops
 // anything else; this is the client-side second check.
 const ASSISTANT_VIEWS = new Set([
@@ -224,6 +238,11 @@ export default function Terminal() {
   );
   const watchResize = useEdgeResize(storedWatchWidth, 200, 420, 1, setWatchWidth);
   const railResize = useEdgeResize(storedRailWidth, 280, 520, -1, setRailWidth);
+  // Lineage is an on-demand inspector, not a docked column: it never takes
+  // space away from the chart, news or research workspace and starts closed
+  // on every load.
+  const [lineageMode, setLineageMode] = useState<"series" | "news" | null>(null);
+  const [newsLineage, setNewsLineage] = useState<NewsLineageState | null>(null);
   const [venueAccount, setVenueAccount] = useState<VenueAccountEnvelope["data"] | null>(null);
   const handleAccountSnapshot = useCallback(
     (snapshot: VenueAccountEnvelope["data"] | null) => setVenueAccount(snapshot),
@@ -261,16 +280,6 @@ export default function Terminal() {
     },
     [venueAccount],
   );
-  const [storedProvWidth, setProvWidth] = usePersistentState<number>(
-    "klurien.provenanceWidth.v1",
-    304,
-  );
-  const [storedProvHeight, setProvHeight] = usePersistentState<number>(
-    "klurien.provenanceHeight.v1",
-    200,
-  );
-  const provWidthResize = useEdgeResize(storedProvWidth, 240, 520, -1, setProvWidth);
-  const provHeightResize = useEdgeResize(storedProvHeight, 140, 480, -1, setProvHeight, "y");
   const [focusTrade, setFocusTrade] = useState<VenueTrade | null>(null);
   const [chartFocus, setChartFocus] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -286,10 +295,6 @@ export default function Terminal() {
   const [watchlistOpen, setWatchlistOpen] = usePersistentState<boolean>(
     "klurien.watchlistPanel.v1",
     true,
-  );
-  const [provenanceOpen, setProvenanceOpen] = usePersistentState<boolean>(
-    "klurien.provenancePanel.v1",
-    false,
   );
   const [authOpen, setAuthOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
@@ -339,6 +344,7 @@ export default function Terminal() {
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
+  const moreNavRef = useRef<HTMLDetailsElement | null>(null);
 
   const session = useSession();
   const [serverWatchlist, setServerWatchlist] = useState<{ userId: string; id: string } | null>(
@@ -523,6 +529,7 @@ export default function Terminal() {
   const watchLimitReached = !inWatchlist && watchlist.length >= MAX_WATCHLIST;
 
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
+  const closeLineage = useCallback(() => setLineageMode(null), []);
 
   const openSearch = useCallback((intent: SearchIntent = "view") => {
     setSearchIntent(intent);
@@ -869,9 +876,7 @@ export default function Terminal() {
         user={session.user}
         sessionLoading={session.loading}
         watchlistOpen={watchlistOpen}
-        provenanceOpen={provenanceOpen}
         onToggleWatchlist={() => setWatchlistOpen((value) => !value)}
-        onToggleProvenance={() => setProvenanceOpen((value) => !value)}
         onOpenSearch={() => openSearch("view")}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenWorkspaces={() => setWorkspaceOpen(true)}
@@ -898,12 +903,9 @@ export default function Terminal() {
       <main
         className="terminal-grid"
         data-watchlist={watchlistOpen}
-        data-provenance={provenanceOpen}
         style={
           {
             "--layout-watch-w": `${watchResize.size}px`,
-            "--layout-prov-w": `${provWidthResize.size}px`,
-            "--layout-prov-h": `${provHeightResize.size}px`,
           } as CSSProperties
         }
       >
@@ -930,80 +932,47 @@ export default function Terminal() {
           aria-label="Market workspace"
         >
           <div className="workspace-tabs" role="tablist" aria-label="Workspace modules">
-            <button
-              role="tab"
-              aria-selected={workspaceView === "overview"}
-              className={`workspace-tab ${workspaceView === "overview" ? "is-active" : ""}`}
-              onClick={() => setStoredView("overview")}
-            >
-              Overview
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "markets"}
-              className={`workspace-tab ${workspaceView === "markets" ? "is-active" : ""}`}
-              onClick={() => setStoredView("markets")}
-            >
-              Markets
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "crypto"}
-              className={`workspace-tab ${workspaceView === "crypto" ? "is-active" : ""}`}
-              onClick={() => setStoredView("crypto")}
-            >
-              Crypto Desk
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "market"}
-              className={`workspace-tab ${workspaceView === "market" ? "is-active" : ""}`}
-              onClick={() => setStoredView("market")}
-            >
-              Trade
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "wallet"}
-              className={`workspace-tab ${workspaceView === "wallet" ? "is-active" : ""}`}
-              onClick={() => setStoredView("wallet")}
-            >
-              Wallet
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "quant"}
-              className={`workspace-tab ${workspaceView === "quant" ? "is-active" : ""}`}
-              onClick={() => setStoredView("quant")}
-            >
-              Quant Lab
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "research"}
-              className={`workspace-tab ${workspaceView === "research" ? "is-active" : ""}`}
-              onClick={() => setStoredView("research")}
-            >
-              Research Log
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "news"}
-              className={`workspace-tab ${workspaceView === "news" ? "is-active" : ""}`}
-              onClick={() => setStoredView("news")}
-            >
-              News
-            </button>
-            <button
-              role="tab"
-              aria-selected={workspaceView === "learn"}
-              className={`workspace-tab ${workspaceView === "learn" ? "is-active" : ""}`}
-              onClick={() => setStoredView("learn")}
-            >
-              Learn
-            </button>
-            {workspaceView === "market" ? (
-              <div className="workspace-tab-tools">
+            {WORKSPACE_NAV.map((item) => (
+              <button
+                key={item.id}
+                role="tab"
+                aria-selected={workspaceView === item.id}
+                className={`workspace-tab ${workspaceView === item.id ? "is-active" : ""}`}
+                onClick={() => setStoredView(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+            <details className="workspace-more" ref={moreNavRef}>
+              <summary
+                className={`workspace-more-trigger ${workspaceView === "learn" ? "is-active" : ""}`}
+                title="More modules"
+              >
+                More
+              </summary>
+              <div className="workspace-more-menu" role="menu" aria-label="More modules">
+                <button
+                  role="menuitem"
+                  className={workspaceView === "learn" ? "is-active" : ""}
+                  onClick={() => {
+                    setStoredView("learn");
+                    moreNavRef.current?.removeAttribute("open");
+                  }}
+                >
+                  Learn
+                </button>
+              </div>
+            </details>
+            <div className="workspace-tab-tail">
+              <span className="workspace-tab-context" title="Active instrument and chart interval">
+                {active} · {interval.toUpperCase()}
+              </span>
+            </div>
+          </div>
+
+          {workspaceView === "market" ? (
+            <div className="trade-subbar" aria-label="Trading workspace controls">
+              <div className="trade-subbar-group">
                 <button
                   className={`workspace-control ${secondary.enabled ? "is-active" : ""}`}
                   onClick={() => {
@@ -1025,7 +994,7 @@ export default function Terminal() {
                   aria-pressed={linkPanels}
                   title="Keep both panels on the same instrument"
                 >
-                  Link symbols {linkPanels ? "on" : "off"}
+                  Link {linkPanels ? "on" : "off"}
                 </button>
                 <button
                   className={`workspace-control ${tradeRailOpen ? "is-active" : ""}`}
@@ -1035,12 +1004,24 @@ export default function Terminal() {
                 >
                   Ticket
                 </button>
-                <span className="workspace-focus" title="Alt+1 / Alt+2 switches the focused panel; Alt+L toggles symbol linking">
+                <span
+                  className="workspace-focus"
+                  title="Alt+1 / Alt+2 switches the focused panel; Alt+L toggles symbol linking"
+                >
                   Panel {panelBFocused ? "B" : "A"} · Alt+1/2
                 </span>
               </div>
-            ) : null}
-          </div>
+              <div className="trade-subbar-group">
+                <button
+                  className="workspace-control"
+                  onClick={() => setLineageMode("series")}
+                  title="Inspect provider, quality and licensing metadata for this series"
+                >
+                  Data lineage
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {workspaceView === "market" ? (
             <InstrumentHeader
@@ -1091,7 +1072,12 @@ export default function Terminal() {
               onRequestSignIn={() => setAuthOpen(true)}
             />
           ) : workspaceView === "news" ? (
-            <NewsView />
+            <NewsView
+              onInspect={(state) => {
+                setNewsLineage(state);
+                setLineageMode("news");
+              }}
+            />
           ) : workspaceView === "learn" ? (
             <LearnView />
           ) : (
@@ -1143,7 +1129,7 @@ export default function Terminal() {
               trades={trades.trades}
               tradesStatus={trades.status}
               focusTrade={focusTrade}
-              panelLabel="Primary chart"
+              panelLabel={secondary.enabled ? "Primary chart" : undefined}
               focused={!panelBFocused}
               onFocus={() => setFocusedPanel("primary")}
               chartFocus={chartFocus}
@@ -1203,68 +1189,33 @@ export default function Terminal() {
             signedIn={Boolean(session.user)}
             network={venueAccount?.network ?? "testnet"}
             onRequestSignIn={() => setAuthOpen(true)}
+            statistics={
+              <ChartStatistics
+                symbol={active}
+                bars={bars}
+                realtime={panelARealtime}
+                realtimeStatus={panelARealtimeStatus}
+                interval={interval}
+                range={effectiveRange}
+              />
+            }
           />
-          <div className="workspace-notes">
-            <div className="workspace-note">
-              <span className="note-kicker">DISPLAY POLICY</span>
-              <p>
-                Candles are rendered only from provider-returned OHLCV. Missing rows remain missing. A
-                delayed or end-of-day series is never labelled as live.
-              </p>
-            </div>
-            <div className="workspace-note">
-              <span className="note-kicker">SOURCE POLICY</span>
-              <p>
-                Public endpoints are used for research and prototyping. Provider terms and redistribution
-                limits are attached to every response and shown in the provenance rail.
-              </p>
-            </div>
-            <div className="workspace-note">
-              <span className="note-kicker">KEYBOARD</span>
-              <p>
-                <kbd>⌘K</kbd> / <kbd>Ctrl K</kbd> opens the command palette.{" "}
-                <kbd>Alt</kbd>+<kbd>1</kbd>/<kbd>2</kbd> focuses a panel, <kbd>Alt</kbd>+<kbd>L</kbd>{" "}
-                links their symbols. Watchlist clicks load into the focused panel.
-              </p>
-            </div>
-          </div>
               </div>
             </div>
           )}
         </section>
-
-        {provenanceOpen ? (
-          <ProvenancePanel
-            symbol={focusSymbol}
-            bars={focusBars}
-            quote={activeQuote}
-            resizeHandles={
-              <>
-                <div
-                  className="layout-resizer is-start"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize lineage panel"
-                  tabIndex={0}
-                  title="Drag or use arrow keys to resize"
-                  onPointerDown={provWidthResize.onPointerDown}
-                  onKeyDown={provWidthResize.onKeyDown}
-                />
-                <div
-                  className="layout-resizer is-top"
-                  role="separator"
-                  aria-orientation="horizontal"
-                  aria-label="Resize lineage panel height"
-                  tabIndex={0}
-                  title="Drag or use arrow keys to resize"
-                  onPointerDown={provHeightResize.onPointerDown}
-                  onKeyDown={provHeightResize.onKeyDown}
-                />
-              </>
-            }
-          />
-        ) : null}
       </main>
+
+      {lineageMode ? (
+        <ProvenancePanel
+          symbol={focusSymbol}
+          bars={focusBars}
+          quote={activeQuote}
+          mode={lineageMode}
+          news={newsLineage}
+          onClose={closeLineage}
+        />
+      ) : null}
 
       <StatusBar
         health={health}
