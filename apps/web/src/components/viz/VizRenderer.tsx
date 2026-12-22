@@ -12,6 +12,11 @@ const EChartView = dynamic(() => import("./EChartView"), {
   loading: () => <div className="viz-echart is-loading">Loading visualization engine…</div>,
 });
 
+const ThreeView = dynamic(() => import("./ThreeView"), {
+  ssr: false,
+  loading: () => <div className="viz-echart is-loading">Loading 3D engine…</div>,
+});
+
 const WIDTH = 720;
 const HEIGHT = 260;
 const PAD = { left: 52, right: 18, top: 16, bottom: 30 };
@@ -688,6 +693,9 @@ export default function VizRenderer({ payload }: { payload: VizPayload }) {
       {payload.kind === "heatmap" ? <HeatmapView payload={payload} /> : null}
       {payload.kind === "echarts" ? (
         <EChartView option={payload.option} title={payload.title} />
+      ) : null}
+      {payload.kind === "three" ? (
+        <ThreeView scene={payload.scene} title={payload.title} />
       ) : null}
     </Frame>
   );

@@ -36,6 +36,37 @@ export interface BookSnapshot {
   asks: OrderBookLevel[];
 }
 
+/** A declarative 3D scene rendered by the lazy three.js adapter. */
+export type ThreeScene =
+  | {
+      kind: "surface";
+      xLabels: string[];
+      yLabels: string[];
+      /** Row-major: rows are y, columns are x. */
+      values: Array<Array<number | null>>;
+      xName: string;
+      yName: string;
+      zName: string;
+      diverging?: boolean;
+    }
+  | {
+      kind: "points";
+      points: Array<{ x: number; y: number; z: number; color?: string; label?: string }>;
+      xName: string;
+      yName: string;
+      zName: string;
+    }
+  | {
+      kind: "bars3d";
+      xLabels: string[];
+      yLabels: string[];
+      values: Array<Array<number | null>>;
+      xName: string;
+      yName: string;
+      zName: string;
+      diverging?: boolean;
+    };
+
 export type VizDataset =
   | {
       id: string;
@@ -189,6 +220,13 @@ export type VizPayload =
       note?: string;
       /** A prepared Apache ECharts option; engines are lazy-loaded. */
       option: Record<string, unknown>;
+    }
+  | {
+      kind: "three";
+      title: string;
+      note?: string;
+      /** Declarative scene; the three.js adapter is lazy-loaded. */
+      scene: ThreeScene;
     };
 
 export interface VizSupport {

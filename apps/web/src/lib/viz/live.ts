@@ -1,7 +1,8 @@
 import { barEpoch } from "@/lib/chartConfig";
 import type { Bar } from "@/lib/types";
 
-import type { SeriesGroup, VizDataset, VizDefinition } from "./types";
+import { alignedReturns, correlationMatrix } from "./stats";
+import type { BookSnapshot, SeriesGroup, ThreeScene, VizDataset, VizDefinition } from "./types";
 
 type Option = Record<string, unknown>;
 
@@ -11,6 +12,7 @@ const DOWN = "#f0616d";
 const WARN = "#d9a757";
 const MUTED = "#8b95a5";
 const BORDER = "#2a3442";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const GRID = { left: 52, right: 14, top: 20, bottom: 28 };
 
@@ -768,8 +770,7 @@ function extraDefinitions(): VizDefinition[] {
 
   definitions.push(
     pairMetric(
-      "live-pair-return",
-      "Pair total return · bars",
+      "live-pair-return",      "Pair total return · bars",
       "Total close-to-close return per pair.",
       "Last close / first close − 1, percent. Alignment is the group's own points.",
       (group) => {
@@ -813,6 +814,270 @@ function extraDefinitions(): VizDefinition[] {
         return group.points.length > 1 ? worst : null;
       },
     ),
+  );
+
+  /* ------------------------------------------------------------------ 3D */
+  const surface3d = (snapshots: BookSnapshot[]): ThreeScene | null => {
+    if (snapshots.length < 5) return null;
+    const step = Math.max(1, Math.ceil(snapshots.length / 40));
+    const sampled = snapshots.filter(
+      (_, index) => index % step === 0 || index === snapshots.length - 1,
+    );
+    let low = Infinity;
+    let high = -Infinity;
+    for (const snapshot of sampled) {
+      for (const level of [...snapshot.bids, ...snapshot.asks]) {
+        if (!Number.isFinite(level.price)) continue;
+        low = Math.min(low, level.price);
+        high = Math.max(high, level.price);
+      }
+    }
+    if (!Number.isFinite(low) || !Number.isFinite(high) || high <= low) return null;
+    const buckets = 24;
+    const width = (high - low) / buckets;
+    const values: number[][] = Array.from({ length: buckets }, () =>
+      sampled.map(() => 0),
+    );
+    for (let column = 0; column < sampled.length; column += 1) {
+      for (const level of [...sampled[column].bids, ...sampled[column].asks]) {
+        if (!Number.isFinite(level.price) || !Number.isFinite(level.size)) continue;
+        const bucket = Math.min(
+          buckets - 1,
+          Math.max(0, Math.floor((level.price - low) / width)),
+        );
+        values[buckets - 1 - bucket][column] += level.size;
+      }
+    }
+    if (!values.some((row) => row.some((value) => value > 0))) return null;
+    return {
+      kind: "surface",
+      xLabels: sampled.map((snapshot) => new Date(snapshot.at).toISOString().slice(11, 19)),
+      yLabels: Array.from({ length: buckets }, (_, row) =>
+        (low + (buckets - row - 0.5) * width).toFixed(2),
+      ),
+      values,
+      xName: "time (UTC)",
+      yName: "price",
+      zName: "resting size",
+    };
+  };
+
+  const tradePoints3d = (
+    trades: Extract<VizDataset, { kind: "trades" }>["trades"],
+  ): ThreeScene | null => {
+    if (trades.length < 2) return null;
+    const step = Math.max(1, Math.ceil(trades.length / 1200));
+    const sampled = trades.filter((_, index) => index % step === 0);
+    const first = sampled[0].tradeAt;
+    return {
+      kind: "points",
+      points: sampled.map((trade) => ({
+        x: trade.tradeAt - first,
+        y: trade.price,
+        z: Math.max(0, trade.qty),
+        color: trade.side === "buy" ? UP : trade.side === "sell" ? DOWN : MUTED,
+        label: `${new Date(trade.tradeAt).toISOString().slice(11, 19)} · ${trade.price} · ${trade.qty}`,
+      })),
+      xName: "time",
+      yName: "price",
+      zName: "quantity",
+    };
+  };
+
+  const monthlyGrid = (bars: Bar[]) => {
+    const monthLast = new Map<string, number>();
+    for (const bar of bars) {
+      const epoch = barEpoch(bar.time);
+      if (epoch == null || !Number.isFinite(bar.close)) continue;
+      const date = new Date(epoch * 1000);
+      monthLast.set(
+        `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`,
+        bar.close,
+      );
+    }
+    const keys = [...monthLast.keys()].sort();
+    if (keys.length < 2) return null;
+    const years = [...new Set(keys.map((key) => key.slice(0, 4)))].sort();
+    const values = years.map((year) =>
+      MONTHS.map((_, index) => {
+        const key = `${year}-${String(index + 1).padStart(2, "0")}`;
+        const position = keys.indexOf(key);
+        if (position <= 0) return null;
+        const previous = monthLast.get(keys[position - 1]);
+        const current = monthLast.get(key);
+        if (previous == null || current == null || previous === 0) return null;
+        return ((current - previous) / previous) * 100;
+      }),
+    );
+    if (!values.some((row) => row.some((value) => value != null))) return null;
+    return { years, values };
+  };
+
+  definitions.push(
+    {
+      id: "live-3d-liquidity",
+      label: "Liquidity surface · 3D",
+      family: "microstructure",
+      description: "Resting book liquidity as an orbitable price × time surface.",
+      method:
+        "One sample per second of the live L2 book; displayed size is summed into price buckets. Forward recording only, not traded volume.",
+      methodVersion: "1",
+      dataRequirements: ["Recorded live order-book snapshots"],
+      params: [],
+      supports: (dataset) =>
+        dataset.kind === "bookhistory" && dataset.snapshots.length >= 5
+          ? { ok: true }
+          : {
+              ok: false,
+              reason:
+                dataset.kind === "bookhistory"
+                  ? "Recording the live book… a few seconds of snapshots are needed."
+                  : "Needs a recorded order-book session.",
+            },
+      build: (dataset) => {
+        if (dataset.kind !== "bookhistory") throw new Error("book history required");
+        const scene = surface3d(dataset.snapshots);
+        if (!scene) throw new Error("not enough book snapshots");
+        return {
+          kind: "three",
+          title: "Liquidity surface · 3D",
+          note: `${dataset.snapshots.length} recorded snapshots · forward-only · displayed resting size`,
+          scene,
+        };
+      },
+    },
+    {
+      id: "live-3d-trade-flow",
+      label: "Trade flow · 3D",
+      family: "microstructure",
+      description: "Executed prints in time × price × quantity space.",
+      method:
+        "Each print is a point: time on X, price on Y, quantity on Z; colour is the venue-reported aggressor side. No side is inferred.",
+      methodVersion: "1",
+      dataRequirements: ["Trade-level data"],
+      params: [],
+      supports: (dataset) =>
+        dataset.kind === "trades" && dataset.trades.length > 1
+          ? { ok: true }
+          : { ok: false, reason: "Needs at least two executed prints." },
+      build: (dataset) => {
+        if (dataset.kind !== "trades") throw new Error("trades required");
+        const scene = tradePoints3d(dataset.trades);
+        if (!scene) throw new Error("not enough trades");
+        return {
+          kind: "three",
+          title: "Trade flow · 3D",
+          note: `${dataset.trades.length} prints · colour = venue aggressor · orbitable`,
+          scene,
+        };
+      },
+    },
+    {
+      id: "live-3d-price-volume",
+      label: "Price · volume · 3D",
+      family: "price",
+      description: "Close price and bar volume as a 3D path.",
+      method:
+        "X is bar order, Y is close, Z is provider volume. Points only; nothing is interpolated between bars.",
+      methodVersion: "1",
+      dataRequirements: ["OHLC bars with volume"],
+      params: [],
+      supports: (dataset) =>
+        dataset.kind === "bars" && dataset.bars.length >= 3
+          ? { ok: true }
+          : { ok: false, reason: "Needs at least three OHLC bars." },
+      build: (dataset) => {
+        if (dataset.kind !== "bars") throw new Error("bars required");
+        return {
+          kind: "three",
+          title: "Price · volume · 3D",
+          note: `${dataset.bars.length} bars · X order · Y close · Z volume`,
+          scene: {
+            kind: "points",
+            points: dataset.bars.map((bar, index) => ({
+              x: index,
+              y: bar.close,
+              z: bar.volume ?? 0,
+              color: bar.close >= bar.open ? UP : DOWN,
+            })),
+            xName: "bar order",
+            yName: "close",
+            zName: "volume",
+          },
+        };
+      },
+    },
+    {
+      id: "live-3d-correlation",
+      label: "Correlation surface · 3D",
+      family: "multivariate",
+      description: "Pairwise return correlations as an orbitable 3D bar field.",
+      method:
+        "Common-date alignment, simple returns, Pearson correlation. Height is |r|; colour is signed r (red negative, blue positive).",
+      methodVersion: "1",
+      dataRequirements: ["Series with ≥2 groups"],
+      params: [],
+      supports: (dataset) =>
+        dataset.kind === "series" && dataset.groups.length >= 2
+          ? { ok: true }
+          : { ok: false, reason: "Needs at least two aligned pair series." },
+      build: (dataset) => {
+        if (dataset.kind !== "series") throw new Error("series required");
+        const aligned = alignedReturns(dataset.groups);
+        if (aligned.matrix.length < 3) throw new Error("not enough aligned observations");
+        const matrix = correlationMatrix(aligned.matrix);
+        return {
+          kind: "three",
+          title: "Correlation surface · 3D",
+          note: `${aligned.assets.length} assets · ${aligned.matrix.length} aligned returns · height |r|, colour signed r`,
+          scene: {
+            kind: "bars3d",
+            xLabels: aligned.assets,
+            yLabels: aligned.assets,
+            values: matrix,
+            xName: "asset",
+            yName: "asset",
+            zName: "Pearson r",
+            diverging: true,
+          },
+        };
+      },
+    },
+    {
+      id: "live-3d-monthly",
+      label: "Monthly returns · 3D",
+      family: "price",
+      description: "Calendar-month returns as a 3D bar field.",
+      method:
+        "Month-end close versus the previous month-end close, in percent. Missing months stay empty rather than being interpolated.",
+      methodVersion: "1",
+      dataRequirements: ["OHLC bars spanning ≥2 months"],
+      params: [],
+      supports: (dataset) =>
+        dataset.kind === "bars" && monthlyGrid(dataset.bars)
+          ? { ok: true }
+          : { ok: false, reason: "Needs bars spanning at least two calendar months." },
+      build: (dataset) => {
+        if (dataset.kind !== "bars") throw new Error("bars required");
+        const grid = monthlyGrid(dataset.bars);
+        if (!grid) throw new Error("not enough monthly history");
+        return {
+          kind: "three",
+          title: "Monthly returns · 3D",
+          note: `${grid.years.length} years · month-end close-to-close · percent`,
+          scene: {
+            kind: "bars3d",
+            xLabels: MONTHS,
+            yLabels: grid.years,
+            values: grid.values,
+            xName: "month",
+            yName: "year",
+            zName: "return %",
+            diverging: true,
+          },
+        };
+      },
+    },
   );
 
   return definitions;
