@@ -38,7 +38,7 @@ import {
 import { formatCompact, formatPrice } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { intervalSeconds, type VenueTrade } from "@/lib/liveCandles";
-import type { Bar } from "@/lib/types";
+import type { Bar, VenueFill } from "@/lib/types";
 
 echarts.use([
   CandlestickChart,
@@ -92,6 +92,8 @@ export interface ChartCanvasProps {
   onAddDrawing?: (drawing: ChartDrawing) => void;
   plan?: TradePlan | null;
   position?: ChartPositionLevel | null;
+  executions?: VenueFill[];
+  showExecutions?: boolean;
   onMovePlanLevel?: (key: "entry" | "stop" | "target", price: number) => void;
 }
 
@@ -231,6 +233,18 @@ function escapeHtml(value: string): string {
   });
 }
 
+function axisPointerText(params: unknown, labels: string[]): string {
+  const raw =
+    params != null && typeof params === "object" && "value" in params
+      ? (params as { value?: unknown }).value
+      : params;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return labels[Math.round(raw)] ?? "";
+  }
+  return "";
+}
+
 function tradeOf(param: AxisParam): VenueTrade | null {
   const data = param.data as { trade?: VenueTrade } | undefined;
   return data?.trade ?? null;
@@ -243,6 +257,140 @@ function formatQty(value: number): string {
   if (value >= 1) return value.toFixed(3);
   if (value >= 0.01) return value.toFixed(4);
   return value.toFixed(6);
+}
+
+function usdAmount(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return formatCompact(abs);
+  return abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function signedUsd(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  return `${sign}$${usdAmount(value)}`;
+}
+
+type ExecutionSide = "buy" | "sell";
+
+interface ExecutionGroup {
+  index: number;
+  side: ExecutionSide;
+  price: number;
+  size: number;
+  notional: number;
+  closedPnl: number;
+  fee: number;
+  dir: string | null;
+  dirs: Set<string>;
+  fills: VenueFill[];
+}
+
+interface ExecutionSets {
+  buys: Array<{ value: [number, number] }>;
+  sells: Array<{ value: [number, number] }>;
+  byBar: Map<number, ExecutionGroup[]>;
+}
+
+const EXECUTION_RENDER_LIMIT = 40;
+const NO_EXECUTIONS: VenueFill[] = [];
+const NO_EXECUTION_SETS: ExecutionSets = { buys: [], sells: [], byBar: new Map() };
+
+function executionSide(fill: VenueFill): ExecutionSide | null {
+  const side = (fill.side ?? "").trim().toUpperCase();
+  if (side === "B" || side === "BUY" || side === "LONG") return "buy";
+  if (side === "A" || side === "S" || side === "SELL" || side === "SHORT") return "sell";
+  const dir = (fill.dir ?? "").trim().toLowerCase();
+  if (dir.startsWith("buy") || dir.startsWith("open long") || dir.startsWith("close short")) {
+    return "buy";
+  }
+  if (dir.startsWith("sell") || dir.startsWith("open short") || dir.startsWith("close long")) {
+    return "sell";
+  }
+  return null;
+}
+
+/**
+ * Aggregate the linked wallet's venue fills onto chart bars. One marker per
+ * bar and side keeps heavy scalping readable; the tooltip still reports the
+ * fill count, average price, size, realized PnL and fees.
+ */
+function executionSets(
+  executions: VenueFill[],
+  bars: Bar[],
+  interval: string,
+): ExecutionSets {
+  const seconds = intervalSeconds(interval);
+  if (seconds == null || executions.length === 0 || bars.length === 0) {
+    return { buys: [], sells: [], byBar: new Map() };
+  }
+  const indexByBucket = new Map<number, number>();
+  bars.forEach((bar, index) => {
+    const epoch = barEpoch(bar.time);
+    if (epoch != null) indexByBucket.set(epoch, index);
+  });
+  const grouped = new Map<string, ExecutionGroup>();
+  const flat: ExecutionGroup[] = [];
+  for (const fill of executions) {
+    const px = Number(fill.px);
+    const sz = Number(fill.sz);
+    const time = Number(fill.time);
+    if (!Number.isFinite(px) || px <= 0 || !Number.isFinite(sz) || sz <= 0 || !Number.isFinite(time)) {
+      continue;
+    }
+    const side = executionSide(fill);
+    if (!side) continue;
+    const bucket = Math.floor(time / 1000 / seconds) * seconds;
+    const index = indexByBucket.get(bucket);
+    if (index == null) continue;
+    const closedPnl = Number(fill.closedPnl);
+    const fee = Number(fill.fee);
+    const dir = fill.dir?.trim() ?? "";
+    const key = `${index}:${side}`;
+    const existing = grouped.get(key);
+    if (existing) {
+      existing.notional += px * sz;
+      existing.size += sz;
+      existing.price = existing.notional / existing.size;
+      existing.closedPnl += Number.isFinite(closedPnl) ? closedPnl : 0;
+      existing.fee += Number.isFinite(fee) ? fee : 0;
+      existing.fills.push(fill);
+      existing.dirs.add(dir);
+      continue;
+    }
+    const group: ExecutionGroup = {
+      index,
+      side,
+      price: px,
+      size: sz,
+      notional: px * sz,
+      closedPnl: Number.isFinite(closedPnl) ? closedPnl : 0,
+      fee: Number.isFinite(fee) ? fee : 0,
+      dir: null,
+      dirs: new Set([dir]),
+      fills: [fill],
+    };
+    grouped.set(key, group);
+    flat.push(group);
+  }
+  flat.sort((left, right) => left.index - right.index);
+  const byBar = new Map<number, ExecutionGroup[]>();
+  for (const group of flat) {
+    group.dir = group.dirs.size === 1 ? [...group.dirs][0] || null : null;
+    const list = byBar.get(group.index) ?? [];
+    list.push(group);
+    byBar.set(group.index, list);
+  }
+  const recent = flat.slice(-EXECUTION_RENDER_LIMIT);
+  return {
+    buys: recent
+      .filter((group) => group.side === "buy")
+      .map((group) => ({ value: [group.index, group.price] as [number, number] })),
+    sells: recent
+      .filter((group) => group.side === "sell")
+      .map((group) => ({ value: [group.index, group.price] as [number, number] })),
+    byBar,
+  };
 }
 
 function barLabel(bar: Bar, timezone: ChartTimezone, interval: string): string {
@@ -264,6 +412,7 @@ function tooltipFor(
   pairLabel: string | undefined,
   precision: number,
   timezone: ChartTimezone,
+  executionsByBar: Map<number, ExecutionGroup[]>,
 ): string {
   const list = Array.isArray(params) ? (params as AxisParam[]) : [];
   const index = list.find((item) => typeof item.dataIndex === "number")?.dataIndex;
@@ -287,6 +436,23 @@ function tooltipFor(
     lines.push(`O ${formatPrice(bar.open, unit)} &nbsp; H ${formatPrice(bar.high, unit)}`);
     lines.push(`L ${formatPrice(bar.low, unit)} &nbsp; C ${formatPrice(bar.close, unit)}`);
     lines.push(`VOL ${formatCompact(bar.volume)}`);
+  }
+  const barExecutions = index != null ? (executionsByBar.get(index) ?? []) : [];
+  for (const execution of barExecutions.slice(-4)) {
+    const count = execution.fills.length;
+    const label = `${execution.side === "buy" ? "Buy" : "Sell"}${count > 1 ? ` ×${count}` : ""}`;
+    const detail = `${formatQty(execution.size)} @ ${formatPrice(execution.price, unit)}`;
+    const dir = execution.dir ? ` · ${escapeHtml(execution.dir)}` : "";
+    const extras: string[] = [];
+    if (Math.abs(execution.closedPnl) > 1e-12) {
+      extras.push(`closed ${signedUsd(execution.closedPnl)}`);
+    }
+    if (Math.abs(execution.fee) > 1e-12) extras.push(`fee $${usdAmount(execution.fee)}`);
+    lines.push(
+      `<span style="color:${execution.side === "sell" ? DOWN : UP}">◆ Venue fill · ${label}${dir}</span> ` +
+        detail +
+        (extras.length ? `<br/><span style="color:#77808f">${extras.join(" · ")}</span>` : ""),
+    );
   }
   const trades = list
     .map(tradeOf)
@@ -481,6 +647,8 @@ function baseOption(
   showVolume: boolean,
   showMarkers: boolean,
   trades: VenueTrade[],
+  executions: VenueFill[],
+  showExecutions: boolean,
   lastPrice: number | null,
   prevClose: number | null,
   activeIndex: number,
@@ -523,6 +691,9 @@ function baseOption(
   const volumeMax = Math.max(0, ...bars.map((bar) => bar.volume ?? 0));
   const gutter = axisGutterFor(bars, precision, lastPrice);
   const markers = showMarkers ? markerData(trades, bars, interval) : [];
+  const myExecutions = showExecutions
+    ? executionSets(executions, bars, interval)
+    : NO_EXECUTION_SETS;
 
   const grid = showVolume
     ? [
@@ -567,7 +738,7 @@ function baseOption(
             margin: 8,
           },
           splitLine: { show: false },
-          axisPointer: { label: { show: true, formatter: (value: unknown) => String(value ?? "") } },
+          axisPointer: { label: { show: true, formatter: (params: unknown) => axisPointerText(params, labels) } },
         },
       ]
     : [
@@ -594,7 +765,7 @@ function baseOption(
             margin: 8,
           },
           splitLine: { show: false },
-          axisPointer: { label: { show: true, formatter: (value: unknown) => String(value ?? "") } },
+          axisPointer: { label: { show: true, formatter: (params: unknown) => axisPointerText(params, labels) } },
         },
       ];
 
@@ -688,6 +859,38 @@ function baseOption(
     });
   }
 
+  if (myExecutions.buys.length > 0) {
+    series.push({
+      id: "venueBuys",
+      name: "Venue buys",
+      type: "scatter",
+      symbol: "triangle",
+      symbolSize: 10,
+      symbolOffset: [0, 7],
+      itemStyle: { color: UP, borderColor: "#07090c", borderWidth: 1 },
+      tooltip: { show: false },
+      silent: true,
+      data: myExecutions.buys,
+      z: 12,
+    });
+  }
+  if (myExecutions.sells.length > 0) {
+    series.push({
+      id: "venueSells",
+      name: "Venue sells",
+      type: "scatter",
+      symbol: "triangle",
+      symbolSize: 10,
+      symbolRotate: 180,
+      symbolOffset: [0, -7],
+      itemStyle: { color: DOWN, borderColor: "#07090c", borderWidth: 1 },
+      tooltip: { show: false },
+      silent: true,
+      data: myExecutions.sells,
+      z: 12,
+    });
+  }
+
   // Dedicated, silent price levels: the live price and the last completed
   // close are visually distinct and never imply an executed trade.
   const levels: unknown[] = [];
@@ -745,7 +948,7 @@ function baseOption(
       borderWidth: 1,
       textStyle: { color: "#d5dbe4", fontFamily: MONO, fontSize: 11 },
       formatter: (params: unknown) =>
-        tooltipFor(params, bars, symbol, pairLabel, precision, timezone),
+        tooltipFor(params, bars, symbol, pairLabel, precision, timezone, myExecutions.byBar),
     },
     grid,
     xAxis,
@@ -781,6 +984,8 @@ export default function ChartCanvas({
   onAddDrawing,
   plan = null,
   position = null,
+  executions = NO_EXECUTIONS,
+  showExecutions = true,
   onMovePlanLevel,
 }: ChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -954,6 +1159,8 @@ export default function ChartCanvas({
       showVolume,
       showMarkers,
       trades,
+      executions,
+      showExecutions,
       lastPrice,
       prevClose,
       activeIndex,
@@ -1015,6 +1222,8 @@ export default function ChartCanvas({
     showVolume,
     showMarkers,
     trades,
+    executions,
+    showExecutions,
     lastPrice,
     prevClose,
     activeIndex,

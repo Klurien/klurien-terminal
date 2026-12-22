@@ -1243,6 +1243,18 @@ export interface MainnetAuthorizationEnvelope {
   meta: Record<string, unknown>;
 }
 
+export interface VenueFill {
+  coin: string;
+  oid: number;
+  side: string;
+  sz: string;
+  px: string;
+  closedPnl: string;
+  fee: string;
+  time: number;
+  dir?: string;
+}
+
 export interface VenueAccountEnvelope {
   data: {
     wallet: { link_id: string; address: string };
@@ -1284,17 +1296,7 @@ export interface VenueAccountEnvelope {
       }>;
     };
     fills: Record<string, unknown> & {
-      fills: Array<{
-        coin: string;
-        oid: number;
-        side: string;
-        sz: string;
-        px: string;
-        closedPnl: string;
-        fee: string;
-        time: number;
-        dir?: string;
-      }>;
+      fills: VenueFill[];
     };
     funding?: Record<string, unknown> & {
       entries?: Array<{

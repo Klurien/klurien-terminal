@@ -105,6 +105,8 @@ export interface ChartSettings {
   rightOffsetPct: number;
   timezone: ChartTimezone;
   showMarkers: boolean;
+  /** Optional for settings saved before venue fill markers existed. */
+  showExecutions?: boolean;
   showVolume: boolean;
   sma: number;
   ema: number;
@@ -118,6 +120,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   rightOffsetPct: 10,
   timezone: "utc",
   showMarkers: true,
+  showExecutions: true,
   showVolume: true,
   sma: 0,
   ema: 0,

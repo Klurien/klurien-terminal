@@ -40,7 +40,7 @@ import {
   type TradePlan,
 } from "@/lib/chartConfig";
 import { intervalSeconds, mergeTradesIntoBars, type VenueTrade } from "@/lib/liveCandles";
-import type { QuoteEnvelope } from "@/lib/types";
+import type { QuoteEnvelope, VenueFill } from "@/lib/types";
 
 const ChartCanvas = dynamic(() => import("./ChartCanvas"), {
   ssr: false,
@@ -93,7 +93,10 @@ interface ChartPanelProps {
   chartFocus?: boolean;
   onToggleFocus?: () => void;
   position?: ChartPositionLevel | null;
+  executions?: VenueFill[];
 }
+
+const NO_EXECUTIONS: VenueFill[] = [];
 
 const DRAWING_TOOLS: Array<{ id: ChartTool; glyph: string; label: string }> = [
   { id: "cursor", glyph: "✛", label: "Cursor" },
@@ -158,6 +161,7 @@ export default function ChartPanel({
   chartFocus = false,
   onToggleFocus,
   position = null,
+  executions = NO_EXECUTIONS,
 }: ChartPanelProps) {
   const envelope = bars.envelope;
   const meta = envelope?.meta;
@@ -707,6 +711,21 @@ export default function ChartPanel({
                   />
                   <span>Trade markers from the tape</span>
                 </label>
+                {executions.length > 0 ? (
+                  <label className="chart-settings-check">
+                    <input
+                      type="checkbox"
+                      checked={settings.showExecutions !== false}
+                      onChange={(event) =>
+                        setSettings((previous) => ({
+                          ...previous,
+                          showExecutions: event.target.checked,
+                        }))
+                      }
+                    />
+                    <span>Venue fills on chart</span>
+                  </label>
+                ) : null}
                 <label className="chart-settings-check">
                   <input
                     type="checkbox"
@@ -937,6 +956,8 @@ export default function ChartPanel({
             plan={planActive ? plan : null}
             onMovePlanLevel={setPlanLevel}
             position={position}
+            executions={executions}
+            showExecutions={settings.showExecutions !== false}
           />
         ) : null}
       </div>

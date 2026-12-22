@@ -36,7 +36,7 @@ import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import type { VenueTrade } from "@/lib/liveCandles";
-import type { AssistantAction, VenueAccountEnvelope } from "@/lib/types";
+import type { AssistantAction, VenueAccountEnvelope, VenueFill } from "@/lib/types";
 import {
   CRYPTO_SYMBOLS,
   hasBinanceRealtime,
@@ -192,6 +192,8 @@ function useEdgeResize(
   return { size, onPointerDown, onKeyDown };
 }
 
+const NO_EXECUTIONS: VenueFill[] = [];
+
 export default function Terminal() {
   const [storedWatchlist, setStoredWatchlist] = usePersistentState<string[]>(
     "klurien.watchlist.v2",
@@ -226,6 +228,22 @@ export default function Terminal() {
   const handleAccountSnapshot = useCallback(
     (snapshot: VenueAccountEnvelope["data"] | null) => setVenueAccount(snapshot),
     [],
+  );
+  const executionsByCoin = useMemo(() => {
+    const byCoin: Record<string, VenueFill[]> = {};
+    for (const fill of venueAccount?.fills.fills ?? []) {
+      const coin = fill.coin?.toUpperCase();
+      if (!coin) continue;
+      (byCoin[coin] ??= []).push(fill);
+    }
+    return byCoin;
+  }, [venueAccount]);
+  const executionsFor = useCallback(
+    (chartSymbol: string) => {
+      const base = chartSymbol.split(/[-/]/)[0]?.toUpperCase() ?? "";
+      return executionsByCoin[base] ?? NO_EXECUTIONS;
+    },
+    [executionsByCoin],
   );
   const positionFor = useCallback(
     (chartSymbol: string) => {
@@ -1129,6 +1147,7 @@ export default function Terminal() {
               onFocus={() => setFocusedPanel("primary")}
               chartFocus={chartFocus}
               position={positionFor(active)}
+              executions={executionsFor(active)}
               onToggleFocus={() => setChartFocus((value) => !value)}
             />
             {secondary.enabled ? (
@@ -1162,6 +1181,7 @@ export default function Terminal() {
                   focused={panelBFocused}
                   onFocus={() => setFocusedPanel("secondary")}
                   position={positionFor(secondary.symbol)}
+                  executions={executionsFor(secondary.symbol)}
                   chartFocus={chartFocus}
                   onToggleFocus={() => setChartFocus((value) => !value)}
                   onClose={() => {
