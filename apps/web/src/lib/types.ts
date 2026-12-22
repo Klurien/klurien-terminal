@@ -1359,13 +1359,23 @@ export interface OrderIntentEventRecord {
   created_at: string;
 }
 
+export type HyperliquidOrderTrigger = {
+  isMarket: boolean;
+  triggerPx: string;
+  tpsl: "tp" | "sl";
+};
+
+export type HyperliquidOrderType =
+  | { limit: { tif: TimeInForce } }
+  | { trigger: HyperliquidOrderTrigger };
+
 export interface HyperliquidOrderRequest {
   a: number;
   b: boolean;
   p: string;
   s: string;
   r: boolean;
-  t: { limit: { tif: TimeInForce } };
+  t: HyperliquidOrderType;
   c: string;
 }
 
@@ -1374,6 +1384,16 @@ export interface OrderActionPreview {
   reason?: string;
   venue?: string;
   network?: string;
+  order_type?: "limit" | "market" | "trigger";
+  trigger?: {
+    kind: "tp" | "sl";
+    tpsl: "tp" | "sl";
+    trigger_px: string;
+    is_market: boolean;
+    execution_price: string;
+    guard_bps: number;
+    reference_mark: string | null;
+  };
   action?: {
     type: "order";
     orders: HyperliquidOrderRequest[];
@@ -1427,10 +1447,13 @@ export interface OrderIntent {
   venue_asset: string | null;
   asset_index: number | null;
   side: OrderSide;
-  order_type: "limit" | "market";
+  order_type: "limit" | "market" | "trigger";
   time_in_force: TimeInForce;
   size: string | null;
   limit_price: string;
+  trigger_kind: "tp" | "sl" | null;
+  trigger_px: string | null;
+  trigger_is_market: boolean | null;
   requested_notional_usd: string | null;
   notional_usd: string | null;
   leverage: string | null;
@@ -1471,11 +1494,13 @@ export interface CreateOrderIntentRequest {
   wallet_link_id: string;
   symbol: string;
   side: OrderSide;
-  order_type?: "limit" | "market";
+  order_type?: "limit" | "market" | "trigger";
   time_in_force?: TimeInForce;
   size?: string;
   notional_usd?: string;
-  limit_price: string;
+  limit_price?: string;
+  trigger_kind?: "tp" | "sl";
+  trigger_px?: string;
   reduce_only?: boolean;
   leverage?: number;
   client_order_id?: string;

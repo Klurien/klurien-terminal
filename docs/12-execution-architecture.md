@@ -230,7 +230,7 @@ user, oid: cloid}` on the testnet adapter.
 | Adapter unreachable / invalid payload (`VenueAdapterError`) | `unavailable` | unchanged |
 | `unknownOid` | `not_found` | unchanged |
 | cloid missing or different from the intent | `cloid_mismatch` | unchanged (never confirmed) |
-| `open` (matching cloid) | `found` | `confirmed_open` |
+| `open`, `triggered`, `waitingForTrigger` (matching cloid) | `found` | `confirmed_open` |
 | `filled` (matching cloid) | `found` | `confirmed_filled` |
 | `rejected` or `*Rejected` (matching cloid) | `found` | `venue_rejected` |
 | `canceled`, `scheduledCancel`, `*Canceled` (matching cloid) | `found` | `confirmed_closed` |
@@ -262,6 +262,31 @@ the rejection code.
 | `notional_cap` | Notional ≤ `EXECUTION_TESTNET_MAX_NOTIONAL_USD` (default $10,000). |
 | `leverage_within_venue` | Requested leverage (optional, 1–100) ≤ asset `maxLeverage`. Margin-preview only: the order action does not change venue account leverage. |
 
+### Trigger orders (take-profit / stop-loss)
+
+`order_type: "trigger"` creates an immutable reduce-only intent that closes
+(part of) an existing position when Hyperliquid's **mark price** crosses
+`trigger_px`:
+
+- Request fields: `trigger_kind` (`"tp"` or `"sl"`), `trigger_px`, explicit
+  `size`, and `reduce_only: true`. `notional_usd`, client `limit_price` and
+  `leverage` are rejected; the order side must close the existing position
+  (`sell` for long, `buy` for short) and `size` may not exceed it.
+- The server computes the market-on-trigger worst-fill guard from
+  `trigger_px` using Hyperliquid's 10% TP/SL slippage bound (`sell` → 10%
+  below, `buy` → 10% above), rounded to the venue's price tick, and stores it
+  in `limit_price`. The action preview request carries
+  `t: { trigger: { isMarket: true, triggerPx, tpsl } }` and `r: true`.
+- Trigger-specific risk checks: `trigger_price_positive`,
+  `trigger_price_precision`, `reduce_only`, `execution_price_positive`,
+  `execution_price_precision`, `position_exists` (read from the owner's venue
+  `clearinghouseState`, failing closed on read errors), `position_side`,
+  `size_within_position`, `trigger_reference` (live venue mark),
+  `trigger_side` (TP/SL side relative to mark), `trigger_guard_direction`,
+  `min_notional`, and `notional_cap`. A reduce-only trigger bounded by the
+  existing position is allowed above the new-order cap because it adds no
+  exposure; the mainnet authorization gate still applies unchanged.
+
 The Trade workspace tracks the testnet mid **rounded to 5 significant figures**
 so the prefilled limit price is venue-valid; the ticket hint states this. Fees
 and liquidation prices follow the venue and are displayed as venue-dependent,
@@ -279,7 +304,11 @@ Venue minimum, testnet cap, intent TTL and leverage note are exposed publicly by
 `VenueAdapter` protocol (`services/execution/contracts.py`):
 
 - `perp_asset(symbol) -> VenueAssetMetadata` — venue `meta` lookup.
-- `testnet_mid(symbol) -> VenueMid` — public testnet reference mid (`allMids`).
+- `mid(symbol) -> VenueMid` — public reference mid (`allMids`).
+- `mark(symbol) -> VenueMark` — public mark price (`metaAndAssetCtxs`), used
+  as the trigger-order reference.
+- `account_state(wallet_address)` — read-only `clearinghouseState` used for
+  position-dependent trigger checks and the venue account view.
 - `order_status(wallet_address, cloid, oid=None) -> VenueOrderStatus` — public
   `orderStatus` read by cloid.
 

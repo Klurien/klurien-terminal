@@ -28,9 +28,13 @@ from app.services.execution.alerts import record_execution_alert
 from app.services.execution.contracts import PerpAsset, VenueAdapter, VenueAdapterError
 from app.services.execution.guard import assert_execution_allowed
 from app.services.execution.risk import (
+    TRIGGER_GUARD_BPS,
     OrderRiskInput,
+    TriggerRiskInput,
     decimal_to_wire,
     evaluate_order_risk,
+    evaluate_trigger_risk,
+    trigger_guard_price,
 )
 from app.services.provenance import iso_utc
 
@@ -184,6 +188,48 @@ def _mainnet_margin(
     return (account_value - margin_used), required, None
 
 
+def _venue_position(
+    adapter: VenueAdapter,
+    wallet_address: str,
+    coin: str,
+) -> tuple[Decimal | None, str | None]:
+    """Read the signed-in owner's signed position size for ``coin``.
+
+    Returns ``(None, error)`` when the venue account cannot be read or parsed;
+    trigger risk checks fail closed on that error. A missing position is 0.
+    """
+    account_state = getattr(adapter, "account_state", None)
+    if account_state is None:
+        return None, "The venue adapter does not expose account state."
+    try:
+        payload = account_state(wallet_address)
+    except VenueAdapterError as exc:
+        return None, f"{exc.code}: {exc.message}"
+    state = payload.get("state") if isinstance(payload, dict) else None
+    if not isinstance(state, dict):
+        return None, "Venue account state did not include a position summary."
+    positions = state.get("assetPositions")
+    if positions is None:
+        return Decimal(0), None
+    if not isinstance(positions, list):
+        return None, "Venue account state did not include a valid position list."
+    for item in positions:
+        position = item.get("position") if isinstance(item, dict) else None
+        if not isinstance(position, dict):
+            continue
+        if str(position.get("coin", "")).lower() != coin.lower():
+            continue
+        raw = position.get("szi")
+        try:
+            szi = Decimal(str(raw))
+        except Exception:  # noqa: BLE001 - malformed venue payload must fail closed
+            return None, "Venue position size was not numeric."
+        if not szi.is_finite():
+            return None, "Venue position size was not finite."
+        return szi, None
+    return Decimal(0), None
+
+
 def create_order_intent(
     db: Session,
     user: User,
@@ -198,18 +244,72 @@ def create_order_intent(
     time_in_force: str,
     size: Decimal | None,
     notional_usd: Decimal | None,
-    limit_price: Decimal,
+    limit_price: Decimal | None,
     reduce_only: bool,
     leverage: Decimal | None,
     client_order_id: str | None,
+    trigger_kind: str | None = None,
+    trigger_px: Decimal | None = None,
 ) -> OrderIntent:
     assert_execution_allowed(venue, network, db=db, user=user)
-    if order_type not in {"limit", "market"}:
+    if order_type not in {"limit", "market", "trigger"}:
         raise api_error(422, "unsupported_order_type", f"Order type '{order_type}' is not supported.")
-    if order_type == "market":
-        # Hyperliquid has no native market order: it is an IOC limit at a
-        # marketable price, and the price is the user's worst acceptable fill.
-        time_in_force = "Ioc"
+    if order_type == "trigger":
+        if (
+            trigger_kind not in {"tp", "sl"}
+            or trigger_px is None
+            or not trigger_px.is_finite()
+            or trigger_px <= 0
+        ):
+            raise api_error(
+                422,
+                "invalid_trigger_order",
+                "Trigger orders require trigger_kind ('tp' or 'sl') and a positive trigger_px.",
+            )
+        if not reduce_only:
+            raise api_error(
+                422,
+                "trigger_requires_reduce_only",
+                "Trigger orders must be reduce-only so they can only close an existing position.",
+            )
+        if size is None or notional_usd is not None:
+            raise api_error(
+                422,
+                "trigger_requires_size",
+                "Trigger orders require an explicit base-asset size; notional_usd is not accepted.",
+            )
+        if limit_price is not None:
+            raise api_error(
+                422,
+                "trigger_limit_price_server_computed",
+                "Omit limit_price for trigger orders; the server computes the 10% worst-fill guard "
+                "from trigger_px.",
+            )
+        if leverage is not None:
+            raise api_error(
+                422,
+                "trigger_leverage_not_applicable",
+                "Leverage preview does not apply to reduce-only trigger orders.",
+            )
+        # Trigger orders carry no time-in-force; keep the stored value neutral.
+        time_in_force = "Gtc"
+    else:
+        if trigger_kind is not None or trigger_px is not None:
+            raise api_error(
+                422,
+                "trigger_fields_require_trigger_order",
+                "trigger_kind and trigger_px are only valid when order_type is 'trigger'.",
+            )
+        if limit_price is None or not limit_price.is_finite() or limit_price <= 0:
+            raise api_error(
+                422,
+                "limit_price_required",
+                "limit_price is required for limit and market orders.",
+            )
+        if order_type == "market":
+            # Hyperliquid has no native market order: it is an IOC limit at a
+            # marketable price, and the price is the user's worst acceptable fill.
+            time_in_force = "Ioc"
     wallet = _active_wallet(db, user, wallet_link_id)
     cloid = _normalize_cloid(client_order_id)
     duplicate = db.execute(
@@ -273,15 +373,33 @@ def create_order_intent(
         )
 
     effective_size: Decimal | None = None
-    if size is not None:
+    if order_type == "trigger":
         effective_size = size
-    elif asset is not None and notional_usd is not None:
+    elif size is not None:
+        effective_size = size
+    elif asset is not None and notional_usd is not None and limit_price is not None:
         quantum = Decimal(1).scaleb(-asset.sz_decimals)
         effective_size = (notional_usd / limit_price).quantize(quantum, rounding=ROUND_DOWN)
 
     notional: Decimal | None = None
-    if effective_size is not None:
-        notional = (effective_size * limit_price).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+    execution_limit: Decimal
+    if order_type == "trigger":
+        assert trigger_px is not None
+        if effective_size is not None:
+            notional = (effective_size * trigger_px).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
+        # The wallet signs an explicit worst-fill limit price derived from the
+        # trigger with the venue's 10% market TP/SL slippage guard. Without
+        # asset metadata the intent is rejected; the stored value is nominal.
+        execution_limit = trigger_guard_price(
+            trigger_px,
+            side,
+            asset.sz_decimals if asset is not None else 2,
+        )
+    else:
+        assert limit_price is not None
+        execution_limit = limit_price
+        if effective_size is not None:
+            notional = (effective_size * limit_price).quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
 
     reference_mid: Decimal | None = None
     reference_error: str | None = None
@@ -295,6 +413,48 @@ def create_order_intent(
                 else "Venue mid was not a valid decimal."
             )
 
+    position_szi: Decimal | None = None
+    position_error: str | None = None
+    reference_mark: Decimal | None = None
+    trigger_reference_error: str | None = None
+    if order_type == "trigger":
+        if asset is None:
+            trigger_reference_error = "Asset metadata is unavailable."
+            position_error = "Asset metadata is unavailable."
+        else:
+            try:
+                mark = adapter.mark(symbol)
+                reference_mark = Decimal(mark.mark)
+            except (VenueAdapterError, ArithmeticError) as exc:
+                trigger_reference_error = (
+                    f"{exc.code}: {exc.message}"
+                    if isinstance(exc, VenueAdapterError)
+                    else "Venue mark was not a valid decimal."
+                )
+                venue_metadata["trigger_reference"] = {
+                    "error": trigger_reference_error,
+                    "endpoint": getattr(adapter, "base_url", None),
+                }
+            else:
+                venue_metadata["trigger_reference"] = {
+                    "asset": mark.asset,
+                    "mark": decimal_to_wire(reference_mark),
+                    "retrieved_at": iso_utc(mark.retrieved_at),
+                    "source": mark.source,
+                }
+            position_szi, position_error = _venue_position(adapter, wallet.address, asset.name)
+            if position_error:
+                venue_metadata["position"] = {
+                    "coin": asset.name,
+                    "error": position_error,
+                }
+            elif position_szi is not None:
+                venue_metadata["position"] = {
+                    "coin": asset.name,
+                    "size": decimal_to_wire(position_szi),
+                    "side": ("long" if position_szi > 0 else ("short" if position_szi < 0 else "flat")),
+                }
+
     max_notional = Decimal(
         str(
             settings.execution_mainnet_max_notional_usd
@@ -302,105 +462,198 @@ def create_order_intent(
             else settings.execution_testnet_max_notional_usd
         )
     )
-    available_margin: Decimal | None = None
-    required_margin: Decimal | None = None
-    account_state_error: str | None = None
-    if network == "mainnet":
-        available_margin, required_margin, account_state_error = _mainnet_margin(
-            adapter,
-            wallet.address,
-            notional=notional,
-            leverage=leverage,
-            asset=asset,
+    if order_type == "trigger":
+        assert trigger_px is not None
+        report = evaluate_trigger_risk(
+            TriggerRiskInput(
+                asset=asset,
+                size=effective_size,
+                trigger_px=trigger_px,
+                trigger_kind=trigger_kind or "",
+                execution_price=execution_limit,
+                side=side,
+                reduce_only=reduce_only,
+                position_szi=position_szi,
+                position_error=position_error,
+                reference_mark=reference_mark,
+                reference_error=trigger_reference_error,
+                max_notional_usd=max_notional,
+                wallet_verified=wallet.revoked_at is None and wallet.verified_at is not None,
+                network_allowed=True,
+                asset_error=asset_error,
+                network=network,
+            )
         )
-    report = evaluate_order_risk(
-        OrderRiskInput(
-            asset=asset,
-            size=effective_size,
-            limit_price=limit_price,
-            notional_usd=notional,
-            leverage=leverage,
-            max_notional_usd=max_notional,
-            wallet_verified=wallet.revoked_at is None and wallet.verified_at is not None,
-            network_allowed=True,
-            asset_error=asset_error,
-            network=network,
-            side=side,
-            market_order=order_type == "market",
-            reference_mid=reference_mid,
-            max_slippage_bps=Decimal(str(settings.execution_max_slippage_bps)),
-            reference_error=reference_error,
-            available_margin_usd=available_margin,
-            required_margin_usd=required_margin,
-            account_state_error=account_state_error,
+    else:
+        available_margin: Decimal | None = None
+        required_margin: Decimal | None = None
+        account_state_error: str | None = None
+        if network == "mainnet":
+            available_margin, required_margin, account_state_error = _mainnet_margin(
+                adapter,
+                wallet.address,
+                notional=notional,
+                leverage=leverage,
+                asset=asset,
+            )
+        report = evaluate_order_risk(
+            OrderRiskInput(
+                asset=asset,
+                size=effective_size,
+                limit_price=execution_limit,
+                notional_usd=notional,
+                leverage=leverage,
+                max_notional_usd=max_notional,
+                wallet_verified=wallet.revoked_at is None and wallet.verified_at is not None,
+                network_allowed=True,
+                asset_error=asset_error,
+                network=network,
+                side=side,
+                market_order=order_type == "market",
+                reference_mid=reference_mid,
+                max_slippage_bps=Decimal(str(settings.execution_max_slippage_bps)),
+                reference_error=reference_error,
+                available_margin_usd=available_margin,
+                required_margin_usd=required_margin,
+                account_state_error=account_state_error,
+            )
         )
-    )
     status = "awaiting_signature" if report.passed else "rejected"
     expires_at = now + timedelta(seconds=settings.execution_intent_ttl_s)
 
     action_preview: dict[str, Any]
     if asset is not None and effective_size is not None:
-        wire_price = decimal_to_wire(limit_price)
+        wire_price = decimal_to_wire(execution_limit)
         wire_size = decimal_to_wire(effective_size)
-        request = {
-            "a": asset.index,
-            "b": side == "buy",
-            "p": wire_price,
-            "s": wire_size,
-            "r": reduce_only,
-            "t": {"limit": {"tif": time_in_force}},
-            "c": cloid,
-        }
-        action_preview = {
-            "available": True,
-            "venue": venue,
-            "network": network,
-            "order_type": order_type,
-            "action": {"type": "order", "orders": [request], "grouping": "na"},
-            "request": request,
-            "cloid": cloid,
-            "signing": {
-                "owner": "user_browser_wallet",
-                "address": wallet.address,
-                "scheme": "Hyperliquid L1 action (EIP-712 typed data)",
-                "typed_data_primary_type": "Agent",
-                "typed_data_domain": {
-                    "name": "Exchange",
-                    "version": "1",
-                    "chainId": 1337,
-                    "verifyingContract": "0x0000000000000000000000000000000000000000",
+        if order_type == "trigger":
+            assert trigger_px is not None
+            wire_trigger = decimal_to_wire(trigger_px)
+            request = {
+                "a": asset.index,
+                "b": side == "buy",
+                "p": wire_price,
+                "s": wire_size,
+                "r": True,
+                "t": {
+                    "trigger": {
+                        "isMarket": True,
+                        "triggerPx": wire_trigger,
+                        "tpsl": trigger_kind,
+                    }
                 },
-                "is_testnet": network == "testnet",
-                "sdk": "@nktkas/hyperliquid",
-                "server_can_sign": False,
-                "signature_storage": "not_stored",
+                "c": cloid,
+            }
+        else:
+            request = {
+                "a": asset.index,
+                "b": side == "buy",
+                "p": wire_price,
+                "s": wire_size,
+                "r": reduce_only,
+                "t": {"limit": {"tif": time_in_force}},
+                "c": cloid,
+            }
+        signing = {
+            "owner": "user_browser_wallet",
+            "address": wallet.address,
+            "scheme": "Hyperliquid L1 action (EIP-712 typed data)",
+            "typed_data_primary_type": "Agent",
+            "typed_data_domain": {
+                "name": "Exchange",
+                "version": "1",
+                "chainId": 1337,
+                "verifyingContract": "0x0000000000000000000000000000000000000000",
             },
-            "notes": [
-                "The user's wallet signs EIP-712 typed data; Klurien never sees private keys.",
-                "Klurien does not relay or submit the order; the browser sends it directly to the venue.",
-                "Requested leverage is a margin-preview input only; venue account leverage is unchanged "
-                "by this order action.",
+            "is_testnet": network == "testnet",
+            "sdk": "@nktkas/hyperliquid",
+            "server_can_sign": False,
+            "signature_storage": "not_stored",
+        }
+        common_notes = [
+            "The user's wallet signs EIP-712 typed data; Klurien never sees private keys.",
+            "Klurien does not relay or submit the order; the browser sends it directly to the venue.",
+        ]
+        if order_type == "trigger":
+            assert trigger_px is not None
+            kind_label = "take-profit" if trigger_kind == "tp" else "stop-loss"
+            position_label = "long" if position_szi is not None and position_szi > 0 else "short"
+            notes = common_notes + [
+                f"Reduce-only {kind_label} trigger: closes up to {wire_size} {asset.name} of the "
+                f"existing {position_label} position when Hyperliquid's mark price crosses "
+                f"{wire_trigger}.",
+                "Market-on-trigger: the worst acceptable fill is "
+                f"{wire_price} (10% guard from the trigger), matching Hyperliquid's market TP/SL "
+                "slippage tolerance.",
+                "Hyperliquid evaluates TP/SL triggers against its mark price, not the last trade or "
+                "mid. If the position is closed first, the reduce-only trigger is cancelled or "
+                "rejected by the venue.",
                 (
                     "Testnet only: no real-money funds can move with this intent."
                     if network == "testnet"
                     else "MAINNET: this action moves real funds once signed and submitted by your wallet."
                 ),
             ]
-            + (
-                [
-                    "Market order: signed as an IOC limit at the displayed worst acceptable price; "
-                    "unfilled size is cancelled by the venue."
+            action_preview = {
+                "available": True,
+                "venue": venue,
+                "network": network,
+                "order_type": order_type,
+                "trigger": {
+                    "kind": trigger_kind,
+                    "tpsl": trigger_kind,
+                    "trigger_px": wire_trigger,
+                    "is_market": True,
+                    "execution_price": wire_price,
+                    "guard_bps": int(TRIGGER_GUARD_BPS),
+                    "reference_mark": (
+                        decimal_to_wire(reference_mark) if reference_mark is not None else None
+                    ),
+                },
+                "action": {"type": "order", "orders": [request], "grouping": "na"},
+                "request": request,
+                "cloid": cloid,
+                "signing": signing,
+                "notes": notes,
+            }
+        else:
+            notes = (
+                common_notes
+                + [
+                    "Requested leverage is a margin-preview input only; venue account leverage is unchanged "
+                    "by this order action.",
+                    (
+                        "Testnet only: no real-money funds can move with this intent."
+                        if network == "testnet"
+                        else "MAINNET: this action moves real funds once signed and submitted by your wallet."
+                    ),
                 ]
-                if order_type == "market"
-                else []
-            ),
-        }
+                + (
+                    [
+                        "Market order: signed as an IOC limit at the displayed worst acceptable price; "
+                        "unfilled size is cancelled by the venue."
+                    ]
+                    if order_type == "market"
+                    else []
+                )
+            )
+            action_preview = {
+                "available": True,
+                "venue": venue,
+                "network": network,
+                "order_type": order_type,
+                "action": {"type": "order", "orders": [request], "grouping": "na"},
+                "request": request,
+                "cloid": cloid,
+                "signing": signing,
+                "notes": notes,
+            }
     else:
         action_preview = {
             "available": False,
             "reason": asset_error or "Asset metadata or size is unavailable.",
             "venue": venue,
             "network": network,
+            "order_type": order_type,
         }
 
     intent = OrderIntent(
@@ -416,7 +669,10 @@ def create_order_intent(
         order_type=order_type,
         time_in_force=time_in_force,
         size=effective_size,
-        limit_price=limit_price,
+        limit_price=execution_limit,
+        trigger_kind=trigger_kind if order_type == "trigger" else None,
+        trigger_px=trigger_px if order_type == "trigger" else None,
+        trigger_is_market=True if order_type == "trigger" else None,
         requested_notional_usd=notional_usd,
         notional_usd=notional,
         leverage=leverage,
@@ -446,7 +702,11 @@ def create_order_intent(
             "order_type": order_type,
             "time_in_force": time_in_force,
             "size": decimal_to_wire(effective_size) if effective_size is not None else None,
-            "limit_price": decimal_to_wire(limit_price),
+            "limit_price": decimal_to_wire(execution_limit),
+            "trigger_kind": trigger_kind if order_type == "trigger" else None,
+            "trigger_px": (
+                decimal_to_wire(trigger_px) if order_type == "trigger" and trigger_px is not None else None
+            ),
             "cloid": cloid,
             "risk_passed": report.passed,
             "status": status,
@@ -911,7 +1171,7 @@ def reconcile_intent(
             intent_id=intent.id,
             payload={"reported_cloid": reported_cloid, "intent_cloid": intent.cloid},
         )
-    elif venue_state == "open":
+    elif venue_state in {"open", "triggered", "waitingForTrigger"}:
         reconciliation_status = "found"
         new_status = "confirmed_open"
     elif venue_state == "filled":
@@ -1027,6 +1287,9 @@ def intent_out(intent: OrderIntent, events: list[OrderIntentEvent] | None = None
         "time_in_force": intent.time_in_force,
         "size": _decimal_out(intent.size),
         "limit_price": _decimal_out(intent.limit_price),
+        "trigger_kind": intent.trigger_kind,
+        "trigger_px": _decimal_out(intent.trigger_px),
+        "trigger_is_market": intent.trigger_is_market,
         "requested_notional_usd": _decimal_out(intent.requested_notional_usd),
         "notional_usd": _decimal_out(intent.notional_usd),
         "leverage": _decimal_out(intent.leverage),

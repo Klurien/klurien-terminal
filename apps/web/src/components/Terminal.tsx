@@ -1111,6 +1111,7 @@ export default function Terminal() {
                   onResizeStart={railResize.onPointerDown}
                   onResizeKeyDown={railResize.onKeyDown}
                   onAccountSnapshot={handleAccountSnapshot}
+                  onSelectSymbol={selectSymbol}
                 />
               ) : null}
               <div className="trade-chart-area">

@@ -434,8 +434,11 @@ class OrderIntentCreate(BaseModel):
     symbol: str = Field(min_length=1, max_length=32, examples=["ETH-USD"])
     side: Literal["buy", "sell"]
     # "market" is signed as an IOC limit at limit_price, the worst acceptable
-    # fill price; the venue cancels any unfilled remainder.
-    order_type: Literal["limit", "market"] = "limit"
+    # fill price; the venue cancels any unfilled remainder. "trigger" is a
+    # reduce-only take-profit or stop-loss order executed as a market order
+    # when Hyperliquid's mark price crosses trigger_px; its worst-fill limit
+    # price is computed server-side with a 10% guard.
+    order_type: Literal["limit", "market", "trigger"] = "limit"
     time_in_force: Literal["Gtc", "Ioc", "Alo"] = "Gtc"
     size: Decimal | None = Field(
         default=None,
@@ -449,12 +452,32 @@ class OrderIntentCreate(BaseModel):
         le=Decimal("1000000000"),
         description="Requested USD notional; rounded down to size",
     )
-    limit_price: Decimal = Field(gt=0, ge=Decimal("0.000001"), le=Decimal("1000000000"))
+    limit_price: Decimal | None = Field(
+        default=None,
+        gt=0,
+        ge=Decimal("0.000001"),
+        le=Decimal("1000000000"),
+        description=(
+            "Limit price for limit/market orders; omitted for trigger orders "
+            "(the worst-fill guard is computed server-side)."
+        ),
+    )
+    trigger_kind: Literal["tp", "sl"] | None = Field(
+        default=None,
+        description="Take-profit ('tp') or stop-loss ('sl'); required for trigger orders.",
+    )
+    trigger_px: Decimal | None = Field(
+        default=None,
+        gt=0,
+        ge=Decimal("0.000001"),
+        le=Decimal("1000000000"),
+        description="Mark price that triggers the order; required for trigger orders.",
+    )
     reduce_only: bool = False
     leverage: Decimal | None = Field(default=None, ge=1, le=100)
     client_order_id: str | None = Field(default=None, max_length=66)
 
-    @field_validator("size", "notional_usd", "limit_price", "leverage")
+    @field_validator("size", "notional_usd", "limit_price", "trigger_px", "leverage")
     @classmethod
     def _finite_decimal(cls, value: Decimal | None) -> Decimal | None:
         # Reject NaN/Infinity before they can reach SQL numeric columns.

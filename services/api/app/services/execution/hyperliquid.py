@@ -20,6 +20,7 @@ from app.services.execution.contracts import (
     PerpAsset,
     VenueAdapterError,
     VenueAssetMetadata,
+    VenueMark,
     VenueMid,
     VenueOrderStatus,
 )
@@ -153,6 +154,58 @@ def resolve_mid(symbol: str, mids: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def resolve_mark(symbol: str, data: Any) -> tuple[str, str]:
+    """Resolve a symbol's mark price from a ``metaAndAssetCtxs`` payload.
+
+    Trigger orders reference the venue mark price rather than the mid or last
+    trade. The payload is ``[meta, asset_ctxs]`` where ``asset_ctxs`` aligns
+    with ``meta["universe"]`` by index.
+    """
+    if not isinstance(data, list) or len(data) != 2:
+        raise VenueAdapterError(
+            "venue_invalid_response",
+            "Hyperliquid metaAndAssetCtxs returned an unexpected payload.",
+            502,
+        )
+    meta, contexts = data
+    if not isinstance(meta, dict) or not isinstance(contexts, list):
+        raise VenueAdapterError(
+            "venue_invalid_response",
+            "Hyperliquid metaAndAssetCtxs returned an unexpected payload.",
+            502,
+        )
+    asset, _entry = resolve_perp_asset(symbol, meta)
+    if asset.index >= len(contexts):
+        raise VenueAdapterError(
+            "venue_invalid_response",
+            f"Hyperliquid metaAndAssetCtxs did not include a context for '{asset.name}'.",
+            502,
+        )
+    context = contexts[asset.index]
+    raw = context.get("markPx") if isinstance(context, dict) else None
+    if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
+        raise VenueAdapterError(
+            "venue_invalid_response",
+            f"Hyperliquid returned no mark price for '{asset.name}'.",
+            502,
+        )
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation as exc:
+        raise VenueAdapterError(
+            "venue_invalid_response",
+            f"Hyperliquid returned an unreadable mark price for '{asset.name}'.",
+            502,
+        ) from exc
+    if not value.is_finite() or value <= 0:
+        raise VenueAdapterError(
+            "venue_invalid_response",
+            f"Hyperliquid returned an invalid mark price for '{asset.name}'.",
+            502,
+        )
+    return asset.name, format(value.normalize(), "f")
+
+
 def _entry_to_asset(index: int, entry: dict[str, Any]) -> PerpAsset:
     try:
         sz_decimals = int(entry["szDecimals"])
@@ -274,6 +327,16 @@ class HyperliquidAdapter:
             mid=mid,
             retrieved_at=fetched_at,
             source='POST /info {type: "allMids"}',
+        )
+
+    def mark(self, symbol: str) -> VenueMark:
+        data = self._request_info({"type": "metaAndAssetCtxs"})
+        asset, mark = resolve_mark(symbol, data)
+        return VenueMark(
+            asset=asset,
+            mark=mark,
+            retrieved_at=datetime.now(UTC),
+            source='POST /info {type: "metaAndAssetCtxs"}',
         )
 
     def perp_asset(self, symbol: str) -> VenueAssetMetadata:

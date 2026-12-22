@@ -47,12 +47,14 @@ interface TradeRailProps {
   onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
   onResizeKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onAccountSnapshot?: (snapshot: VenueAccountEnvelope["data"] | null) => void;
+  onSelectSymbol?: (symbol: string) => void;
 }
 
 type SizeMode = "notional" | "size";
 type Side = "buy" | "sell";
 type TradingNetwork = "testnet" | "mainnet";
-type OrderType = "limit" | "market";
+type OrderType = "limit" | "market" | "trigger";
+type TriggerKind = "tp" | "sl";
 type SigningStage = "preflight" | "signing" | "recording" | null;
 type IntentActionKind = "cancel" | "reconcile" | "refresh" | "venue-cancel" | "leverage";
 
@@ -95,6 +97,41 @@ const RECONCILABLE: ReadonlySet<OrderIntentStatus> = new Set<OrderIntentStatus>(
   "confirmed_closed",
   "venue_rejected",
 ]);
+
+
+interface OpenVenuePosition {
+  coin: string;
+  szi: string;
+  entryPx?: string | null;
+  unrealizedPnl: string;
+  long: boolean;
+  absSize: string;
+}
+
+function findOpenPosition(
+  snapshot: VenueAccountEnvelope["data"],
+  coinHints: string[],
+): OpenVenuePosition | null {
+  const candidates = snapshot.perps.state.assetPositions ?? [];
+  const hints = new Set(coinHints.map((hint) => hint.trim().toUpperCase()).filter(Boolean));
+  for (const item of candidates) {
+    const position = item?.position;
+    if (!position) continue;
+    const coin = String(position.coin ?? "").toUpperCase();
+    if (!hints.has(coin)) continue;
+    const szi = Number(position.szi);
+    if (!Number.isFinite(szi) || szi === 0) continue;
+    return {
+      coin: String(position.coin),
+      szi: position.szi,
+      entryPx: position.entryPx,
+      unrealizedPnl: position.unrealizedPnl,
+      long: szi > 0,
+      absSize: String(position.szi).replace(/^[+-]/, ""),
+    };
+  }
+  return null;
+}
 
 function signedUsd(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -229,6 +266,7 @@ export default function TradeRail({
   onResizeStart,
   onResizeKeyDown,
   onAccountSnapshot,
+  onSelectSymbol,
 }: TradeRailProps) {
   const now = useNow(1000);
   const [side, setSide] = useState<Side>("buy");
@@ -241,6 +279,12 @@ export default function TradeRail({
   const [leverageInput, setLeverageInput] = useState("2");
   const [reduceOnly, setReduceOnly] = useState(false);
   const [limitDraft, setLimitDraft] = useState<string | null>(null);
+  const [triggerKind, setTriggerKind] = useState<TriggerKind>("sl");
+  const [triggerPriceInput, setTriggerPriceInput] = useState("");
+  const [triggerSizeDraft, setTriggerSizeDraft] = useState<{
+    key: string;
+    value: string;
+  } | null>(null);
 
   const [midState, setMidState] = useState<MidState>({
     key: "",
@@ -263,7 +307,8 @@ export default function TradeRail({
   const [mainnetAuth, setMainnetAuth] = useState<MainnetAuthorizationStatus | null>(null);
   const [mainnetAuthError, setMainnetAuthError] = useState<string | null>(null);
   const [mainnetAuthRetry, setMainnetAuthRetry] = useState(0);
-  const [accountSnapshot, setAccountSnapshot] = useState<VenueAccountEnvelope["data"] | null>(null);  const [accountError, setAccountError] = useState<string | null>(null);
+  const [accountSnapshot, setAccountSnapshot] = useState<VenueAccountEnvelope["data"] | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [accountRetry, setAccountRetry] = useState(0);
   const [openOrderCancel, setOpenOrderCancel] = useState<string | null>(null);
   const [bookState, setBookState] = useState<{
@@ -459,6 +504,49 @@ export default function TradeRail({
       0)
     : (capabilities?.risk_limits.testnet_max_notional_usd ?? 0);
 
+  /* ---- Open position for trigger orders (reduce-only, symbol-scoped) ---- */
+  const venueSymbolBase = symbol.trim().toUpperCase().split("-")[0] || symbol.trim().toUpperCase();
+  const accountMatches =
+    accountSnapshot != null &&
+    activeWallet != null &&
+    sameAddress(accountSnapshot.wallet.address, activeWallet.address) &&
+    accountSnapshot.network === network;
+  const accountPending = Boolean(signedIn && activeWallet && !accountMatches && !accountError);
+  const activePosition =
+    accountMatches && accountSnapshot
+      ? findOpenPosition(accountSnapshot, [
+          venueSymbolBase,
+          symbol,
+          currentMid?.asset ?? "",
+        ])
+      : null;
+  const triggerSide: Side | null = activePosition ? (activePosition.long ? "sell" : "buy") : null;
+  const triggerSizeKey = activePosition
+    ? `${activeWallet?.id ?? ""}:${network}:${activePosition.coin}:${activePosition.szi}`
+    : "";
+  const triggerSizeValue =
+    triggerSizeDraft != null && triggerSizeDraft.key === triggerSizeKey
+      ? triggerSizeDraft.value
+      : (activePosition?.absSize ?? "");
+  const triggerPriceNumber =
+    positiveDecimal(triggerPriceInput) != null ? Number(triggerPriceInput) : null;
+  const triggerSizeNumber =
+    positiveDecimal(triggerSizeValue) != null ? Number(triggerSizeValue) : null;
+  const triggerSizeDisplay = triggerSizeValue
+    .trim()
+    .replace(/(\.\d*?)0+$/, "$1")
+    .replace(/\.$/, "");
+  const triggerNotionalNumber =
+    triggerPriceNumber != null && triggerSizeNumber != null
+      ? triggerPriceNumber * triggerSizeNumber
+      : null;
+  // Mirrors the server's 10% market-on-trigger guard for display only; the
+  // preview's server-computed guard price is authoritative.
+  const triggerGuardNumber =
+    triggerPriceNumber != null && triggerSide != null
+      ? triggerPriceNumber * (triggerSide === "sell" ? 0.9 : 1.1)
+      : null;
+
   /* ---- Real venue account for the selected wallet (positions, PnL, orders) ---- */
   useEffect(() => {
     if (!signedIn || !activeWallet) {
@@ -602,48 +690,83 @@ export default function TradeRail({
       );
       return;
     }
-    const marketPrice =
-      orderType === "market" && currentMid?.mid != null
-        ? formatInputDecimal(currentMid.mid * (side === "buy" ? 1.005 : 0.995))
-        : null;
-    const limitRaw = orderType === "market" ? marketPrice : positiveDecimal(limitValue);
-    if (!limitRaw) {
-      setTicketError(
-        orderType === "market"
-          ? `A ${network} mid is required to price a market order.`
-          : "Enter a positive decimal limit price.",
-      );
-      return;
-    }
-    const amountRaw = sizeMode === "size" ? positiveDecimal(sizeInput) : positiveDecimal(notionalInput);
-    if (!amountRaw) {
-      setTicketError(
-        sizeMode === "size" ? "Enter a positive base-asset size." : "Enter a positive USD notional.",
-      );
-      return;
-    }
-    let leverage: number | undefined;
-    if (leverageInput.trim()) {
-      const parsed = Number(leverageInput.trim());
-      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) {
-        setTicketError("Leverage preview must be a number between 1 and 100.");
+    let payload: CreateOrderIntentRequest;
+    if (orderType === "trigger") {
+      if (!activePosition || !triggerSide) {
+        setTicketError(
+          `No open ${symbol} position on this wallet and ${network}. Trigger orders are reduce-only and need an existing position to protect.`,
+        );
         return;
       }
-      leverage = parsed;
+      const triggerRaw = positiveDecimal(triggerPriceInput);
+      if (!triggerRaw) {
+        setTicketError("Enter a positive decimal trigger price.");
+        return;
+      }
+      const triggerSize = positiveDecimal(triggerSizeValue);
+      if (!triggerSize) {
+        setTicketError("Enter a positive base-asset size to close.");
+        return;
+      }
+      payload = {
+        venue: "hyperliquid",
+        network,
+        wallet_link_id: activeWallet.id,
+        symbol,
+        side: triggerSide,
+        order_type: "trigger",
+        size: triggerSize,
+        trigger_kind: triggerKind,
+        trigger_px: triggerRaw,
+        reduce_only: true,
+      };
+    } else {
+      const marketPrice =
+        orderType === "market" && currentMid?.mid != null
+          ? formatInputDecimal(currentMid.mid * (side === "buy" ? 1.005 : 0.995))
+          : null;
+      const limitRaw = orderType === "market" ? marketPrice : positiveDecimal(limitValue);
+      if (!limitRaw) {
+        setTicketError(
+          orderType === "market"
+            ? `A ${network} mid is required to price a market order.`
+            : "Enter a positive decimal limit price.",
+        );
+        return;
+      }
+      const amountRaw =
+        sizeMode === "size" ? positiveDecimal(sizeInput) : positiveDecimal(notionalInput);
+      if (!amountRaw) {
+        setTicketError(
+          sizeMode === "size"
+            ? "Enter a positive base-asset size."
+            : "Enter a positive USD notional.",
+        );
+        return;
+      }
+      let leverage: number | undefined;
+      if (leverageInput.trim()) {
+        const parsed = Number(leverageInput.trim());
+        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) {
+          setTicketError("Leverage preview must be a number between 1 and 100.");
+          return;
+        }
+        leverage = parsed;
+      }
+      payload = {
+        venue: "hyperliquid",
+        network,
+        wallet_link_id: activeWallet.id,
+        symbol,
+        side,
+        order_type: orderType,
+        time_in_force: orderType === "market" ? "Ioc" : tif,
+        limit_price: limitRaw,
+        reduce_only: reduceOnly,
+        ...(sizeMode === "size" ? { size: amountRaw } : { notional_usd: amountRaw }),
+        ...(leverage != null ? { leverage } : {}),
+      };
     }
-    const payload: CreateOrderIntentRequest = {
-      venue: "hyperliquid",
-      network,
-      wallet_link_id: activeWallet.id,
-      symbol,
-      side,
-      order_type: orderType,
-      time_in_force: orderType === "market" ? "Ioc" : tif,
-      limit_price: limitRaw,
-      reduce_only: reduceOnly,
-      ...(sizeMode === "size" ? { size: amountRaw } : { notional_usd: amountRaw }),
-      ...(leverage != null ? { leverage } : {}),
-    };
     setBusy("preview");
     try {
       const response = await api.createOrderIntent(payload);
@@ -694,6 +817,16 @@ export default function TradeRail({
       setTicketError("The signing payload is unavailable for this intent. Preview a new order.");
       return;
     }
+    const orderTypePayload =
+      "trigger" in request.t
+        ? {
+            trigger: {
+              isMarket: request.t.trigger.isMarket,
+              triggerPx: request.t.trigger.triggerPx,
+              tpsl: request.t.trigger.tpsl,
+            },
+          }
+        : { limit: { tif: request.t.limit.tif } };
     const params: HyperliquidOrderParams = {
       orders: [
         {
@@ -702,7 +835,7 @@ export default function TradeRail({
           p: request.p,
           s: request.s,
           r: request.r,
-          t: { limit: { tif: request.t.limit.tif } },
+          t: orderTypePayload,
           c: request.c as `0x${string}`,
         },
       ],
@@ -1011,6 +1144,28 @@ export default function TradeRail({
     void refreshIntent(intent.id);
   };
 
+  const selectOrderType = (next: OrderType) => {
+    setOrderType(next);
+    setTicketError(null);
+    setTicketInfo(null);
+  };
+
+  const protectPosition = (coin: string) => {
+    const targetSymbol = coin.includes("-")
+      ? coin.toUpperCase()
+      : `${coin.toUpperCase()}-USD`;
+    if (targetSymbol !== symbol.toUpperCase()) {
+      setTriggerPriceInput("");
+      setTriggerSizeDraft(null);
+      onSelectSymbol?.(targetSymbol);
+    }
+    setOrderType("trigger");
+    setTriggerKind("sl");
+    setTicketError(null);
+    setTicketInfo(null);
+    setSubmitMessage(null);
+  };
+
   const previewing = busy === "preview";
   const controlsDisabled = previewing || signingActive;
   const signButtonLabel =
@@ -1158,9 +1313,18 @@ export default function TradeRail({
         <section className="trade-panel">
           <div className="trade-panel-head">
             <span>
-              {network === "mainnet" ? "Mainnet" : "Testnet"} {orderType} order
+              {network === "mainnet" ? "Mainnet" : "Testnet"}{" "}
+              {orderType === "trigger" ? "stop / take-profit" : `${orderType} order`}
             </span>
-            <em>{side === "buy" ? "Buy / long" : "Sell / short"}</em>
+            <em>
+              {orderType === "trigger"
+                ? activePosition
+                  ? `Close ${activePosition.long ? "long" : "short"} · reduce-only`
+                  : "Reduce-only"
+                : side === "buy"
+                  ? "Buy / long"
+                  : "Sell / short"}
+            </em>
           </div>
 
           <label className="trade-field">
@@ -1180,11 +1344,11 @@ export default function TradeRail({
             </select>
           </label>
 
-          <div className="trade-toggle" role="group" aria-label="Order type">
+          <div className="trade-toggle trade-toggle-three" role="group" aria-label="Order type">
             <button
               type="button"
               className={orderType === "limit" ? "is-active" : ""}
-              onClick={() => setOrderType("limit")}
+              onClick={() => selectOrderType("limit")}
               aria-pressed={orderType === "limit"}
               disabled={controlsDisabled}
             >
@@ -1193,13 +1357,187 @@ export default function TradeRail({
             <button
               type="button"
               className={orderType === "market" ? "is-active" : ""}
-              onClick={() => setOrderType("market")}
+              onClick={() => selectOrderType("market")}
               aria-pressed={orderType === "market"}
               disabled={controlsDisabled}
             >
               Market · IOC
             </button>
+            <button
+              type="button"
+              className={orderType === "trigger" ? "is-active" : ""}
+              onClick={() => selectOrderType("trigger")}
+              aria-pressed={orderType === "trigger"}
+              disabled={controlsDisabled}
+            >
+              Stop / TP
+            </button>
           </div>
+
+          {orderType === "trigger" ? (
+            accountPending ? (
+              <p className="trade-note">Reading {symbol} position from your venue account…</p>
+            ) : !activePosition ? (
+              <div className="trade-trigger-empty" role="status">
+                <b>No open {symbol} position</b>
+                <span>
+                  {accountError
+                    ? `The venue account could not be read: ${accountError}`
+                    : `Trigger orders are reduce-only and can only protect an existing ${symbol} position on this wallet and network.`}
+                </span>
+                {accountError ? (
+                  <button
+                    type="button"
+                    className="workspace-action"
+                    onClick={() => {
+                      setAccountError(null);
+                      setAccountRetry((value) => value + 1);
+                    }}
+                    disabled={controlsDisabled}
+                  >
+                    Retry account read
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                <div className="trade-trigger-position">
+                  <div>
+                    <span>Position to reduce</span>
+                    <b>
+                      {activePosition.coin} · {activePosition.long ? "Long" : "Short"}{" "}
+                      {activePosition.absSize}
+                      {activePosition.entryPx != null &&
+                      Number.isFinite(Number(activePosition.entryPx))
+                        ? ` @ ${formatPrice(Number(activePosition.entryPx), "price")}`
+                        : ""}
+                    </b>
+                  </div>
+                  <em
+                    className={
+                      Number(activePosition.unrealizedPnl) >= 0 ? "value-up" : "value-down"
+                    }
+                  >
+                    uPnL {signedUsd(Number(activePosition.unrealizedPnl))}
+                  </em>
+                </div>
+
+                <div className="trade-toggle" role="group" aria-label="Trigger type">
+                  <button
+                    type="button"
+                    className={triggerKind === "tp" ? "is-active is-long" : ""}
+                    onClick={() => setTriggerKind("tp")}
+                    aria-pressed={triggerKind === "tp"}
+                    disabled={controlsDisabled}
+                  >
+                    Take profit
+                  </button>
+                  <button
+                    type="button"
+                    className={triggerKind === "sl" ? "is-active is-short" : ""}
+                    onClick={() => setTriggerKind("sl")}
+                    aria-pressed={triggerKind === "sl"}
+                    disabled={controlsDisabled}
+                  >
+                    Stop loss
+                  </button>
+                </div>
+
+                <div className="trade-field-block">
+                  <label className="trade-field">
+                    <span>Trigger price · Hyperliquid mark</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={triggerPriceInput}
+                      placeholder="Enter trigger price"
+                      onChange={(event) => setTriggerPriceInput(event.target.value)}
+                      disabled={controlsDisabled}
+                    />
+                  </label>
+                  <small className="trade-field-hint">
+                    {activePosition.long
+                      ? triggerKind === "tp"
+                        ? "Take-profit for a long triggers above the venue mark."
+                        : "Stop-loss for a long triggers below the venue mark."
+                      : triggerKind === "tp"
+                        ? "Take-profit for a short triggers below the venue mark."
+                        : "Stop-loss for a short triggers above the venue mark."}{" "}
+                    Hyperliquid evaluates triggers against mark price
+                    {currentMid?.mid != null
+                      ? ` (mid reference ${formatPrice(currentMid.mid, "price")})`
+                      : ""}
+                    ; preview checks it live.
+                  </small>
+                </div>
+
+                <div className="trade-field-block">
+                  <div className="trade-field-row">
+                    <label className="trade-field trade-grow">
+                      <span>Size to close · {activePosition.coin}</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={triggerSizeValue}
+                        onChange={(event) =>
+                          setTriggerSizeDraft({ key: triggerSizeKey, value: event.target.value })
+                        }
+                        disabled={controlsDisabled}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="workspace-action trade-inline-action"
+                      onClick={() => setTriggerSizeDraft(null)}
+                      disabled={controlsDisabled || triggerSizeValue === activePosition.absSize}
+                    >
+                      Full position
+                    </button>
+                  </div>
+                  <small className="trade-field-hint">
+                    Reduce-only, up to {activePosition.absSize} {activePosition.coin} (
+                    {activePosition.long ? "sell" : "buy"} to close). Partial closes are allowed if
+                    they respect venue lot precision.
+                  </small>
+                </div>
+
+                <div className="trade-estimate">
+                  <div>
+                    <span>Closing side</span>
+                    <b>{activePosition.long ? "Sell · long" : "Buy · short"}</b>
+                  </div>
+                  <div>
+                    <span>Size</span>
+                    <b>
+                      {triggerSizeNumber != null ? triggerSizeDisplay : "—"} {activePosition.coin}
+                    </b>
+                  </div>
+                  <div>
+                    <span>Worst fill ~</span>
+                    <b>{triggerGuardNumber != null ? formatPrice(triggerGuardNumber, "price") : "—"}</b>
+                  </div>
+                  <div>
+                    <span>Notional at trigger</span>
+                    <b>
+                      {triggerNotionalNumber != null ? `$${formatCompact(triggerNotionalNumber)}` : "—"}
+                    </b>
+                  </div>
+                </div>
+
+                <p className="trade-note">
+                  Market-on-trigger: if mark crosses the trigger, the venue executes a market close
+                  protected by a server-computed 10% worst-fill limit (
+                  {activePosition.long ? "10% below trigger" : "10% above trigger"}). The immutable
+                  preview is authoritative.
+                </p>
+              </>
+            )
+          ) : (
+            <>
 
           <div className="trade-field-block">
             <div className="trade-field-row">
@@ -1377,11 +1715,14 @@ export default function TradeRail({
             />
             <span>Reduce only</span>
           </label>
+            </>
+          )}
 
           <div className="trade-constraints">
             <span>
               {network} · min ${capabilities.risk_limits.min_notional_usd} · cap $
               {formatCompact(maxNotional)} · TTL {capabilities.risk_limits.intent_ttl_s}s
+              {orderType === "trigger" ? " · reduce-only" : ""}
             </span>
           </div>
 
@@ -1389,7 +1730,10 @@ export default function TradeRail({
             type="submit"
             className="trade-submit"
             onClick={(event) => void previewOrder(event)}
-            disabled={controlsDisabled}
+            disabled={
+              controlsDisabled ||
+              (orderType === "trigger" && (accountPending || !activePosition))
+            }
           >
             {previewing ? "Running risk checks…" : "PREVIEW & RISK CHECK"}
           </button>
@@ -1442,21 +1786,41 @@ export default function TradeRail({
             <div>
               <span>Side / type / tif</span>
               <b>
-                {activeIntent.side === "buy" ? "Buy / long" : "Sell / short"} ·{" "}
-                {activeIntent.order_type.toUpperCase()} · {activeIntent.time_in_force}
+                {activeIntent.order_type === "trigger"
+                  ? `${activeIntent.side === "buy" ? "Buy · closes short" : "Sell · closes long"} · TRIGGER (${activeIntent.trigger_kind === "tp" ? "take-profit" : "stop-loss"})`
+                  : `${activeIntent.side === "buy" ? "Buy / long" : "Sell / short"} · ${activeIntent.order_type.toUpperCase()} · ${activeIntent.time_in_force}`}
               </b>
             </div>
+            {activeIntent.order_type === "trigger" ? (
+              <div>
+                <span>Trigger · mark reference</span>
+                <b>
+                  {activeIntent.trigger_px ?? "—"}
+                  {activeIntent.action_preview.trigger?.reference_mark
+                    ? ` · mark ${activeIntent.action_preview.trigger.reference_mark}`
+                    : ""}
+                </b>
+              </div>
+            ) : null}
             <div>
-              <span>Size / limit</span>
+              <span>
+                {activeIntent.order_type === "trigger" ? "Size / worst-fill guard" : "Size / limit"}
+              </span>
               <b>
                 {activeIntent.size ?? "—"} @ {activeIntent.limit_price}
               </b>
             </div>
             <div>
-              <span>Notional / leverage</span>
+              <span>
+                {activeIntent.order_type === "trigger" ? "Trigger notional" : "Notional / leverage"}
+              </span>
               <b>
-                {activeIntent.notional_usd != null ? `$${activeIntent.notional_usd}` : "—"} ·{" "}
-                {activeIntent.leverage != null ? `${activeIntent.leverage}× preview` : "—"}
+                {activeIntent.notional_usd != null
+                  ? `$${activeIntent.notional_usd}`
+                  : "—"}
+                {activeIntent.order_type === "trigger"
+                  ? ""
+                  : ` · ${activeIntent.leverage != null ? `${activeIntent.leverage}× preview` : "—"}`}
               </b>
             </div>
             <div>
@@ -1485,6 +1849,15 @@ export default function TradeRail({
               <b>{activeIntent.id}</b>
             </div>
           </div>
+
+          {activeIntent.order_type === "trigger" && activeIntent.action_preview.trigger ? (
+            <p className="trade-field-hint">
+              {activeIntent.trigger_kind === "tp" ? "Take-profit" : "Stop-loss"} triggers on
+              Hyperliquid mark price. The worst-fill guard is{" "}
+              {activeIntent.action_preview.trigger.guard_bps} bps beyond the trigger — the venue&apos;s
+              market-on-trigger slippage bound — computed server-side.
+            </p>
+          ) : null}
 
           <div className="trade-risk-block">
             <span className="trade-subhead">
@@ -1813,8 +2186,9 @@ export default function TradeRail({
                   >
                     <div className="trade-history-head">
                       <b>
-                        {intent.symbol} · {intent.side === "buy" ? "Buy" : "Sell"} ·{" "}
-                        {intent.size ?? "—"} @ {intent.limit_price}
+                        {intent.order_type === "trigger"
+                          ? `${intent.symbol} · ${intent.side === "buy" ? "Buy" : "Sell"} · ${intent.size ?? "—"} · ${intent.trigger_kind === "tp" ? "TP" : "SL"} @ ${intent.trigger_px} (guard ${intent.limit_price})`
+                          : `${intent.symbol} · ${intent.side === "buy" ? "Buy" : "Sell"} · ${intent.size ?? "—"} @ ${intent.limit_price}`}
                       </b>
                       <span className={`trade-status-chip ${statusTone(intent.status)}`}>
                         {STATUS_LABEL[intent.status]}
@@ -2008,6 +2382,16 @@ export default function TradeRail({
                             ? formatPrice(liqPx, "price")
                             : "—"}
                         </small>
+                        <div className="trade-history-actions">
+                          <button
+                            className="workspace-action"
+                            onClick={() => protectPosition(position.coin)}
+                            disabled={controlsDisabled}
+                            title="Prepare a reduce-only stop-loss or take-profit trigger for this position"
+                          >
+                            Protect · Stop / TP
+                          </button>
+                        </div>
                       </article>
                     );
                   })}

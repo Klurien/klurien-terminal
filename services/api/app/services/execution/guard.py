@@ -212,7 +212,7 @@ def execution_capabilities() -> dict[str, Any]:
                 },
             }
         ],
-        "order_types": ["limit", "market"],
+        "order_types": ["limit", "market", "trigger"],
         "time_in_force": ["Gtc", "Ioc", "Alo"],
         "risk_limits": {
             "testnet_max_notional_usd": float(settings.execution_testnet_max_notional_usd),

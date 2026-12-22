@@ -275,6 +275,8 @@ def create_intent(
         reduce_only=payload.reduce_only,
         leverage=payload.leverage,
         client_order_id=payload.client_order_id,
+        trigger_kind=payload.trigger_kind,
+        trigger_px=payload.trigger_px,
     )
     events = list_intent_events(db, intent.id)
     return {

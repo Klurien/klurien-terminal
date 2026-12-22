@@ -19,6 +19,7 @@ from app.services.execution.contracts import (
     PerpAsset,
     VenueAdapterError,
     VenueAssetMetadata,
+    VenueMark,
     VenueMid,
     VenueOrderStatus,
 )
@@ -43,8 +44,11 @@ class FakeAdapter:
         self.omit_cloid = False
         self.mid_price = "44989.5"
         self.mid_error: VenueAdapterError | None = None
+        self.mark_price = "2500"
+        self.mark_error: VenueAdapterError | None = None
         self.account_value = "100000"
         self.account_margin_used = "0"
+        self.account_positions: list[dict] = []
         self.account_state_error: VenueAdapterError | None = None
         self.funding_entries: list[dict] = [
             {"time": 1_767_000_000_000, "delta": {"coin": "ETH", "usdc": "1.25"}},
@@ -64,7 +68,10 @@ class FakeAdapter:
                 "crossMarginSummary": {
                     "accountValue": self.account_value,
                     "totalMarginUsed": self.account_margin_used,
-                }
+                },
+                "assetPositions": [
+                    {"type": "oneWay", "position": position} for position in self.account_positions
+                ],
             },
         }
 
@@ -151,6 +158,29 @@ class FakeAdapter:
         raise VenueAdapterError(
             "asset_not_listed",
             f"Hyperliquid testnet reported no mid for '{symbol}'.",
+            422,
+        )
+
+    def mark(self, symbol: str) -> VenueMark:
+        self.calls.append(f"mark:{symbol}")
+        if self.mark_error is not None:
+            raise self.mark_error
+        upper = symbol.upper()
+        if "ETH" in upper:
+            return VenueMark(
+                asset="ETH",
+                mark=self.mark_price,
+                retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
+            )
+        if "BTC" in upper:
+            return VenueMark(
+                asset="BTC",
+                mark="45000",
+                retrieved_at=datetime(2026, 12, 18, 12, 0, tzinfo=UTC),
+            )
+        raise VenueAdapterError(
+            "asset_not_listed",
+            f"Hyperliquid testnet reported no mark for '{symbol}'.",
             422,
         )
 
@@ -1250,3 +1280,273 @@ def _unused_user_lookup(email: str) -> User | None:
     # Kept only to make the test module's model imports explicit for type checkers.
     with SessionLocal() as db:
         return db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+
+
+def _position(coin: str, szi: str) -> dict:
+    return {
+        "coin": coin,
+        "szi": szi,
+        "entryPx": "2500",
+        "positionValue": "250",
+        "unrealizedPnl": "0",
+        "marginUsed": "50",
+        "leverage": {"type": "cross", "value": 5},
+    }
+
+
+def _trigger_payload(wallet_id: str, **overrides: object) -> dict:
+    payload: dict[str, object] = {
+        "venue": "hyperliquid",
+        "network": "testnet",
+        "wallet_link_id": wallet_id,
+        "symbol": "ETH-USD",
+        "side": "sell",
+        "order_type": "trigger",
+        "size": "0.04",
+        "trigger_kind": "tp",
+        "trigger_px": "2600",
+        "reduce_only": True,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_trigger_take_profit_long_builds_reduce_only_trigger_request(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client)
+    _, wallet = link_wallet(client)
+    fake_adapter.account_positions = [_position("ETH", "0.1")]
+    response = client.post(
+        "/api/v1/execution/order-intents",
+        json=_trigger_payload(wallet["id"]),
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()["data"]["intent"]
+    assert body["status"] == "awaiting_signature"
+    assert body["order_type"] == "trigger"
+    assert body["trigger_kind"] == "tp"
+    assert body["trigger_px"] == "2600"
+    assert body["trigger_is_market"] is True
+    assert body["reduce_only"] is True
+    assert body["side"] == "sell"
+    assert body["size"] == "0.04"
+    # Worst-fill guard for a closing sell is 10% below the trigger.
+    assert body["limit_price"] == "2340"
+    assert body["notional_usd"] == "104"
+    checks = {check["code"]: check for check in body["risk_checks"]}
+    assert checks["position_exists"]["passed"] is True
+    assert checks["position_side"]["passed"] is True
+    assert checks["size_within_position"]["passed"] is True
+    assert checks["trigger_side"]["passed"] is True
+    assert checks["trigger_reference"]["passed"] is True
+    preview = body["action_preview"]
+    assert preview["available"] is True
+    assert preview["order_type"] == "trigger"
+    assert preview["trigger"]["kind"] == "tp"
+    assert preview["trigger"]["trigger_px"] == "2600"
+    assert preview["trigger"]["execution_price"] == "2340"
+    assert preview["trigger"]["guard_bps"] == 1000
+    assert preview["trigger"]["reference_mark"] == "2500"
+    assert preview["request"] == {
+        "a": 4,
+        "b": False,
+        "p": "2340",
+        "s": "0.04",
+        "r": True,
+        "t": {"trigger": {"isMarket": True, "triggerPx": "2600", "tpsl": "tp"}},
+        "c": preview["cloid"],
+    }
+    assert preview["signing"]["server_can_sign"] is False
+    assert any("mark price" in note for note in preview["notes"])
+    assert any("10% guard" in note for note in preview["notes"])
+    assert "mark:ETH-USD" in fake_adapter.calls
+
+
+def test_trigger_stop_loss_short_builds_buy_guard_above_trigger(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client)
+    _, wallet = link_wallet(client)
+    fake_adapter.account_positions = [_position("ETH", "-0.2")]
+    response = client.post(
+        "/api/v1/execution/order-intents",
+        json=_trigger_payload(wallet["id"], side="buy", size="0.1", trigger_kind="sl", trigger_px="2600"),
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()["data"]["intent"]
+    assert body["status"] == "awaiting_signature"
+    # Closing buy worst-fill guard sits 10% above the trigger.
+    assert body["limit_price"] == "2860"
+    request = body["action_preview"]["request"]
+    assert request["b"] is True
+    assert request["p"] == "2860"
+    assert request["t"]["trigger"] == {"isMarket": True, "triggerPx": "2600", "tpsl": "sl"}
+
+
+def test_trigger_rejects_invalid_shapes_and_missing_position(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client)
+    _, wallet = link_wallet(client)
+    url = "/api/v1/execution/order-intents"
+
+    # Not reduce-only is rejected before any venue read.
+    not_reduce = client.post(url, json=_trigger_payload(wallet["id"], reduce_only=False))
+    assert not_reduce.status_code == 422
+    assert not_reduce.json()["error"]["code"] == "trigger_requires_reduce_only"
+    assert fake_adapter.calls == []
+
+    # Trigger needs an explicit size and rejects client-supplied limits/leverage.
+    no_size_payload = {k: v for k, v in _trigger_payload(wallet["id"]).items() if k != "size"}
+    no_size_payload["notional_usd"] = "100"
+    no_size = client.post(url, json=no_size_payload)
+    assert no_size.status_code == 422
+    assert no_size.json()["error"]["code"] == "trigger_requires_size"
+
+    with_limit = client.post(url, json=_trigger_payload(wallet["id"], limit_price="2600"))
+    assert with_limit.status_code == 422
+    assert with_limit.json()["error"]["code"] == "trigger_limit_price_server_computed"
+
+    with_leverage = client.post(url, json=_trigger_payload(wallet["id"], leverage=2))
+    assert with_leverage.status_code == 422
+    assert with_leverage.json()["error"]["code"] == "trigger_leverage_not_applicable"
+
+    missing_kind = client.post(
+        url, json={k: v for k, v in _trigger_payload(wallet["id"]).items() if k != "trigger_kind"}
+    )
+    assert missing_kind.status_code == 422
+    assert missing_kind.json()["error"]["code"] == "invalid_trigger_order"
+
+    # Non-trigger orders must not carry trigger fields.
+    mixed = client.post(
+        "/api/v1/execution/order-intents",
+        json=_intent_payload(wallet["id"], trigger_kind="tp", trigger_px="2600"),
+    )
+    assert mixed.status_code == 422
+    assert mixed.json()["error"]["code"] == "trigger_fields_require_trigger_order"
+
+    # No open position: risk rejects, intent persisted as rejected.
+    status, body = _create_intent(
+        client,
+        wallet["id"],
+        order_type="trigger",
+        side="sell",
+        size="0.04",
+        trigger_kind="tp",
+        trigger_px="2600",
+        reduce_only=True,
+        notional_usd=None,
+        limit_price=None,
+        leverage=None,
+    )
+    assert status == 201
+    intent = body["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "position_exists"
+    checks = {check["code"]: check for check in intent["risk_checks"]}
+    assert checks["position_exists"]["passed"] is False
+    assert "No open ETH position" in checks["position_exists"]["detail"]
+
+
+def test_trigger_risk_rejects_wrong_side_size_trigger_and_precision(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client)
+    _, wallet = link_wallet(client)
+    url = "/api/v1/execution/order-intents"
+    fake_adapter.account_positions = [_position("ETH", "0.1")]
+
+    base = _trigger_payload(wallet["id"])
+
+    wrong_side = client.post(url, json={**base, "side": "buy"})
+    assert wrong_side.status_code == 201
+    intent = wrong_side.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "position_side"
+
+    too_big = client.post(url, json={**base, "size": "0.2"})
+    intent = too_big.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "size_within_position"
+
+    wrong_trigger_direction = client.post(url, json={**base, "trigger_px": "2400"})
+    intent = wrong_trigger_direction.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "trigger_side"
+    assert "must trigger above" in intent["rejection_message"]
+
+    # ETH allows 2 price decimals; 2600.55 is fine, 2600.555 is not.
+    imprecise = client.post(url, json={**base, "trigger_px": "2600.555"})
+    intent = imprecise.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "trigger_price_precision"
+
+    too_small = client.post(url, json={**base, "size": "0.001", "trigger_px": "2600"})
+    intent = too_small.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "min_notional"
+
+
+def test_trigger_fails_closed_when_venue_mark_or_account_unavailable(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client)
+    _, wallet = link_wallet(client)
+    url = "/api/v1/execution/order-intents"
+    base = _trigger_payload(wallet["id"])
+
+    fake_adapter.account_positions = [_position("ETH", "0.2")]
+    fake_adapter.mark_error = VenueAdapterError("venue_unavailable", "mark endpoint down", 502)
+    response = client.post(url, json=base)
+    intent = response.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "trigger_reference"
+    assert "mark endpoint down" in intent["rejection_message"]
+
+    fake_adapter.mark_error = None
+    fake_adapter.account_state_error = VenueAdapterError("venue_unavailable", "account endpoint down", 502)
+    response = client.post(url, json=base)
+    intent = response.json()["data"]["intent"]
+    assert intent["status"] == "rejected"
+    assert intent["rejection_code"] == "position_exists"
+    assert "account endpoint down" in intent["rejection_message"]
+
+
+def test_trigger_reconciliation_treats_waiting_for_trigger_as_open(
+    client: TestClient, fake_adapter: FakeAdapter
+) -> None:
+    register(client)
+    account, wallet = link_wallet(client)
+    fake_adapter.account_positions = [_position("ETH", "0.1")]
+    status, body = _create_intent(
+        client,
+        wallet["id"],
+        order_type="trigger",
+        side="sell",
+        size="0.04",
+        trigger_kind="tp",
+        trigger_px="2600",
+        reduce_only=True,
+        notional_usd=None,
+        limit_price=None,
+        leverage=None,
+    )
+    assert status == 201
+    intent = body["data"]["intent"]
+    assert intent["status"] == "awaiting_signature"
+    fake_adapter.statuses = ["waitingForTrigger"]
+    subscribed = client.post(
+        f"/api/v1/execution/order-intents/{intent['id']}/submission",
+        json={
+            "outcome": "ok",
+            "venue_response": {
+                "status": "ok",
+                "response": {"type": "order", "data": {"statuses": [{"resting": {"oid": 777}}]}},
+            },
+        },
+    )
+    assert subscribed.status_code == 200, subscribed.text
+    updated = subscribed.json()["data"]["intent"]
+    assert updated["status"] == "confirmed_open"
+    assert updated["reconciliation"]["venue_status"] == "waitingForTrigger"

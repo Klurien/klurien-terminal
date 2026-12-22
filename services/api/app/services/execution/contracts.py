@@ -99,6 +99,16 @@ class VenueMid:
     source: str = 'POST /info {type: "allMids"}'
 
 
+@dataclass(frozen=True)
+class VenueMark:
+    """Public venue mark price used by trigger orders (never an order)."""
+
+    asset: str
+    mark: str
+    retrieved_at: datetime
+    source: str = 'POST /info {type: "metaAndAssetCtxs"}'
+
+
 class VenueAdapter(Protocol):
     """Minimal execution adapter boundary.
 
@@ -113,5 +123,7 @@ class VenueAdapter(Protocol):
     def perp_asset(self, symbol: str) -> VenueAssetMetadata: ...
 
     def mid(self, symbol: str) -> VenueMid: ...
+
+    def mark(self, symbol: str) -> VenueMark: ...
 
     def order_status(self, wallet_address: str, cloid: str, oid: int | None = None) -> VenueOrderStatus: ...
