@@ -1444,6 +1444,73 @@ textarea:focus-visible {
   font-size: 10px;
 }
 
+.onchain-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.onchain-controls label {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.onchain-controls label:nth-child(2) {
+  flex: 0 1 130px;
+}
+
+.onchain-controls label span {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.onchain-controls input,
+.onchain-controls select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel-alt);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-sm);
+}
+
+.onchain-controls input:focus-visible,
+.onchain-controls select:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--kx-focus);
+}
+
+.onchain-note {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.onchain-name {
+  color: var(--text-dim);
+  font-size: 9px;
+}
+
+.onchain-counterparty {
+  max-width: 120px;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .wallet-section {
   border-radius: var(--kx-radius-md);
 }

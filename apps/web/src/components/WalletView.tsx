@@ -115,6 +115,458 @@ interface WalletViewProps {
   onRequestSignIn: () => void;
 }
 
+type OnchainChain = "ethereum" | "base" | "optimism" | "polygon";
+
+const ONCHAIN_CHAINS: Array<{
+  id: OnchainChain;
+  label: string;
+  native: string;
+  rpc?: string;
+  explorer: string;
+}> = [
+  { id: "ethereum", label: "Ethereum", native: "ETH", explorer: "https://etherscan.io" },
+  {
+    id: "base",
+    label: "Base",
+    native: "ETH",
+    rpc: "https://mainnet.base.org",
+    explorer: "https://basescan.org",
+  },
+  {
+    id: "optimism",
+    label: "Optimism",
+    native: "ETH",
+    rpc: "https://mainnet.optimism.io",
+    explorer: "https://optimistic.etherscan.io",
+  },
+  {
+    id: "polygon",
+    label: "Polygon",
+    native: "POL",
+    rpc: "https://polygon-rpc.com",
+    explorer: "https://polygonscan.com",
+  },
+];
+
+interface OnchainHolding {
+  key: string;
+  symbol: string;
+  name: string;
+  amount: number;
+  rate: number | null;
+  value: number | null;
+}
+
+interface OnchainTransfer {
+  hash: string;
+  timestamp: number | null;
+  type: string;
+  symbol: string;
+  amount: number;
+  direction: "in" | "out";
+  counterparty: string | null;
+}
+
+interface OnchainResult {
+  chain: OnchainChain;
+  chainLabel: string;
+  nativeSymbol: string;
+  native: OnchainHolding;
+  tokens: OnchainHolding[];
+  transfers: OnchainTransfer[];
+  totalUsd: number | null;
+  block: number | null;
+  explorer: string;
+  source: string;
+  indexed: boolean;
+}
+
+function shortHash(hash: string): string {
+  return hash.length > 18 ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : hash;
+}
+
+function tokenAmount(raw: string | number, decimals: number): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return 0;
+  return value / 10 ** (Number.isFinite(decimals) ? decimals : 18);
+}
+
+function holdingDisplay(amount: number): string {
+  if (!Number.isFinite(amount)) return "—";
+  if (amount === 0) return "0";
+  if (amount >= 1_000_000) return formatCompact(amount);
+  if (amount >= 1) return amount.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  return amount.toPrecision(4);
+}
+
+function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
+  const [addressInput, setAddressInput] = useState(defaultAddress);
+  const [chain, setChain] = useState<OnchainChain>("ethereum");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<OnchainResult | null>(null);
+
+  useEffect(() => {
+    if (defaultAddress) setAddressInput(defaultAddress);
+  }, [defaultAddress]);
+
+  const readOnchain = useCallback(async () => {
+    const address = addressInput.trim();
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      setError("Enter a public 0x address with 40 hexadecimal characters.");
+      return;
+    }
+    const config = ONCHAIN_CHAINS.find((item) => item.id === chain);
+    if (!config) return;
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      if (chain === "ethereum") {
+        const [infoResponse, historyResponse] = await Promise.all([
+          fetch(`https://api.ethplorer.io/getAddressInfo/${address}?apiKey=freekey`),
+          fetch(`https://api.ethplorer.io/getAddressHistory/${address}?apiKey=freekey&type=txs`),
+        ]);
+        if (!infoResponse.ok) throw new Error(`Ethplorer returned HTTP ${infoResponse.status}.`);
+        const info = await infoResponse.json();
+        if (info.error) throw new Error(info.error.message ?? "Ethplorer rejected the request.");
+        const history = historyResponse.ok ? await historyResponse.json() : { operations: [] };
+
+        const ethRate = Number(info.ETH?.price?.rate);
+        const eth: OnchainHolding = {
+          key: "native",
+          symbol: "ETH",
+          name: "Ether",
+          amount: Number(info.ETH?.balance ?? 0),
+          rate: Number.isFinite(ethRate) ? ethRate : null,
+          value: Number.isFinite(ethRate) ? Number(info.ETH?.balance ?? 0) * ethRate : null,
+        };
+        const tokens: OnchainHolding[] = (info.tokens ?? [])
+          .map((item: { tokenInfo?: Record<string, unknown>; balance?: string }) => {
+            const tokenInfo = (item.tokenInfo ?? {}) as Record<string, unknown>;
+            const price = tokenInfo.price as { rate?: number } | false | undefined;
+            const rate = price && typeof price === "object" ? Number(price.rate) : NaN;
+            const amount = tokenAmount(item.balance ?? 0, Number(tokenInfo.decimals ?? 18));
+            return {
+              key: String(tokenInfo.address ?? tokenInfo.symbol ?? Math.random()),
+              symbol: String(tokenInfo.symbol ?? "?"),
+              name: String(tokenInfo.name ?? ""),
+              amount,
+              rate: Number.isFinite(rate) ? rate : null,
+              value: Number.isFinite(rate) ? amount * rate : null,
+            };
+          })
+          .filter((item: OnchainHolding) => item.amount > 0)
+          .sort((left: OnchainHolding, right: OnchainHolding) => (right.value ?? 0) - (left.value ?? 0));
+
+        const transfers: OnchainTransfer[] = (history.operations ?? [])
+          .slice(0, 12)
+          .map(
+            (operation: {
+              transactionHash?: string;
+              timestamp?: string;
+              type?: string;
+              value?: string;
+              from?: string;
+              to?: string;
+              tokenInfo?: Record<string, unknown>;
+            }) => {
+              const tokenInfo = operation.tokenInfo ?? {};
+              const outgoing =
+                (operation.from ?? "").toLowerCase() === address.toLowerCase();
+              return {
+                hash: operation.transactionHash ?? "",
+                timestamp: operation.timestamp ? Number(operation.timestamp) * 1000 : null,
+                type: operation.type ?? "transfer",
+                symbol: String(tokenInfo.symbol ?? "ETH"),
+                amount: tokenAmount(
+                  operation.value ?? 0,
+                  Number(tokenInfo.decimals ?? 18),
+                ),
+                direction: outgoing ? ("out" as const) : ("in" as const),
+                counterparty: outgoing ? (operation.to ?? null) : (operation.from ?? null),
+              };
+            },
+          )
+          .filter((item: OnchainTransfer) => item.hash);
+
+        const values = [eth.value, ...tokens.map((item) => item.value)].filter(
+          (value): value is number => value != null,
+        );
+        setResult({
+          chain,
+          chainLabel: config.label,
+          nativeSymbol: config.native,
+          native: eth,
+          tokens,
+          transfers,
+          totalUsd: values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null,
+          block: null,
+          explorer: config.explorer,
+          source: "Ethplorer public API (Ethereum) · prices are third-party estimates",
+          indexed: true,
+        });
+      } else {
+        if (!config.rpc) throw new Error("No public RPC is configured for this chain.");
+        const call = async (method: string, params: unknown[]) => {
+          const response = await fetch(config.rpc as string, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          });
+          if (!response.ok) throw new Error(`${config.label} RPC returned HTTP ${response.status}.`);
+          const payload = await response.json();
+          if (payload.error) throw new Error(payload.error.message ?? `${method} failed.`);
+          return payload.result as string;
+        };
+        const [balanceHex, blockHex] = await Promise.all([
+          call("eth_getBalance", [address, "latest"]),
+          call("eth_blockNumber", []),
+        ]);
+        const amount = Number.parseInt(balanceHex, 16) / 1e18;
+        const native: OnchainHolding = {
+          key: "native",
+          symbol: config.native,
+          name: `${config.native} on ${config.label}`,
+          amount,
+          rate: null,
+          value: null,
+        };
+        setResult({
+          chain,
+          chainLabel: config.label,
+          nativeSymbol: config.native,
+          native,
+          tokens: [],
+          transfers: [],
+          totalUsd: null,
+          block: Number.parseInt(blockHex, 16),
+          explorer: config.explorer,
+          source: `Public ${config.label} JSON-RPC · native balance only`,
+          indexed: false,
+        });
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not read on-chain data.");
+    } finally {
+      setLoading(false);
+    }
+  }, [addressInput, chain]);
+
+  return (
+    <section className="wallet-section" aria-label="On-chain portfolio">
+      <div className="wallet-section-head">
+        <h3>On-chain portfolio</h3>
+        <span className="wallet-chip">Read-only · no signature</span>
+      </div>
+      <p className="wallet-lead">
+        Read any public EVM address directly from your browser. Klurien never sees a key and never
+        signs a transaction here.
+      </p>
+
+      <div className="onchain-controls">
+        <label>
+          <span>Public address</span>
+          <input
+            value={addressInput}
+            onChange={(event) => setAddressInput(event.target.value.trim())}
+            placeholder="0x…"
+            spellCheck={false}
+            maxLength={42}
+          />
+        </label>
+        <label>
+          <span>Network</span>
+          <select
+            value={chain}
+            onChange={(event) => {
+              setChain(event.target.value as OnchainChain);
+              setResult(null);
+              setError(null);
+            }}
+          >
+            {ONCHAIN_CHAINS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="workspace-action"
+          onClick={() => void readOnchain()}
+          disabled={loading}
+        >
+          {loading ? "Reading…" : "Read on-chain"}
+        </button>
+      </div>
+      <p className="onchain-note">
+        Requests go from your browser to Ethplorer or the public RPC. Token indexing and history
+        are available on Ethereum; other chains return the native balance only.
+      </p>
+
+      {error ? (
+        <div className="overview-error" role="alert">
+          <b>On-chain read failed</b>
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      {!result && !error && !loading ? (
+        <div className="wallet-empty">
+          <b className="inline-kicker">No on-chain data loaded</b>
+          <p>
+            Enter a public address and press Read on-chain. Balances are real chain reads; nothing
+            is simulated.
+          </p>
+        </div>
+      ) : null}
+
+      {result ? (
+        <>
+          <div className="wallet-summary">
+            <div className="wallet-summary-primary">
+              <span className="wallet-summary-label">
+                Estimated portfolio · {result.chainLabel}
+              </span>
+              <b>{result.totalUsd != null ? `$${formatCompact(result.totalUsd)}` : "—"}</b>
+              <span className="wallet-summary-change">
+                {result.totalUsd != null
+                  ? "Native + token values"
+                  : "Native balance only · no price feed"}
+              </span>
+              <small>{result.source}</small>
+            </div>
+            <div className="wallet-summary-grid">
+              <div className="wallet-summary-cell">
+                <span>{result.nativeSymbol} balance</span>
+                <b>{holdingDisplay(result.native.amount)}</b>
+              </div>
+              <div className="wallet-summary-cell">
+                <span>Tokens</span>
+                <b>{result.indexed ? result.tokens.length : "—"}</b>
+              </div>
+              <div className="wallet-summary-cell">
+                <span>Transfers</span>
+                <b>{result.indexed ? result.transfers.length : "—"}</b>
+              </div>
+              <div className="wallet-summary-cell">
+                <span>Block</span>
+                <b>{result.block != null ? result.block.toLocaleString("en-US") : "latest"}</b>
+              </div>
+              <div className="wallet-summary-cell">
+                <span>Network</span>
+                <b>{result.chainLabel}</b>
+              </div>
+            </div>
+          </div>
+
+          {result.indexed ? (
+            <>
+              <div className="market-table-wrap">
+                <table className="market-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th className="is-numeric">Amount</th>
+                      <th className="is-numeric">Price</th>
+                      <th className="is-numeric">Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[result.native, ...result.tokens].slice(0, 20).map((holding) => (
+                      <tr className="market-row" key={holding.key}>
+                        <td>
+                          <b>{holding.symbol}</b>{" "}
+                          <small className="onchain-name">{holding.name}</small>
+                        </td>
+                        <td className="is-numeric">{holdingDisplay(holding.amount)}</td>
+                        <td className="is-numeric">
+                          {holding.rate != null
+                            ? `$${formatPrice(holding.rate, "price")}`
+                            : "unpriced"}
+                        </td>
+                        <td className="is-numeric">
+                          {holding.value != null ? `$${formatCompact(holding.value)}` : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {result.tokens.length > 19 ? (
+                <p className="onchain-note">
+                  Showing the 20 largest holdings by estimated value of{" "}
+                  {result.tokens.length + 1} assets. Unpriced tokens still appear with their
+                  balance.
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className="overview-muted">
+              Token balances and transfer history need an indexer. This chain is read through a
+              public RPC, so only the native balance is shown.
+            </p>
+          )}
+
+          {result.transfers.length > 0 ? (
+            <div className="market-table-wrap">
+              <table className="market-table">
+                <thead>
+                  <tr>
+                    <th>Recent transfer</th>
+                    <th>Asset</th>
+                    <th className="is-numeric">Amount</th>
+                    <th>Direction</th>
+                    <th>Counterparty</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.transfers.map((transfer) => (
+                    <tr className="market-row" key={`${transfer.hash}-${transfer.symbol}`}>
+                      <td>
+                        <a
+                          href={`${result.explorer}/tx/${transfer.hash}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={transfer.hash}
+                        >
+                          {shortHash(transfer.hash)}
+                        </a>{" "}
+                        <small className="onchain-name">{transfer.type}</small>
+                      </td>
+                      <td>{transfer.symbol}</td>
+                      <td className="is-numeric">{holdingDisplay(transfer.amount)}</td>
+                      <td className={transfer.direction === "in" ? "value-up" : "value-down"}>
+                        {transfer.direction === "in" ? "In" : "Out"}
+                      </td>
+                      <td className="onchain-counterparty" title={transfer.counterparty ?? undefined}>
+                        {transfer.counterparty ? shortAddress(transfer.counterparty) : "—"}
+                      </td>
+                      <td>
+                        {transfer.timestamp
+                          ? formatUtc(new Date(transfer.timestamp).toISOString())
+                          : "No timestamp"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+
+          <p className="wallet-warning">
+            Values are estimates from third-party token prices and can be stale. Balances reflect
+            the latest block at read time, not a guaranteed settlement. Token indexing is limited
+            to Ethereum in this build.
+          </p>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 const CHAIN_NAMES: Record<number, string> = {
   1: "Ethereum",
   10: "Optimism",
@@ -326,9 +778,9 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
   const current = snapshot.key === snapshotKey ? snapshot : null;
   const loading = validAddress && !current;
-  const [walletTab, setWalletTab] = useState<"overview" | "receive" | "send" | "learn">(
-    "overview",
-  );
+  const [walletTab, setWalletTab] = useState<
+    "overview" | "onchain" | "receive" | "send" | "learn"
+  >("overview");
   const [addressCopied, setAddressCopied] = useState(false);
   const copyAddress = async () => {
     if (!validAddress) return;
@@ -372,6 +824,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         {(
           [
             ["overview", "My wallet", "Balances, positions, orders and fills"],
+            ["onchain", "On-chain", "Live EVM balances and transfers"],
             ["receive", "Receive", "How to safely receive crypto"],
             ["send", "Send", "What to check before a transfer"],
             ["learn", "Learn", "Plain-language wallet glossary"],
@@ -845,6 +1298,10 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           </>
         )}
       </section>
+      </div>
+
+      <div className="wallet-panel" hidden={walletTab !== "onchain"}>
+        <OnchainPortfolio defaultAddress={validAddress ? address : ""} />
       </div>
 
       <div className="wallet-panel" hidden={walletTab !== "receive"}>
