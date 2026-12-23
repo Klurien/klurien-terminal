@@ -17,6 +17,11 @@ const ThreeView = dynamic(() => import("./ThreeView"), {
   loading: () => <div className="viz-echart is-loading">Loading 3D engine…</div>,
 });
 
+const BookmapView = dynamic(() => import("./BookmapView"), {
+  ssr: false,
+  loading: () => <div className="viz-echart is-loading">Loading Bookmap heatmap…</div>,
+});
+
 const WIDTH = 720;
 const HEIGHT = 260;
 const PAD = { left: 52, right: 18, top: 16, bottom: 30 };
@@ -696,6 +701,12 @@ export default function VizRenderer({ payload }: { payload: VizPayload }) {
       ) : null}
       {payload.kind === "three" ? (
         <ThreeView scene={payload.scene} title={payload.title} />
+      ) : null}
+      {payload.kind === "bookmap" ? (
+        <BookmapView
+          key={`${payload.symbol}:${payload.depthPct}:${payload.windowMs}:${String(payload.bubblesEnabled)}:${String(payload.profileEnabled)}`}
+          payload={payload}
+        />
       ) : null}
     </Frame>
   );

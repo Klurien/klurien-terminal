@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useBookRecording } from "@/lib/bookmapRecorder";
 import {
   fetchLiveBrowserBars,
   useBars,
@@ -137,6 +138,7 @@ export default function TradingVisuals({
   const trades = useBinanceTrades(symbol);
   const book = useBinanceDepth(symbol);
   const bookHistory = useBookHistory(book, symbol);
+  const bookRecording = useBookRecording(symbol);
   const [family, setFamily] = useState<VizFamily>("price");
 
   const rows = useMemo(() => bars.envelope?.data.bars ?? [], [bars.envelope]);
@@ -206,37 +208,28 @@ export default function TradingVisuals({
             : ""}
         </span>
       </div>
-      {rows.length === 0 && !bars.error ? (
-        <div className="viz-studio-empty" role="status">
-          <span className="state-kicker">Connecting live market data</span>
-          <p>
-            Fetching {symbol} {interval.toUpperCase()} candles and the live trade tape and
-            order book. Price visuals unlock automatically as soon as the first bars arrive.
-          </p>
-        </div>
-      ) : (
-        <VisualizationStudio
-          run={null}
-          result={null}
-          marketBars={marketBars}
-          historyBars={historyBars}
-          liveSeries={multi.groups}
-          onFamilyChange={setFamily}
-          liveTrades={trades.trades}
-          liveDepth={
-            book.bids.length + book.asks.length > 1
-              ? { bids: book.bids, asks: book.asks, status: book.status, venue: book.venue }
-              : null
-          }
-          bookHistory={bookHistory}
-          pairSymbol={symbol}
-          pairOptions={pairOptions}
-          showPairSelector={false}
-          autoDataset
-          onSelectSymbol={onSelectSymbol}
-          initialFamily="price"
-        />
-      )}
+      <VisualizationStudio
+        run={null}
+        result={null}
+        marketBars={marketBars}
+        historyBars={historyBars}
+        liveSeries={multi.groups}
+        onFamilyChange={setFamily}
+        liveTrades={trades.trades}
+        liveDepth={
+          book.bids.length + book.asks.length > 1
+            ? { bids: book.bids, asks: book.asks, status: book.status, venue: book.venue }
+            : null
+        }
+        bookHistory={bookHistory}
+        bookRecording={bookRecording}
+        pairSymbol={symbol}
+        pairOptions={pairOptions}
+        showPairSelector={false}
+        autoDataset
+        onSelectSymbol={onSelectSymbol}
+        initialFamily="price"
+      />
       <p className="chart-visuals-source">
         {bars.error
           ? `Series error · ${bars.error}`

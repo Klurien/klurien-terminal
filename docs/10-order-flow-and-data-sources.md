@@ -56,6 +56,64 @@ are scarce:
 - Long daily history and a multi-pair close series are loaded automatically so
   month-scale and correlation heatmaps work without dataset selection.
 
+## Bookmap research and full-depth implementation (23 December 2026)
+
+Bookmap's own knowledge base and blog were reviewed for what its signature
+visuals actually encode:
+
+- **Heatmap / market-depth map**: Y axis is price, X axis is time; colour is
+  resting displayed liquidity per price level, brighter/redder for larger size.
+  It is not executed volume.
+- **Volume bubbles**: executed volume aggregated per time pixel at trade price,
+  placed at the VWAP, sized by volume and coloured by aggressor side.
+- **COB / volume-profile columns**: current order book and traded volume per
+  price on the right.
+- **Market replay**: steps through recorded snapshots of the same session.
+- Aggregated depth is optional; all heatmap data is L2 depth by price.
+
+Public depth sources checked from the browser (23 December 2026):
+
+| Venue | Feed | Result |
+| --- | --- | --- |
+| Coinbase Exchange | WS `wss://ws-feed.exchange.coinbase.com` `level2_batch` + `matches` | Full book (~12k bids / ~26k asks on BTC-USD), snapshot ~4.5 s, CORS `*`. `matches` reports maker side; taker is opposite. Used as primary. |
+| Kraken | WS v2 `wss://ws.kraken.com/v2` `book` (depth 500) + `trade` | Snapshot ~1.9 s; trade `side` is taker side. Used when Coinbase does not list the product. |
+| Kraken | REST `/0/public/Depth?pair=X&count=500` | Works for all mapped pairs including BNB-USD (~0.7 s). First REST fallback. |
+| Binance spot | REST `/api/v3/depth?limit=500` | Reachable outside restricted regions, but top 500 levels cover only ±0.2–0.3% on BTC and weight 25 limits polling to ≥2 s; HTTP 451 in production region. REST fallback after Kraken. |
+| Hyperliquid | POST `/info` `l2Book` | Only top 20 levels per side; last REST fallback. |
+
+Historical L2 depth is still unavailable for free: Binance Vision has no
+`bookDepth` archive (404), and Coinbase/Kraken/Hyperliquid only expose the
+current book. Paid options remain Tardis.dev and Crypto Lake.
+
+Implemented in this repository:
+
+- `apps/web/src/lib/bookmapRecorder.ts`: a forward recorder started for the
+  active pair in the terminal shell (`useEnsureBookRecording`) so it keeps
+  recording while the Visuals panel is closed. It maintains a full-depth book
+  from Coinbase Exchange WS (`level2_batch` + `matches`), falls back to Kraken
+  WS v2 (`book` depth 500 + `trade`) when a product is not on Coinbase, and then
+  to a 2 s REST depth chain (Kraken 500 → Binance 500 → Hyperliquid 20). It
+  samples once per second into ±1% of mid in 100 buckets per side (0.01% / 1bp
+  per bucket), aggregates executed prints per frame/bucket with venue-reported
+  aggressor side, and keeps a bounded 30-minute session buffer (1800 frames)
+  per pair in memory. Nothing is backfilled; REST fallback frames carry no feed
+  bubbles and overlay the separate live tape in the renderer when available.
+- `bookframes` dataset and `bookmap` visualization payload (with depth, time
+  window, bubble/profile toggles, 95th-percentile colour and bubble-size caps).
+- `BookmapView.tsx`: canvas renderer with sequential colour heatmap (price ×
+  time, neutral blue → gold; no red/green heat confusion), mid-price line,
+  executed-volume bubbles drawn as up triangles (buy aggressor), down triangles
+  (sell aggressor) or neutral diamonds (unsided) so shape and colour both encode
+  side, right-side executed-volume profile, price/time axes, hover crosshair
+  with bucket/trade tooltip, depth/window/bubbles/profile controls, and a
+  session replay (play/pause, scrub, back to Live) with a `REPLAY` badge.
+- New **Bookmap liquidity heatmap** definition (`bookmap-heatmap`,
+  microstructure family). The older compact top-25 `micro-liquidity` heatmap is
+  kept and explicitly labelled compact.
+- Status labels use the shared vocabulary: `LIVE`, `STALE`, `UNAVAILABLE`,
+  `REPLAY`. Before two frames exist the visual states the recorder status and
+  frame count; if the feed is unavailable the visual states why.
+
 ## Still not solved
 
 - **Historical liquidity heatmap**: requires a paid L2 dataset or months of

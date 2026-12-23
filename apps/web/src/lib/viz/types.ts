@@ -36,6 +36,37 @@ export interface BookSnapshot {
   asks: OrderBookLevel[];
 }
 
+/**
+ * Bookmap-style full-depth book recording grid. Resting size is summed into
+ * percent-of-mid buckets: index 0 is nearest the mid and each step is
+ * BOOK_BUCKET_PCT percent of the frame mid. 1bp × 100 buckets covers ±1%.
+ */
+export const BOOK_BUCKET_PCT = 0.01;
+export const BOOK_BUCKETS = 100;
+
+/** One aggregated executed print inside a recorded book frame. */
+export interface BookBubble {
+  price: number;
+  qty: number;
+  side: "buy" | "sell" | null;
+}
+
+/** One forward-recorded frame of the live full-depth order book. */
+export interface BookFrame {
+  at: number;
+  mid: number;
+  bestBid: number;
+  bestAsk: number;
+  /** Displayed resting size per bucket, index 0 closest to mid. */
+  bid: number[];
+  ask: number[];
+  /** Levels that fell inside the ±1% window at sample time. */
+  bidLevels: number;
+  askLevels: number;
+  /** Executed prints aggregated per price bucket and aggressor side. */
+  bubbles: BookBubble[];
+}
+
 /** A declarative 3D scene rendered by the lazy three.js adapter. */
 export type ThreeScene =
   | {
@@ -104,6 +135,20 @@ export type VizDataset =
       kind: "bookhistory";
       provenance: VizProvenance;
       snapshots: BookSnapshot[];
+    }
+  | {
+      id: string;
+      label: string;
+      kind: "bookframes";
+      provenance: VizProvenance;
+      symbol: string;
+      venue: string;
+      transport: string;
+      status?: string;
+      detail?: string | null;
+      frames: BookFrame[];
+      /** Live tape used as bubble fallback when the book transport has no trades. */
+      trades: VenueTrade[];
     }
   | {
       id: string;
@@ -213,6 +258,41 @@ export type VizPayload =
       xLabel?: string;
       yLabel?: string;
       format?: "number" | "percent";
+    }
+  | {
+      kind: "bookmap";
+      title: string;
+      note?: string;
+      symbol: string;
+      /** Base asset used for size labels. */
+      unit: string;
+      venue: string;
+      /** Recorder status and detail for the session badge. */
+      status?: string;
+      detail?: string | null;
+      /** Recorded bucket width as percent of frame mid. */
+      bucketPct: number;
+      /** Visible depth each side of mid, percent. */
+      depthPct: number;
+      /** Forward-recorded frames, oldest first. The renderer applies the window. */
+      frames: BookFrame[];
+      /** Rolling window in milliseconds; 0 shows the whole session. */
+      windowMs: number;
+      bubblesEnabled: boolean;
+      profileEnabled: boolean;
+      /** Colour scale cap: high quantile of displayed resting bucket size. */
+      colorCap: number;
+      /** Bubble size reference: high quantile of executed quantities. */
+      qtyCap: number;
+      /** True when bubbles come from the separate live tape, not the book feed. */
+      bubblesFromTape: boolean;
+      /** Tape prints in the recorded range, only populated for the fallback. */
+      tape: Array<{
+        at: number;
+        price: number;
+        qty: number;
+        side: "buy" | "sell" | null;
+      }>;
     }
   | {
       kind: "echarts";

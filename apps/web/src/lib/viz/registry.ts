@@ -25,6 +25,8 @@ import {
   type PortfolioPoint,
 } from "./stats";
 import {
+  BOOK_BUCKETS as BOOKMAP_BUCKETS,
+  BOOK_BUCKET_PCT as BOOKMAP_BUCKET_PCT,
   paramBool,
   paramNumber,
   paramString,
@@ -277,6 +279,158 @@ function bookHistorySupport(dataset: VizDataset): VizSupport {
         ok: false,
         reason: `Recording the live book… ${dataset.snapshots.length}/5 snapshots. The heatmap fills in within a few seconds.`,
       };
+}
+
+function quantile(values: number[], fraction: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((left, right) => left - right);
+  const index = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil(fraction * sorted.length) - 1),
+  );
+  return sorted[index];
+}
+
+const BOOKMAP_DEPTH_OPTIONS = [
+  { value: "0.1", label: "±0.10%" },
+  { value: "0.25", label: "±0.25%" },
+  { value: "0.5", label: "±0.50%" },
+  { value: "1", label: "±1.00% (full grid)" },
+];
+
+const BOOKMAP_WINDOW_OPTIONS = [
+  { value: "60000", label: "1 minute" },
+  { value: "180000", label: "3 minutes" },
+  { value: "600000", label: "10 minutes" },
+  { value: "0", label: "Full session" },
+];
+
+function bookmapSupport(dataset: VizDataset): VizSupport {
+  if (dataset.kind !== "bookframes") {
+    return {
+      ok: false,
+      reason:
+        "Needs the forward-recorded full-depth order book, which starts automatically with the active pair.",
+    };
+  }
+  if (dataset.frames.length < 2) {
+    if (dataset.status === "unavailable") {
+      return {
+        ok: false,
+        reason: dataset.detail ?? `Full-depth book unavailable for ${dataset.symbol}.`,
+      };
+    }
+    return {
+      ok: false,
+      reason: dataset.detail
+        ? `${dataset.detail} (${dataset.frames.length}/2 frames sampled)`
+        : `Recording the live full-depth book… ${dataset.frames.length}/2 frames sampled.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Bookmap-style payload: full-depth resting liquidity on a percent grid around
+ * each frame's mid, executed prints as volume bubbles, and a traded-volume
+ * profile. Everything comes from the forward session recording only.
+ */
+function bookmapPayload(
+  dataset: Extract<VizDataset, { kind: "bookframes" }>,
+  params: Record<string, string | number | boolean>,
+): VizPayload {
+  const frames = dataset.frames;
+  if (frames.length < 2) throw new Error("not enough recorded book frames");
+  const requestedDepth = Number(paramString(params, "depth", "0.5"));
+  const depthBuckets = Math.min(
+    BOOKMAP_BUCKETS,
+    Math.max(1, Math.round((Number.isFinite(requestedDepth) ? requestedDepth : 0.5) / BOOKMAP_BUCKET_PCT)),
+  );
+  const depthPct = Number((depthBuckets * BOOKMAP_BUCKET_PCT).toFixed(4));
+  const requestedWindow = Number(paramString(params, "window", "180000"));
+  const windowMs =
+    Number.isFinite(requestedWindow) && requestedWindow >= 0 ? requestedWindow : 180000;
+  const bubblesEnabled = paramBool(params, "bubbles", true);
+  const profileEnabled = paramBool(params, "profile", true);
+
+  const sizes: number[] = [];
+  for (const frame of frames) {
+    for (let index = 0; index < depthBuckets; index += 1) {
+      const bid = frame.bid[index];
+      const ask = frame.ask[index];
+      if (Number.isFinite(bid) && bid > 0) sizes.push(bid);
+      if (Number.isFinite(ask) && ask > 0) sizes.push(ask);
+    }
+  }
+  const colorCap = quantile(sizes, 0.95) || 1;
+
+  const hasFeedBubbles = frames.some((frame) => frame.bubbles.length > 0);
+  const bubblesFromTape = !hasFeedBubbles && dataset.trades.length > 0;
+  const qtyValues: number[] = [];
+  if (hasFeedBubbles) {
+    for (const frame of frames) {
+      for (const bubble of frame.bubbles) {
+        if (!Number.isFinite(bubble.price) || !Number.isFinite(bubble.qty) || bubble.qty <= 0) {
+          continue;
+        }
+        const offsetPct = ((bubble.price - frame.mid) / frame.mid) * 100;
+        if (Math.abs(offsetPct) <= depthPct) qtyValues.push(bubble.qty);
+      }
+    }
+  }
+  let tape: Array<{
+    at: number;
+    price: number;
+    qty: number;
+    side: "buy" | "sell" | null;
+  }> = [];
+  if (bubblesFromTape) {
+    const firstAt = frames[0].at;
+    const lastAt = frames[frames.length - 1].at;
+    const inRange = dataset.trades
+      .map((trade) => ({
+        at: Number.isFinite(trade.tradeAt) ? trade.tradeAt : trade.at,
+        price: trade.price,
+        qty: trade.qty,
+        side: trade.side,
+      }))
+      .filter(
+        (trade) =>
+          Number.isFinite(trade.at) &&
+          Number.isFinite(trade.price) &&
+          Number.isFinite(trade.qty) &&
+          trade.qty > 0 &&
+          trade.at >= firstAt - 1500 &&
+          trade.at <= lastAt + 1500,
+      );
+    tape = inRange.slice(-4000);
+    for (const trade of tape) qtyValues.push(trade.qty);
+  }
+  const qtyCap = quantile(qtyValues, 0.95) || 1;
+  const unit = dataset.symbol.split("-")[0] || dataset.symbol;
+  const venue = dataset.venue || "Unknown venue";
+  const feed = dataset.transport || "live feed";
+
+  return {
+    kind: "bookmap",
+    title: `${dataset.symbol} · Bookmap liquidity heatmap`,
+    note: `${venue} · ${feed} · ${frames.length} frames · resting colour = displayed liquidity · bubbles = executed volume (shape + colour = aggressor) · forward recording, no history backfill`,
+    symbol: dataset.symbol,
+    unit,
+    venue,
+    status: dataset.status,
+    detail: dataset.detail,
+    bucketPct: BOOKMAP_BUCKET_PCT,
+    depthPct,
+    windowMs,
+    frames,
+    bubblesEnabled,
+    profileEnabled,
+    colorCap,
+    qtyCap,
+    bubblesFromTape,
+    tape,
+  };
 }
 
 function lineFromGroups(groups: SeriesGroup[], area = false): VizPayload {
@@ -1347,12 +1501,59 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
     },
   },
   {
+    id: "bookmap-heatmap",
+    label: "Bookmap liquidity heatmap",
+    family: "microstructure",
+    description:
+      "Full-depth Bookmap-style liquidity heatmap: resting size by price over time, executed-volume bubbles and a traded-volume profile.",
+    method:
+      "A full-depth public L2 book is maintained from the venue feed (Coinbase Exchange WebSocket, fallback Kraken WebSocket v2 or REST depth) and sampled once per second into 0.01%-of-mid buckets over ±1%. Colour shows displayed resting size; bubbles show executed volume aggregated per bucket at trade price, with shape and colour encoding the venue-reported aggressor side; the right strip sums executed volume by price. Mid is drawn as a line. Replay walks the frames recorded in this browser session; nothing is backfilled or reconstructed.",
+    methodVersion: "1",
+    dataRequirements: ["Forward-recorded full-depth L2 book + executed prints"],
+    params: [
+      {
+        key: "depth",
+        label: "Depth each side",
+        type: "select",
+        default: "0.5",
+        options: BOOKMAP_DEPTH_OPTIONS,
+        help: "Visible price range around each frame's mid. The recorder keeps ±1% in 0.01% buckets.",
+      },
+      {
+        key: "window",
+        label: "Time window",
+        type: "select",
+        default: "180000",
+        options: BOOKMAP_WINDOW_OPTIONS,
+        help: "Rolling window shown live. Replay and controls inside the chart can change it too.",
+      },
+      {
+        key: "bubbles",
+        label: "Executed-volume bubbles",
+        type: "toggle",
+        default: true,
+      },
+      {
+        key: "profile",
+        label: "Traded-volume profile",
+        type: "toggle",
+        default: true,
+      },
+    ],
+    supports: bookmapSupport,
+    build: (dataset, params) => {
+      if (dataset.kind !== "bookframes") throw new Error("full-depth book recording required");
+      return bookmapPayload(dataset, params);
+    },
+  },
+  {
     id: "micro-liquidity",
     label: "Liquidity heatmap",
     family: "microstructure",
-    description: "Bookmap-style resting liquidity across price and time.",
+    description:
+      "Compact resting liquidity across price and time from top-25 book snapshots (use Bookmap liquidity heatmap for full depth, bubbles and replay).",
     method:
-      "Every second the live L2 snapshot is sampled; displayed size is summed into fixed price buckets. This is a forward recording of this session, not reconstructed history.",
+      "Every second the live top-25 L2 snapshot is sampled; displayed size is summed into fixed price buckets. This is a forward recording of this session, not reconstructed history.",
     methodVersion: "2",
     dataRequirements: ["Recorded live order-book snapshots"],
     params: [],

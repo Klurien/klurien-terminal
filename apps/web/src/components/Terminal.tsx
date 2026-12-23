@@ -38,6 +38,7 @@ import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
+import { useEnsureBookRecording } from "@/lib/bookmapRecorder";
 import { PRIMARY_WORKSPACE_NAV } from "@/lib/workspaceNav";
 import type { VenueTrade } from "@/lib/liveCandles";
 import type { AssistantAction, VenueAccountEnvelope, VenueFill } from "@/lib/types";
@@ -471,6 +472,9 @@ export default function Terminal() {
   const realtime = useBinanceTickers(quoteSymbols);
   // One aggregate-trade stream feeds both the chart markers and the tape.
   const trades = useBinanceTrades(active);
+  // Keep the forward full-depth book recording running for the active pair
+  // even while the Visuals panel is closed; it does not re-render this shell.
+  useEnsureBookRecording(active);
   // The Crypto Desk has no candlestick panel, so do not spend an OHLCV
   // request (or a provider fallback chain) on a hidden chart.
   const bars = useBars(

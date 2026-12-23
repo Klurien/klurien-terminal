@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import type { BookRecordingState } from "@/lib/bookmapRecorder";
 import { barEpoch } from "@/lib/chartConfig";
 import { usePersistentState, type OrderBookLevel } from "@/lib/hooks";
 import type { VenueTrade } from "@/lib/liveCandles";
@@ -63,6 +64,8 @@ interface VisualizationStudioProps {
   } | null;
   /** Forward-recorded book samples for the session heatmap and spread history. */
   bookHistory?: BookSnapshot[];
+  /** Forward-recorded full-depth book session for Bookmap-style heatmaps. */
+  bookRecording?: BookRecordingState;
   /** Pair currently driving the chart datasets. */
   pairSymbol?: string;
   pairOptions?: string[];
@@ -140,6 +143,7 @@ export default function VisualizationStudio({
   liveTrades,
   liveDepth = null,
   bookHistory,
+  bookRecording,
   pairSymbol,
   pairOptions,
   showPairSelector = true,
@@ -261,6 +265,29 @@ export default function VisualizationStudio({
             },
           ]
         : [];
+    const liveBookFrames: VizDataset[] =
+      bookRecording &&
+      (bookRecording.frames.length > 0 || bookRecording.status !== "idle")
+        ? [
+            {
+              id: "live-book-frames",
+              label: `${pairSymbol ?? bookRecording.symbol} · full-depth book session`,
+              kind: "bookframes",
+              provenance: {
+                ...liveProvenance,
+                symbols: [pairSymbol ?? bookRecording.symbol],
+                source: `Forward-recorded live full-depth order book · ${bookRecording.venue || "venue pending"} · ${bookRecording.transport || bookRecording.status} · session only · no historical backfill`,
+              },
+              symbol: pairSymbol ?? bookRecording.symbol,
+              venue: bookRecording.venue,
+              transport: bookRecording.transport,
+              status: bookRecording.status,
+              detail: bookRecording.detail,
+              frames: bookRecording.frames,
+              trades: liveTrades ?? [],
+            },
+          ]
+        : [];
     return [
       ...research,
       ...live,
@@ -271,6 +298,7 @@ export default function VisualizationStudio({
       ...liveTape,
       ...liveBook,
       ...liveBookHistory,
+      ...liveBookFrames,
     ];
   }, [
     run,
@@ -281,6 +309,7 @@ export default function VisualizationStudio({
     liveTrades,
     liveDepth,
     bookHistory,
+    bookRecording,
     pairSymbol,
   ]);
   const [datasetId, setDatasetId] = useState("");
@@ -301,7 +330,14 @@ export default function VisualizationStudio({
   // render, so nobody has to understand dataset kinds to see a chart.
   const datasetFor = (target: VizDefinition | null): VizDataset | null => {
     if (!target || !autoMode) return dataset;
-    return datasets.find((item) => target.supports(item).ok) ?? null;
+    const ready = datasets.find((item) => target.supports(item).ok);
+    if (ready) return ready;
+    // Keep the live book session attached while it warms up so the visual can
+    // state the exact recorder status instead of a generic missing-data note.
+    if (target.id === "bookmap-heatmap") {
+      return datasets.find((item) => item.kind === "bookframes") ?? null;
+    }
+    return null;
   };
   const entries = autoMode
     ? VIZ_DEFINITIONS.map((item) => {
@@ -388,7 +424,16 @@ export default function VisualizationStudio({
   })();
 
   const payload = (() => {
-    if (!activeDataset || !definition) return null;
+    if (!definition) return null;
+    if (!activeDataset) {
+      return {
+        error:
+          selectedEntry?.support.reason ??
+          (autoMode
+            ? `No live dataset can support this visual yet. Needs ${definition.dataRequirements.join(" or ")}.`
+            : "Select a dataset that supports this visualization."),
+      };
+    }
     const support = definition.supports(activeDataset);
     if (!support.ok) {
       return { error: support.reason ?? "This dataset cannot support the visualization." };

@@ -24661,3 +24661,320 @@ body.is-nav-open {
 
 
 
+
+/* ------------------------------------------------------- Bookmap heatmap */
+.bookmap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+
+.bookmap-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.bookmap-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.bookmap-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.bookmap-badge.is-live {
+  border-color: rgba(63, 185, 104, 0.4);
+  background: rgba(63, 185, 104, 0.1);
+  color: var(--up);
+}
+
+.bookmap-badge.is-replay {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.bookmap-badge.is-stale {
+  border-color: rgba(224, 164, 90, 0.4);
+  background: rgba(224, 164, 90, 0.1);
+  color: var(--warn);
+}
+
+.bookmap-badge.is-unavailable {
+  border-color: rgba(240, 97, 109, 0.4);
+  background: rgba(240, 97, 109, 0.1);
+  color: var(--down);
+}
+
+.bookmap-venue {
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.bookmap-meta,
+.bookmap-detail {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bookmap-detail {
+  flex-basis: 100%;
+  color: var(--warn);
+}
+
+.bookmap-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+}
+
+.bookmap-control select {
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.bookmap-control select:focus {
+  border-color: var(--accent-line);
+}
+
+.bookmap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  cursor: pointer;
+}
+
+.bookmap-toggle input {
+  width: 12px;
+  height: 12px;
+  accent-color: var(--accent);
+}
+
+.bookmap-canvas-wrap {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0a0e14;
+}
+
+.bookmap-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bookmap-overlay {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.bookmap-tooltip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: min(280px, 64%);
+  padding: 6px 8px;
+  border: 1px solid var(--border-bright);
+  border-radius: 6px;
+  background: rgba(10, 14, 20, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 10px));
+}
+
+.bookmap-tooltip.is-below {
+  transform: translate(-50%, 12px);
+}
+
+.bookmap-tooltip b {
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.bookmap-tooltip span {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.bookmap-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+  min-width: 7px;
+  font-style: normal;
+  font-size: 8px;
+  line-height: 1;
+  text-align: center;
+}
+
+.bookmap-mark.is-bid {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.bookmap-mark.is-ask {
+  width: 6px;
+  height: 6px;
+  background: var(--warn);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+.bookmap-mark.is-buy {
+  color: var(--up);
+}
+
+.bookmap-mark.is-sell {
+  color: var(--down);
+}
+
+.bookmap-mark.is-unknown {
+  color: #9aa6b8;
+}
+
+.bookmap-replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bookmap-button {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.bookmap-button:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  color: var(--text);
+}
+
+.bookmap-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bookmap-replay input[type="range"] {
+  flex: 1 1 140px;
+  min-width: 100px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.bookmap-replay-label {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bookmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+}
+
+.bookmap-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bookmap-legend-scale i {
+  display: inline-block;
+  width: 74px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgb(15, 27, 45),
+    rgb(22, 53, 88),
+    rgb(37, 99, 154),
+    rgb(74, 153, 207),
+    rgb(154, 209, 228),
+    rgb(243, 221, 163),
+    rgb(255, 240, 196)
+  );
+}
+
+.bookmap-swatch {
+  font-style: normal;
+  font-size: 8px;
+  line-height: 1;
+}
+
+.bookmap-swatch.is-buy {
+  color: var(--up);
+}
+
+.bookmap-swatch.is-sell {
+  color: var(--down);
+}
+
+.bookmap-swatch.is-unknown {
+  color: #9aa6b8;
+}
+
+.bookmap-legend-note {
+  flex-basis: 100%;
+  color: var(--text-dim);
+}
