@@ -374,19 +374,21 @@ export default function ChartPanel({
 
         <div className="toolbar-divider" aria-hidden="true" />
 
-        <div className="toolbar-group" role="group" aria-label="Visible historical range">
-          {RANGES.map((option) => (
-            <button
-              key={option.id}
-              className={`toolbar-button ${range === option.id ? "is-active" : ""}`}
-              onClick={() => onRangeChange(option.id)}
-              title={option.title}
-              aria-pressed={range === option.id}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <label className="toolbar-range">
+          <span>Range</span>
+          <select
+            value={range}
+            onChange={(event) => onRangeChange(event.target.value)}
+            aria-label="Visible historical range"
+            title={RANGES.find((option) => option.id === range)?.title}
+          >
+            {RANGES.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <div className="toolbar-divider" aria-hidden="true" />
 
@@ -446,7 +448,7 @@ export default function ChartPanel({
                 : "Auto-refresh is paused; use refresh for a one-time update"
             }
           >
-            {live ? `Auto ${refreshSeconds}s` : "Paused"}
+            {live ? "Auto" : "Paused"}
           </button>
           <button
             className={`refresh-button ${bars.loading || bars.refreshing ? "is-loading" : ""}`}
@@ -809,9 +811,10 @@ export default function ChartPanel({
               className={`toolbar-button chart-focus-toggle ${chartFocus ? "is-active" : ""}`}
               onClick={onToggleFocus}
               aria-pressed={chartFocus}
+              aria-label={chartFocus ? "Leave chart focus" : "Expand the chart workspace"}
               title={chartFocus ? "Leave chart focus (Esc)" : "Expand the chart workspace"}
             >
-              {chartFocus ? "Exit focus" : "Focus"}
+              {chartFocus ? "⤡" : "⛶"}
             </button>
           ) : null}
         </div>
@@ -845,7 +848,7 @@ export default function ChartPanel({
           <b className="price-concept-value">
             {previousCandle ? formatPrice(previousCandle.close, units) : "—"}
           </b>
-          <span className="price-concept-meta">last completed</span>
+          <span className="price-concept-meta">prev</span>
         </span>
         {referencePrice != null ? (
           <span className="price-concept price-concept-reference">

@@ -1,0 +1,1427 @@
+/* ============================================================================
+   Klurien Terminal · UX polish layer
+   Loaded after globals.css so it can normalize the accumulated redesign
+   blocks without rewriting the legacy cascade. Rules here are organized by
+   concern and use existing brand tokens; no new decoration.
+   ========================================================================= */
+
+:root {
+  /* Spacing scale (4px base) */
+  --kx-space-1: 4px;
+  --kx-space-2: 6px;
+  --kx-space-3: 8px;
+  --kx-space-4: 12px;
+  --kx-space-5: 16px;
+  --kx-space-6: 24px;
+
+  /* Restrained radii for financial software */
+  --kx-radius-xs: 3px;
+  --kx-radius-sm: 5px;
+  --kx-radius-md: 7px;
+  --kx-radius-pill: 999px;
+
+  /* Type scale */
+  --kx-text-2xs: 9px;
+  --kx-text-xs: 10px;
+  --kx-text-sm: 11px;
+  --kx-text-md: 12px;
+  --kx-text-lg: 14px;
+  --kx-text-xl: 18px;
+
+  /* Data-status vocabulary */
+  --status-live: #3fb968;
+  --status-delayed: #e0a45a;
+  --status-stale: #e0a45a;
+  --status-degraded: #e08a5a;
+  --status-unavailable: #8b95a5;
+  --status-replay: #8db9fb;
+
+  --kx-focus: 0 0 0 2px rgba(91, 156, 246, 0.28);
+}
+
+/* --------------------------------------------------------------- base type */
+body {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+small {
+  line-height: 1.4;
+}
+
+/* Tabular figures everywhere a number is compared vertically. */
+.market-table,
+.crypto-venue-table,
+.crypto-ladder,
+.crypto-metric,
+.crypto-hyper-grid,
+.overview-hero,
+.overview-panel,
+.chart-price-strip,
+.statusbar,
+.topbar,
+.movers,
+.trending-chip,
+.category-chip,
+.quant-table,
+.research-run,
+.news-item,
+.wallet-view,
+.viz-main,
+.trade-rail {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------ focus states */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.workspace-tab:focus-visible,
+.toolbar-button:focus-visible,
+.topbar-action:focus-visible,
+.workspace-action:focus-visible {
+  outline-offset: -2px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--kx-focus);
+}
+
+/* ---------------------------------------------------------------- surfaces */
+.overview-panel,
+.overview-hero,
+.market-table-wrap,
+.crypto-venue-table,
+.crypto-book,
+.crypto-hyper,
+.crypto-side-block,
+.viz-controls,
+.quant-panel,
+.research-detail,
+.news-lead {
+  border-radius: var(--kx-radius-md);
+}
+
+/* ------------------------------------------------------------------ buttons */
+.workspace-action,
+.state-action,
+.markets-pagination .workspace-action {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--kx-radius-sm);
+  font-size: var(--kx-text-sm);
+  font-weight: 500;
+}
+
+.toolbar-button {
+  border-radius: var(--kx-radius-xs);
+}
+
+.topbar-action {
+  border-radius: var(--kx-radius-sm);
+}
+
+.session-chip {
+  border-radius: var(--kx-radius-sm);
+}
+
+.state-capabilities {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 760px;
+  margin: 14px auto 6px;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.state-capabilities li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel);
+}
+
+.state-capabilities b {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.state-capabilities span {
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------------ inputs */.markets-controls input,
+.markets-controls select,
+.crypto-market-search input,
+.viz-controls select,
+.viz-param input[type="number"],
+.viz-param select,
+.viz-definition-search,
+.chart-settings-field input,
+.chart-settings-field select {
+  height: 30px;
+  border-radius: var(--kx-radius-sm);
+  font-size: var(--kx-text-sm);
+}
+
+.markets-controls input::placeholder,
+.crypto-market-search input::placeholder,
+.viz-definition-search::placeholder {
+  color: var(--text-dim);
+  opacity: 1;
+}
+
+/* ------------------------------------------------------- status vocabulary */
+.kx-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: var(--kx-radius-xs);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.kx-status::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.kx-status.is-live {
+  color: var(--status-live);
+  background: rgba(63, 185, 104, 0.08);
+}
+
+.kx-status.is-delayed {
+  color: var(--status-delayed);
+  background: rgba(224, 164, 90, 0.08);
+}
+
+.kx-status.is-stale {
+  color: var(--status-stale);
+  background: rgba(224, 164, 90, 0.08);
+}
+
+.kx-status.is-degraded {
+  color: var(--status-degraded);
+  background: rgba(224, 138, 90, 0.08);
+}
+
+.kx-status.is-unavailable {
+  color: var(--status-unavailable);
+  background: rgba(139, 149, 165, 0.08);
+}
+
+.kx-status.is-replay {
+  color: var(--status-replay);
+  background: rgba(141, 185, 251, 0.08);
+}
+
+/* ------------------------------------------------------- navigation / tabs */
+.workspace-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.workspace-tab .ws-icon {
+  flex: 0 0 auto;
+  opacity: 0.6;
+  transition: opacity 0.12s ease;
+}
+
+.workspace-tab:hover .ws-icon {
+  opacity: 0.9;
+}
+
+.workspace-tab.is-active .ws-icon {
+  color: var(--accent-bright);
+  opacity: 1;
+}
+
+.workspace-tab.is-active {
+  font-weight: 600;
+}
+
+.workspace-more-trigger {
+  display: inline-flex;
+  align-items: center;
+}
+
+.workspace-more-menu button {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.workspace-more-menu button small {
+  color: var(--text-dim);
+  font-size: 9.5px;
+  font-weight: 400;
+}
+
+.side-nav-list button {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: var(--kx-radius-sm);
+}
+
+.side-nav-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: var(--kx-radius-xs);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-dim);
+}
+
+.side-nav-list button.is-active .side-nav-icon {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+
+.side-nav-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.side-nav-list button.is-active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+/* --------------------------------------------------------------- top bar */
+.topbar-action {
+  font-size: var(--kx-text-sm);
+  color: var(--text-soft);
+}
+
+.topbar-action:hover {
+  color: var(--text);
+}
+
+.search-trigger kbd {
+  border-radius: var(--kx-radius-xs);
+}
+
+/* ------------------------------------------------------------ market table */
+.market-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-panel);
+}
+
+.market-table tbody tr {
+  cursor: pointer;
+}
+
+.market-table tbody tr:hover {
+  background: rgba(91, 156, 246, 0.055);
+}
+
+.market-table tbody tr.is-live:hover {
+  background: rgba(91, 156, 246, 0.08);
+}
+
+.market-table .market-sort {
+  border-radius: var(--kx-radius-xs);
+}
+
+.market-table td.is-numeric,
+.market-table th.is-numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+.market-row.is-skeleton td {
+  padding: 0 10px;
+}
+
+.market-row.is-skeleton .kx-skeleton {
+  display: block;
+  height: 10px;
+  border-radius: var(--kx-radius-xs);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.045) 25%,
+    rgba(255, 255, 255, 0.09) 37%,
+    rgba(255, 255, 255, 0.045) 63%
+  );
+  background-size: 300% 100%;
+  animation: kx-shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes kx-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-row.is-skeleton .kx-skeleton {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------- markets */
+.markets-controls {
+  gap: var(--kx-space-3);
+}
+
+.markets-controls label > span {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.markets-controls-actions {
+  align-items: flex-end;
+}
+
+.markets-filter-clear {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--kx-text-xs);
+}
+
+.markets-filter-clear:hover {
+  border-color: var(--border-bright);
+  color: var(--text);
+}
+
+.markets-summary {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-xs);
+}
+
+.markets-summary b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.markets-summary .summary-spacer {
+  flex: 1 1 auto;
+}
+
+.markets-breadth {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 120px;
+}
+
+.markets-breadth-bar {
+  display: inline-flex;
+  width: 74px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--kx-radius-pill);
+  background: rgba(240, 97, 109, 0.45);
+}
+
+.markets-breadth-bar i {
+  display: block;
+  height: 100%;
+  background: var(--up);
+}
+
+/* ------------------------------------------------------- flat workspace pass
+   Binance-class terminals keep data surfaces flat: one neutral ramp, 1px
+   borders, no decorative gradients or floating shadows. Identity elements
+   (brand mark, asset avatars) keep their own treatment. */
+.workspace,
+.overview-view,
+.markets-view,
+.crypto-desk,
+.wallet-view,
+.quant-lab-view,
+.research-view,
+.news-workspace,
+.visuals-page,
+.trade-chart-area,
+.trade-rail,
+.chart-panel,
+.market-activity {
+  background-image: none !important;
+}
+
+.overview-panel,
+.overview-hero,
+.overview-table-section,
+.market-table-wrap,
+.crypto-venue-table,
+.crypto-book,
+.crypto-hyper,
+.crypto-side-block,
+.viz-controls,
+.viz-main,
+.quant-lab-rail,
+.quant-lab-main,
+.research-form,
+.research-list-column,
+.research-detail-column,
+.news-ws-side,
+.wallet-section,
+.chart-panel,
+.trade-rail,
+.market-activity {
+  border-radius: var(--kx-radius-md);
+  background-image: none;
+  box-shadow: none;
+}
+
+.workspace-action,
+.state-action,
+.toolbar-button,
+.topbar-action,
+.session-chip,
+.auth-submit,
+.markets-filter-clear,
+.crypto-symbol,
+.viz-family,
+.viz-definition,
+.quant-rail-item,
+.news-ws-modes button,
+.news-ws-dates button,
+.news-saved-filter {
+  background-image: none;
+  box-shadow: none;
+}
+
+/* The reference price is the first concept to go when the strip narrows;
+   last price, candle and previous close stay. */
+@media (max-width: 1366px) {
+  .chart-price-strip .price-concept-reference {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------- overview */
+.overview-hero {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: minmax(250px, 1.5fr) repeat(2, minmax(150px, 0.9fr)) minmax(180px, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--border);
+}
+
+.overview-hero-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--bg-panel);
+}
+
+.overview-hero-cell > span:first-child,
+.overview-hero-label {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.overview-hero-value {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.overview-hero-change {
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-sm);
+  font-weight: 600;
+}
+
+.overview-hero-sub {
+  color: var(--text-dim);
+  font-size: var(--kx-text-xs);
+  line-height: 1.4;
+}
+
+.overview-hero-asset {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--bg-panel);
+}
+
+.overview-hero-asset-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: var(--kx-text-sm);
+  font-weight: 600;
+}
+
+.overview-hero-asset-head em {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.overview-hero-asset-price {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.overview-hero-asset-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+}
+
+.overview-breadth-bar {
+  display: flex;
+  width: 100%;
+  height: 5px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: var(--kx-radius-pill);
+  background: rgba(139, 149, 165, 0.22);
+}
+
+.overview-breadth-bar i {
+  display: block;
+  height: 100%;
+}
+
+.overview-breadth-bar .is-up {
+  background: var(--up);
+}
+
+.overview-breadth-bar .is-down {
+  background: var(--down);
+}
+
+.overview-breadth-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+}
+
+.overview-grid {
+  gap: 10px;
+}
+
+.overview-panel {
+  padding: 11px 12px;
+}
+
+.overview-panel-head {
+  margin-bottom: 8px;
+}
+
+.overview-panel-head h3 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.overview-panel-head .panel-meta {
+  font-size: var(--kx-text-2xs);
+}
+
+.mover-group > span {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.mover-group button {
+  border-radius: var(--kx-radius-xs);
+}
+
+.mover-group button:hover {
+  background: var(--bg-hover);
+}
+
+.trending-chip,
+.category-chip {
+  border-radius: var(--kx-radius-sm);
+}
+
+.overview-watch-strip {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel);
+}
+
+.overview-watch-strip > span:first-child {
+  margin-right: 4px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.overview-watch-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-xs);
+  background: transparent;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-xs);
+}
+
+.overview-watch-item:hover {
+  border-color: var(--border-bright);
+  color: var(--text);
+}
+
+.overview-watch-item b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.overview-table-section {
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------------- crypto desk */
+.crypto-layout {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.crypto-side .crypto-book {
+  border-radius: var(--kx-radius-md);
+}
+
+.crypto-side .crypto-book-head {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.crypto-side .crypto-book-meta {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.crypto-side .crypto-book-head p {
+  font-size: 9px;
+}
+
+.crypto-side .crypto-ladder-head,
+.crypto-side .crypto-book-row {
+  font-size: 9.5px;
+}
+
+.crypto-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.crypto-panel[hidden] {
+  display: none !important;
+}
+
+.crypto-head {
+  padding: 2px 0 0;
+}
+
+.crypto-head h2 {
+  letter-spacing: -0.02em;
+}
+
+.crypto-head-mid b {
+  font-variant-numeric: tabular-nums;
+}
+
+.crypto-side-block {
+  padding: 11px 12px;
+}
+
+.crypto-side-block .provider-section-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.crypto-metric {
+  padding: 5px 0;
+}
+
+.crypto-metric span {
+  font-size: var(--kx-text-xs);
+}
+
+.crypto-metric b {
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-sm);
+}
+
+.crypto-venue-row {
+  border-radius: var(--kx-radius-xs);
+}
+
+.crypto-venue-row.is-head {
+  border-radius: 0;
+}
+
+.crypto-book-head .provider-section-label,
+.crypto-hyper .provider-section-label {
+  font-size: var(--kx-text-xs);
+  letter-spacing: 0.05em;
+}
+
+.crypto-book,
+.crypto-hyper {
+  padding: 11px 12px;
+}
+
+/* ------------------------------------------------------------- chart fixes */
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: min(calc(100% - 118px), 780px);
+  row-gap: 2px;
+}
+
+.chart-legend > span {
+  flex: 0 0 auto;
+}
+
+.legend-time {
+  white-space: nowrap;
+}
+
+.legend-indicators {
+  flex-wrap: wrap;
+}
+
+.chart-price-strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.chart-price-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.chart-price-strip .price-concept.is-primary {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  padding-right: 12px;
+  background: var(--bg-panel);
+  box-shadow: 10px 0 12px -10px rgba(0, 0, 0, 0.9);
+}
+
+.chart-toolbar {
+  row-gap: 3px;
+}
+
+.chart-toolbar .toolbar-group {
+  gap: 2px;
+}
+
+.chart-toolbar .toolbar-group + .toolbar-group {
+  margin-left: 2px;
+  padding-left: 7px;
+  border-left: 1px solid var(--border);
+}
+
+.toolbar-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.toolbar-range select {
+  height: 24px;
+  padding: 0 22px 0 7px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--kx-radius-xs);
+  background: var(--bg-panel-alt);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.toolbar-range select:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--kx-focus);
+}
+
+.chart-toolbar .toolbar-button {
+  min-width: 24px;
+  height: 24px;
+}
+
+.chart-stage {
+  min-height: 280px;
+}
+
+.trade-rail {
+  padding: 0;
+}
+
+/* ------------------------------------------------------------------ visuals */
+.viz-controls {
+  gap: 12px;
+}
+
+.visuals-page .view-head {
+  flex-wrap: wrap;
+  padding: 14px 16px 10px;
+}
+
+.visuals-page .view-provenance {
+  max-width: min(360px, 100%);
+}
+
+.visuals-page .provenance-time {
+  white-space: normal;
+  text-align: right;
+}
+
+.viz-family {
+  border-radius: var(--kx-radius-sm);
+}
+
+.viz-definition {
+  border-radius: var(--kx-radius-xs);
+}
+
+.viz-definition.is-active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.viz-definition-search {
+  height: 28px;
+}
+
+.viz-selected-head {
+  gap: 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border);
+}
+
+.viz-selected-head h3 {
+  letter-spacing: -0.015em;
+}
+
+/* ---------------------------------------------------------------- quant lab */
+.quant-tabs {
+  gap: 2px;
+}
+
+.quant-tabs button {
+  border-radius: var(--kx-radius-sm);
+}
+
+.quant-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.quant-flow span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quant-flow span + span::before {
+  content: "→";
+  color: var(--text-dim);
+  opacity: 0.6;
+}
+
+.quant-flow span.is-current {
+  color: var(--accent-bright);
+}
+
+/* -------------------------------------------------------- research / news */
+.section-disclosure {
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel);
+}
+
+.section-disclosure summary {
+  padding: 7px 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-xs);
+  cursor: pointer;
+}
+
+.section-disclosure summary:hover {
+  color: var(--text);
+}
+
+.section-disclosure p {
+  max-width: 760px;
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.research-run,
+.news-item {
+  border-radius: var(--kx-radius-sm);
+}
+
+.research-run-search,
+.quant-history-search {  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel-alt);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-xs);
+}
+
+.research-run-search {
+  margin: 0 8px 6px;
+}
+
+.research-run-search:focus-visible,
+.quant-history-search:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--kx-focus);
+}
+
+.news-headline {
+  letter-spacing: -0.01em;
+}
+
+.news-item {
+  border-left: 1px solid transparent;
+}
+
+.news-item:hover {
+  border-left-color: var(--accent-line);
+}
+
+.news-row.is-read,
+.news-card.is-read,
+.news-lead.is-read {
+  opacity: 0.68;
+}
+
+.news-row.is-read .news-row-title,
+.news-card.is-read .news-card-title,
+.news-lead.is-read .news-lead-title {
+  font-weight: 500;
+}
+
+.news-read-state {
+  align-self: center;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.news-read-state.is-read {
+  color: var(--text-muted);
+}
+
+.news-feed-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.news-feed-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
+}
+
+.news-feed-divider em {
+  font-style: normal;
+  color: var(--text-muted);
+}
+
+.news-item .news-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.quant-lab-rail .quant-rail-label:not(:first-child) {
+  margin-top: 10px;
+}
+
+/* ------------------------------------------------------------------ wallet */
+.wallet-section {
+  border-radius: var(--kx-radius-md);
+}
+
+.wallet-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wallet-section-kicker {
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--kx-text-2xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------- scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3442 transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--kx-radius-pill);
+  background: #2a3442;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4859;
+  background-clip: padding-box;
+}
+
+/* ------------------------------------------------------------- responsive */
+@media (max-width: 1180px) {
+  .overview-hero {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-hero-cell:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .crypto-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .chart-legend {
+    max-width: calc(100% - 96px);
+  }
+
+  .markets-summary .summary-spacer {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .overview-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-hero-cell:first-child {
+    grid-column: auto;
+  }
+
+  .overview-hero-value {
+    font-size: 21px;
+  }
+
+  .markets-summary {
+    gap: 5px 10px;
+    font-size: 9.5px;
+  }
+
+  .markets-controls label {
+    min-width: 0;
+  }
+
+  .markets-controls input,
+  .markets-controls select {
+    width: 100%;
+  }
+
+  /* Mobile market table: keep the columns that drive a decision (rank,
+     asset, price, 24h) and drop the long-horizon/derived ones instead of
+     forcing a 720px horizontal scroll. Fixed layout stops the asset column
+     from eating the whole width. */
+  .market-table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .market-table th:nth-child(1),
+  .market-table td:nth-child(1) {
+    width: 44px;
+  }
+
+  .market-table th:nth-child(3),
+  .market-table td:nth-child(3) {
+    width: 84px;
+  }
+
+  .market-table th:nth-child(5),
+  .market-table td:nth-child(5) {
+    width: 62px;
+  }
+
+  .market-table td:nth-child(2) {
+    overflow: hidden;
+  }
+
+  .market-asset {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .market-asset-ident {
+    min-width: 0;
+  }
+
+  .market-asset-ident b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .market-table th:nth-child(4),
+  .market-table td:nth-child(4),
+  .market-table th:nth-child(6),
+  .market-table td:nth-child(6),
+  .market-table th:nth-child(7),
+  .market-table td:nth-child(7),
+  .market-table th:nth-child(8),
+  .market-table td:nth-child(8),
+  .market-table th:nth-child(9),
+  .market-table td:nth-child(9),
+  .market-table th:nth-child(10),
+  .market-table td:nth-child(10) {
+    display: none;
+  }
+
+  /* Same idea for the venue table: keep venue, pair, last and status. */
+  .crypto-venue-row {
+    grid-template-columns: minmax(66px, 0.9fr) minmax(104px, 1.4fr) minmax(70px, 1fr) 74px;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .crypto-venue-row > span:nth-child(4),
+  .crypto-venue-row > span:nth-child(5),
+  .crypto-venue-row > span:nth-child(7) {
+    display: none;
+  }
+
+  /* Visuals on phones: the visualization comes first, the picker becomes a
+     compact scrollable tray underneath instead of a 1,000px wall of chips. */
+  .viz-studio {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 8px;
+  }
+
+  .viz-main {
+    order: 1;
+    min-width: 0;
+  }
+
+  .viz-controls {
+    order: 2;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .viz-family-list {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-bottom: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .viz-family-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viz-family {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 108px;
+  }
+
+  .viz-definition-list {
+    max-height: 210px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .viz-selected-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .viz-selected-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .viz-selected-actions .workspace-action {
+    flex: 1 1 auto;
+  }
+
+  .viz-method-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .state-capabilities {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .visuals-page .view-head {
+    padding: 10px 10px 8px;
+  }
+
+  .workspace-tab .ws-icon {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

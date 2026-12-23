@@ -57,6 +57,7 @@ function readableStatus(status: string | null | undefined): string {
 
 export default function ResearchView({ symbol, signedIn, onRequestSignIn }: ResearchViewProps) {
   const [runs, setRuns] = useState<ResearchRun[]>([]);
+  const [runQuery, setRunQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ResearchRun | null>(null);
   const [verification, setVerification] = useState<ResearchVerification | null>(null);
@@ -177,6 +178,14 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
   const companyWarnings = companyResult
     ? [...(companyResult.comparability.warnings ?? []), ...(companyResult.warnings ?? [])]
     : [];
+  const runNeedle = runQuery.trim().toLowerCase();
+  const visibleRuns = runNeedle
+    ? runs.filter((run) =>
+        `${run.title} ${run.question ?? ""} ${run.result_hash} ${run.inputs.symbols?.join(" ") ?? ""} ${run.kind}`
+          .toLowerCase()
+          .includes(runNeedle),
+      )
+    : runs;
 
   return (
     <section className="research-view" aria-label="Research reproducibility log">
@@ -208,6 +217,20 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
             Sign in to run reproducible analyses, revisit past results and verify them against fresh
             data.
           </p>
+          <ul className="state-capabilities">
+            <li>
+              <b>Pinned inputs</b>
+              <span>Every run records the dataset hashes it consumed.</span>
+            </li>
+            <li>
+              <b>Replayable results</b>
+              <span>Recompute from the stored snapshot without pretending to refetch.</span>
+            </li>
+            <li>
+              <b>Integrity checks</b>
+              <span>SHA-256 result hash plus source-hash comparison.</span>
+            </li>
+          </ul>
           <button className="state-action" onClick={onRequestSignIn}>
             Sign in
           </button>
@@ -261,18 +284,28 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
           <div className="research-columns">
             <div className="research-list-column">
               <div className="alert-column-head">
-                <span>Saved runs</span>
+                <span>Saved runs · {visibleRuns.length}{runNeedle ? ` of ${runs.length}` : ""}</span>
                 <span>
-                  {runs.length} · engine {selected?.engine ?? "klurien-quant"}
+                  engine {selected?.engine ?? "klurien-quant"}
                 </span>
               </div>
+              <input
+                className="research-run-search"
+                type="search"
+                value={runQuery}
+                onChange={(event) => setRunQuery(event.target.value)}
+                placeholder="Filter by title, symbol, question or hash…"
+                aria-label="Filter saved research runs"
+              />
               <div className="research-run-list">
                 {runs.length === 0 ? (
                   <p className="command-hint alert-empty">
                     No runs yet. Run an analysis to create the first reproducible record.
                   </p>
+                ) : visibleRuns.length === 0 ? (
+                  <p className="command-hint alert-empty">No run matches “{runQuery}”.</p>
                 ) : (
-                  runs.map((run) => (
+                  visibleRuns.map((run) => (
                     <button
                       className={`research-run ${selected?.id === run.id ? "is-active" : ""}`}
                       key={run.id}

@@ -342,11 +342,14 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           <h3>Verified wallet links</h3>
           <span className="wallet-chip">Non-custodial</span>
         </div>
-        <p className="overview-muted">
-          Linking proves you control a public address by signing a single-use message. It is not
-          login, not custody and not permission to move funds. Klurien stores only the public
-          address, label, verification metadata and audit events.
-        </p>
+        <details className="section-disclosure">
+          <summary>How wallet linking works</summary>
+          <p>
+            Linking proves you control a public address by signing a single-use message. It is not
+            login, not custody and not permission to move funds. Klurien stores only the public
+            address, label, verification metadata and audit events.
+          </p>
+        </details>
 
         {!signedIn ? (
           <div className="wallet-signin">

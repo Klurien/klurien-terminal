@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { formatUtc } from "@/lib/format";
+import { formatCompact, formatPct, formatUtc } from "@/lib/format";
 import { useBinanceTickers, useCryptoCategories, useCryptoMarkets } from "@/lib/hooks";
 import type { CryptoMarketRow } from "@/lib/types";
 import CryptoMarketTable from "./CryptoMarketTable";
@@ -55,12 +55,51 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
     () => liveSymbols.filter((symbol) => tickers.bySymbol[symbol]).length,
     [liveSymbols, tickers.bySymbol],
   );
+  const summary = useMemo(() => {
+    let advancing = 0;
+    let declining = 0;
+    let marketCap = 0;
+    let volume = 0;
+    let topGainer: CryptoMarketRow | null = null;
+    let topLoser: CryptoMarketRow | null = null;
+    let mostActive: CryptoMarketRow | null = null;
+    for (const row of rows) {
+      const change = row.price_change_pct_24h;
+      if (change != null && change > 0) advancing += 1;
+      else if (change != null && change < 0) declining += 1;
+      if (change != null && (topGainer == null || change > (topGainer.price_change_pct_24h ?? -Infinity))) {
+        topGainer = row;
+      }
+      if (change != null && (topLoser == null || change < (topLoser.price_change_pct_24h ?? Infinity))) {
+        topLoser = row;
+      }
+      if (
+        row.total_volume != null &&
+        (mostActive == null || row.total_volume > (mostActive.total_volume ?? 0))
+      ) {
+        mostActive = row;
+      }
+      marketCap += row.market_cap ?? 0;
+      volume += row.total_volume ?? 0;
+    }
+    const directional = advancing + declining;
+    return {
+      advancing,
+      declining,
+      marketCap,
+      volume,
+      topGainer,
+      topLoser,
+      mostActive,
+      upShare: directional > 0 ? (advancing / directional) * 100 : 0,
+    };
+  }, [rows]);
   const liveLabel =
     tickers.status === "connected"
-      ? `Binance WS live · ${liveCount}/${liveSymbols.length}`
+      ? `Venue stream live · ${liveCount}/${liveSymbols.length}`
       : tickers.status === "idle"
-        ? "Binance WS idle"
-        : `Binance WS ${tickers.status}`;
+        ? "Live stream idle"
+        : `Live stream ${tickers.status}`;
 
   const changeOrder = (next: string) => {
     setOrder(next);
@@ -124,7 +163,16 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         <div className="view-provenance">
           <div className="provenance-line">
             <span className="source-pill">CoinGecko</span>
-            <span>Aggregated · auto 30s</span>
+            <span
+              className={`kx-status is-${markets.error ? "unavailable" : "delayed"}`}
+              title={
+                markets.error
+                  ? "The aggregate market feed is unavailable."
+                  : "Aggregated market data, refreshed every 30 seconds. It may lag live venue prices."
+              }
+            >
+              {markets.error ? "UNAVAILABLE" : "DELAYED"}
+            </span>
           </div>
           <span className="provenance-time" aria-live="polite">
             {markets.refreshing
@@ -135,16 +183,12 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
                   ? "Unavailable"
                   : "Loading…"}
           </span>
-          <span className={`live-note ${tickers.status === "connected" ? "is-live" : ""}`}>
-            <i aria-hidden="true" />
-            {liveLabel}
-          </span>
         </div>
       </header>
 
       <div className="markets-controls">
         <label>
-          <span>Search loaded page</span>
+          <span>Filter loaded rows</span>
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -153,7 +197,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           />
         </label>
         <label>
-          <span>Order</span>
+          <span>Ranking order</span>
           <select value={order} onChange={(event) => changeOrder(event.target.value)}>
             {ORDERS.map((item) => (
               <option key={item.id} value={item.id}>
@@ -184,6 +228,19 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           </select>
         </label>
         <div className="markets-controls-actions">
+          {query || category ? (
+            <button
+              className="markets-filter-clear"
+              onClick={() => {
+                setQuery("");
+                setCategory(null);
+                setPage(1);
+              }}
+              title="Clear the row filter and category"
+            >
+              Clear filters{query && category ? " · 2" : " · 1"}
+            </button>
+          ) : null}
           <button
             className="workspace-action"
             onClick={() => markets.reload()}
@@ -195,6 +252,51 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
             Export CSV
           </button>
         </div>
+      </div>
+
+      <div className="markets-summary" aria-label="Loaded market summary">
+        <span>
+          <b>{rows.length}</b> loaded rows
+        </span>
+        <span className="value-up">{summary.advancing} advancing</span>
+        <span className="value-down">{summary.declining} declining</span>
+        <span className="markets-breadth" title="Advancing share of loaded rows with a 24h change">
+          <span className="markets-breadth-bar" aria-hidden="true">
+            <i style={{ width: `${summary.upShare}%` }} />
+          </span>
+          {summary.upShare.toFixed(0)}% up
+        </span>
+        <span>
+          Loaded cap <b>${formatCompact(summary.marketCap)}</b> · Vol{" "}
+          <b>${formatCompact(summary.volume)}</b>
+        </span>
+        {summary.topGainer ? (
+          <span
+            className="value-up"
+            title={`Top gainer · ${summary.topGainer.name ?? summary.topGainer.symbol} 24h`}
+          >
+            ▲ <b>{summary.topGainer.symbol}</b>{" "}
+            {formatPct(summary.topGainer.price_change_pct_24h)}
+          </span>
+        ) : null}
+        {summary.topLoser ? (
+          <span
+            className="value-down"
+            title={`Top loser · ${summary.topLoser.name ?? summary.topLoser.symbol} 24h`}
+          >
+            ▼ <b>{summary.topLoser.symbol}</b>{" "}
+            {formatPct(summary.topLoser.price_change_pct_24h)}
+          </span>
+        ) : null}
+        {summary.mostActive ? (
+          <span title={`Most active · ${summary.mostActive.symbol} 24h quote volume`}>
+            VOL <b>{summary.mostActive.symbol}</b>
+          </span>
+        ) : null}
+        <span className="summary-spacer" />
+        <span className={`kx-status is-${tickers.status === "connected" ? "live" : "degraded"}`}>
+          {tickers.status === "connected" ? `LIVE · ${liveCount}/${liveSymbols.length}` : liveLabel}
+        </span>
       </div>
 
       {markets.error ? (
@@ -221,7 +323,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       <div className="markets-foot">
         <span>
           Page {page} · {rows.length} loaded rows
-          {category ? ` · category ${category}` : ""}
+          {category ? ` · category ${category}` : ""} · column headers sort the loaded rows
         </span>
         <div className="markets-pagination">
           <button
@@ -243,7 +345,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <footer className="overview-attribution">
         Data via CoinGecko · aggregated and may be delayed · commercial redistribution requires a
-        CoinGecko plan. Search filters the loaded page, not the entire remote universe.
+        CoinGecko plan. The row filter applies to this loaded page, not the entire remote universe.
       </footer>
     </section>
   );

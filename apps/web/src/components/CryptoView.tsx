@@ -438,75 +438,84 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
             </div>
           </header>
 
-          {perpOnly ? (
-            <div className="crypto-perp-only">
-              Hyperliquid perp only · no spot venue for this market
-            </div>
-          ) : null}
+          <div className="crypto-panel">
+            {perpOnly ? (
+              <div className="crypto-perp-only">
+                Hyperliquid perp only · no spot venue for this market
+              </div>
+            ) : null}
 
-          <div className="crypto-venue-table" role="table" aria-label="Spot venues">
-            <div className="crypto-venue-row is-head" role="row">
-              <span>Venue</span>
-              <span>Pair</span>
-              <span>Last</span>
-              <span>Bid</span>
-              <span>Ask</span>
-              <span>Status</span>
-              <span>Updated</span>
+            <div className="crypto-venue-table" role="table" aria-label="Spot venues">
+              <div className="crypto-venue-row is-head" role="row">
+                <span>Venue</span>
+                <span>Pair</span>
+                <span>Last</span>
+                <span>Bid</span>
+                <span>Ask</span>
+                <span>Status</span>
+                <span>Updated</span>
+              </div>
+              {venueRows.map((row) => {
+                const staticSymbol =
+                  (CRYPTO_VENUES[symbol] as Record<string, string | undefined> | undefined)?.[
+                    row.venue
+                  ] ?? null;
+                const venueSymbol =
+                  row.quote?.symbol ??
+                  selected?.venues[row.venue]?.symbol ??
+                  staticSymbol ??
+                  (row.venue === "binance" && selected ? `${selected.base}USDT` : null);
+                const venueQuoteCurrency =
+                  row.quote?.quoteCurrency ??
+                  selected?.venues[row.venue]?.quote ??
+                  (row.venue === "binance" ? "USDT" : "USD");
+                const isComparable = row.quote?.quoteCurrency === compareCurrency;
+                const isBestBid =
+                  isComparable && row.quote?.bid != null && row.quote.bid === bestBid;
+                const isBestAsk =
+                  isComparable && row.quote?.ask != null && row.quote.ask === bestAsk;
+                return (
+                  <div
+                    className={`crypto-venue-row ${venueTone(row.status)}`}
+                    role="row"
+                    key={row.venue}
+                  >
+                    <span className="crypto-venue-name">{row.label}</span>
+                    <span className="crypto-venue-pair">
+                      {venueSymbol ? `${venueSymbol} · ${venueQuoteCurrency}` : "Not listed"}
+                    </span>
+                    <span className="crypto-venue-last">
+                      {row.quote ? formatPrice(row.quote.price) : "—"}
+                    </span>
+                    <span className={`crypto-venue-cell ${isBestBid ? "is-best" : ""}`}>
+                      {row.quote?.bid != null ? formatPrice(row.quote.bid) : "—"}
+                    </span>
+                    <span className={`crypto-venue-cell ${isBestAsk ? "is-best" : ""}`}>
+                      {row.quote?.ask != null ? formatPrice(row.quote.ask) : "—"}
+                    </span>
+                    <span className="crypto-venue-status">
+                      <i aria-hidden="true" />
+                      {statusLabel(row.status)}
+                    </span>
+                    <span
+                      className="crypto-venue-updated"
+                      title={
+                        row.quote?.at
+                          ? formatUtc(new Date(row.quote.at).toISOString())
+                          : undefined
+                      }
+                    >
+                      {ageLabel(row.quote?.at ?? null)}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-            {venueRows.map((row) => {
-              const staticSymbol =
-                (CRYPTO_VENUES[symbol] as Record<string, string | undefined> | undefined)?.[
-                  row.venue
-                ] ?? null;
-              const venueSymbol =
-                row.quote?.symbol ??
-                selected?.venues[row.venue]?.symbol ??
-                staticSymbol ??
-                (row.venue === "binance" && selected ? `${selected.base}USDT` : null);
-              const venueQuoteCurrency =
-                row.quote?.quoteCurrency ??
-                selected?.venues[row.venue]?.quote ??
-                (row.venue === "binance" ? "USDT" : "USD");
-              const isComparable = row.quote?.quoteCurrency === compareCurrency;
-              const isBestBid = isComparable && row.quote?.bid != null && row.quote.bid === bestBid;
-              const isBestAsk = isComparable && row.quote?.ask != null && row.quote.ask === bestAsk;
-              return (
-                <div
-                  className={`crypto-venue-row ${venueTone(row.status)}`}
-                  role="row"
-                  key={row.venue}
-                >
-                  <span className="crypto-venue-name">{row.label}</span>
-                  <span className="crypto-venue-pair">
-                    {venueSymbol ? `${venueSymbol} · ${venueQuoteCurrency}` : "Not listed"}
-                  </span>
-                  <span className="crypto-venue-last">
-                    {row.quote ? formatPrice(row.quote.price) : "—"}
-                  </span>
-                  <span className={`crypto-venue-cell ${isBestBid ? "is-best" : ""}`}>
-                    {row.quote?.bid != null ? formatPrice(row.quote.bid) : "—"}
-                  </span>
-                  <span className={`crypto-venue-cell ${isBestAsk ? "is-best" : ""}`}>
-                    {row.quote?.ask != null ? formatPrice(row.quote.ask) : "—"}
-                  </span>
-                  <span className="crypto-venue-status">
-                    <i aria-hidden="true" />
-                    {statusLabel(row.status)}
-                  </span>
-                  <span className="crypto-venue-updated" title={row.quote?.at ? formatUtc(new Date(row.quote.at).toISOString()) : undefined}>{ageLabel(row.quote?.at ?? null)}</span>
-                </div>
-              );
-            })}
+
+            {venues.detail ? <p className="crypto-venue-detail">{venues.detail}</p> : null}
           </div>
 
-          {venues.detail ? <p className="crypto-venue-detail">{venues.detail}</p> : null}
-
-          <CryptoOrderBook symbol={symbol} binanceSymbol={binanceSymbol} />
-          <HyperliquidContext
-            symbol={symbol}
-            coin={selected?.venues.hyperliquid?.symbol}
-          />
+          <HyperliquidContext symbol={symbol} coin={selected?.venues.hyperliquid?.symbol} />
         </div>
 
         <aside className="crypto-side">
@@ -551,6 +560,23 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
             ) : null}
           </div>
 
+          <CryptoOrderBook symbol={symbol} binanceSymbol={binanceSymbol} />
+
+          <div className="crypto-side-block">
+            <span className="provider-section-label">Venue coverage</span>
+            {venueRows.map((row) => (
+              <div className="crypto-metric" key={`coverage-${row.venue}`}>
+                <span>{row.label}</span>
+                <b className={row.status === "connected" ? "value-up" : "value-warn"}>
+                  {statusLabel(row.status)}
+                </b>
+              </div>
+            ))}
+            <p>
+              Best bid, ask and dispersion compare same-currency venues only. Streams are public
+              venue data, not execution quotes.
+            </p>
+          </div>
         </aside>
       </div>
       <p className="crypto-desk-footnote">

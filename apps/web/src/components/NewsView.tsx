@@ -129,11 +129,21 @@ interface ItemActionsProps {
   item: NewsItem;
   saved: boolean;
   copied: boolean;
+  read: boolean;
   onToggleSaved: () => void;
   onCopy: () => void;
+  onOpen: () => void;
 }
 
-function ItemActions({ item, saved, copied, onToggleSaved, onCopy }: ItemActionsProps) {
+function ItemActions({
+  item,
+  saved,
+  copied,
+  read,
+  onToggleSaved,
+  onCopy,
+  onOpen,
+}: ItemActionsProps) {
   return (
     <div className="news-item-actions">
       <a
@@ -142,6 +152,7 @@ function ItemActions({ item, saved, copied, onToggleSaved, onCopy }: ItemActions
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`Read ${item.title} at ${item.source}`}
+        onClick={onOpen}
       >
         Read at {item.source} ↗
       </a>
@@ -164,6 +175,12 @@ function ItemActions({ item, saved, copied, onToggleSaved, onCopy }: ItemActions
       >
         {copied ? "Copied" : "Copy link"}
       </button>
+      <span
+        className={`news-read-state ${read ? "is-read" : ""}`}
+        title={read ? "Read in this browser" : "Unread"}
+      >
+        {read ? "read" : "unread"}
+      </span>
     </div>
   );
 }
@@ -176,9 +193,11 @@ export default function NewsView({ onInspect }: NewsViewProps) {
   const [query, setQuery] = useState("");
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [onlySaved, setOnlySaved] = useState(false);
+  const [onlyUnread, setOnlyUnread] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [mode, setMode] = usePersistentState<NewsMode>("klurien.newsMode.v1", "editorial");
   const [bookmarks, setBookmarks] = usePersistentState<string[]>("klurien.newsBookmarks.v1", []);
+  const [readIds, setReadIds] = usePersistentState<string[]>("klurien.newsRead.v1", []);
   const now = useNow(60_000);
 
   useEffect(() => {
@@ -208,6 +227,27 @@ export default function NewsView({ onInspect }: NewsViewProps) {
 
   const items = useMemo(() => state.envelope?.data.items ?? [], [state.envelope]);
   const feeds = state.envelope?.data.feeds ?? [];
+  // The same story can arrive from several feeds. Collapse identical links and
+  // normalized titles for display only; every count below says what it counts.
+  const deduped = useMemo(() => {
+    const seen = new Set<string>();
+    const unique: NewsItem[] = [];
+    for (const item of items) {
+      const key = (item.url || item.title)
+        .toLowerCase()
+        .replace(/[?#].*$/, "")
+        .replace(/\/+$/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(item);
+    }
+    return { items: unique, hidden: items.length - unique.length };
+  }, [items]);
+  const uniqueItems = deduped.items;
+  const readSet = useMemo(() => new Set(readIds), [readIds]);
+  const unreadCount = uniqueItems.filter((item) => !readSet.has(item.id)).length;
 
   const sources = useMemo(() => {
     const counts = new Map<string, { name: string; count: number }>();
@@ -250,10 +290,11 @@ export default function NewsView({ onInspect }: NewsViewProps) {
     const needle = query.trim().toLowerCase();
     const hours = DATE_FILTERS.find((entry) => entry.id === dateFilter)?.hours ?? null;
     const windowMs = hours != null ? hours * 3_600_000 : null;
-    return items.filter((item) => {
+    return uniqueItems.filter((item) => {
       if (source !== "all" && item.source_id !== source) return false;
       if (topic !== "all" && !topicsFor(item).includes(topic)) return false;
       if (onlySaved && !bookmarks.includes(item.id)) return false;
+      if (onlyUnread && readSet.has(item.id)) return false;
       if (windowMs != null) {
         const stamp = timestampOf(item);
         if (stamp == null || now === 0 || now - stamp > windowMs) return false;
@@ -264,7 +305,18 @@ export default function NewsView({ onInspect }: NewsViewProps) {
       }
       return true;
     });
-  }, [bookmarks, dateFilter, items, now, onlySaved, query, source, topic]);
+  }, [
+    bookmarks,
+    dateFilter,
+    uniqueItems,
+    now,
+    onlySaved,
+    onlyUnread,
+    query,
+    readSet,
+    source,
+    topic,
+  ]);
 
   const [lead, ...rest] = filtered;
   const dateFilterActive = dateFilter !== "all";
@@ -291,12 +343,20 @@ export default function NewsView({ onInspect }: NewsViewProps) {
     setTick((value) => value + 1);
   };
 
+  const markRead = (id: string) => {
+    setReadIds((previous) =>
+      previous.includes(id) ? previous : [id, ...previous].slice(0, 1000),
+    );
+  };
+
   const actionProps = (item: NewsItem) => ({
     item,
     saved: bookmarks.includes(item.id),
     copied: copiedId === item.id,
+    read: readSet.has(item.id),
     onToggleSaved: () => toggleSaved(item.id),
     onCopy: () => void copyLink(item),
+    onOpen: () => markRead(item.id),
   });
 
   return (
@@ -388,6 +448,14 @@ export default function NewsView({ onInspect }: NewsViewProps) {
           aria-pressed={onlySaved}
         >
           Saved <em>{bookmarks.length}</em>
+        </button>
+        <button
+          className={`news-saved-filter ${onlyUnread ? "is-active" : ""}`}
+          onClick={() => setOnlyUnread((value) => !value)}
+          aria-pressed={onlyUnread}
+          title="Show only headlines you have not opened in this browser"
+        >
+          Unread <em>{unreadCount}</em>
         </button>
       </div>
 
@@ -482,7 +550,8 @@ export default function NewsView({ onInspect }: NewsViewProps) {
           <div className="news-ws-main">
             <div className="news-ws-result-line">
               <span>
-                {filtered.length} of {items.length} headlines
+                {filtered.length} of {uniqueItems.length} headlines
+                {deduped.hidden > 0 ? ` · ${deduped.hidden} duplicate${deduped.hidden === 1 ? "" : "s"} hidden` : ""}
                 {topic !== "all"
                   ? ` · topic ${TOPIC_RULES.find((rule) => rule.id === topic)?.label ?? topic}`
                   : ""}
@@ -490,6 +559,7 @@ export default function NewsView({ onInspect }: NewsViewProps) {
               </span>
               <span>
                 {onlySaved ? "Saved only · " : ""}
+                {onlyUnread ? "Unread only · " : ""}
                 {dateFilterActive
                   ? `${DATE_FILTERS.find((entry) => entry.id === dateFilter)?.label} window`
                   : "newest first"}
@@ -515,6 +585,7 @@ export default function NewsView({ onInspect }: NewsViewProps) {
                     setTopic("all");
                     setDateFilter("all");
                     setOnlySaved(false);
+                    setOnlyUnread(false);
                   }}
                 >
                   Reset filters
@@ -523,7 +594,7 @@ export default function NewsView({ onInspect }: NewsViewProps) {
             ) : null}
 
             {lead ? (
-              <article className="news-lead">
+              <article className={`news-lead ${readSet.has(lead.id) ? "is-read" : ""}`}>
                 <ItemMeta item={lead} />
                 <h3 className="news-lead-title">
                   <a href={lead.url} target="_blank" rel="noopener noreferrer">
@@ -537,10 +608,18 @@ export default function NewsView({ onInspect }: NewsViewProps) {
             ) : null}
 
             {rest.length > 0 ? (
-              <div className={`news-ws-feed is-${mode}`}>
+              <>
+                <div className="news-feed-divider">
+                  <span>Earlier headlines</span>
+                  <em>{rest.length}</em>
+                </div>
+                <div className={`news-ws-feed is-${mode}`}>
                 {rest.map((item) =>
                   mode === "grid" ? (
-                    <article className="news-card" key={item.id}>
+                    <article
+                      className={`news-card ${readSet.has(item.id) ? "is-read" : ""}`}
+                      key={item.id}
+                    >
                       <ItemMeta item={item} />
                       <h3 className="news-card-title">
                         <a href={item.url} target="_blank" rel="noopener noreferrer">
@@ -552,7 +631,12 @@ export default function NewsView({ onInspect }: NewsViewProps) {
                       <ItemActions {...actionProps(item)} />
                     </article>
                   ) : (
-                    <article className={`news-row ${mode === "compact" ? "is-compact" : ""}`} key={item.id}>
+                    <article
+                      className={`news-row ${mode === "compact" ? "is-compact" : ""} ${
+                        readSet.has(item.id) ? "is-read" : ""
+                      }`}
+                      key={item.id}
+                    >
                       <div className="news-row-body">
                         <ItemMeta item={item} />
                         <h3 className="news-row-title">
@@ -569,7 +653,8 @@ export default function NewsView({ onInspect }: NewsViewProps) {
                     </article>
                   ),
                 )}
-              </div>
+                </div>
+              </>
             ) : null}
           </div>
 

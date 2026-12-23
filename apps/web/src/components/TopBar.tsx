@@ -60,10 +60,6 @@ export default function TopBar({
       </button>
 
       <div id="topbar-actions" className="topbar-right">
-        <span className="topbar-market-status" title="Crypto markets trade continuously">
-          <span className="topbar-market-dot" aria-hidden="true" />
-          Crypto · 24/7
-        </span>
         <button
           className={`topbar-action topbar-toggle ${watchlistOpen ? "is-active" : ""}`}
           onClick={onToggleWatchlist}
@@ -81,8 +77,7 @@ export default function TopBar({
         <button
           className="topbar-action topbar-assistant"
           onClick={onOpenAssistant}
-          title="Ask the Klurien assistant"
-          aria-keyshortcuts="Meta+/ Control+/"
+          title="Open the read-only research assistant"
         >
           Assistant
         </button>

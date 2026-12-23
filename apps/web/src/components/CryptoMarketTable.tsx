@@ -81,7 +81,7 @@ export default function CryptoMarketTable({
 
   return (
     <div className="market-table-wrap">
-      <table className="market-table">
+      <table className="market-table" aria-busy={loading}>
         <thead>
           <tr>
             {COLUMNS.map((column, index) => (
@@ -119,9 +119,27 @@ export default function CryptoMarketTable({
           {loading
             ? Array.from({ length: 8 }).map((_, index) => (
                 <tr className="market-row is-skeleton" key={`skeleton-${index}`}>
-                  <td colSpan={COLUMNS.length}>
-                    <span />
-                  </td>
+                  {COLUMNS.map((column, columnIndex) => (
+                    <td
+                      key={`skeleton-${index}-${columnIndex}`}
+                      className={column.numeric ? "is-numeric" : undefined}
+                    >
+                      <span
+                        className="kx-skeleton"
+                        style={{
+                          width:
+                            columnIndex === 1
+                              ? "70%"
+                              : column.numeric
+                                ? "55%"
+                                : columnIndex === 0
+                                  ? "30%"
+                                  : "45%",
+                          marginLeft: column.numeric ? "auto" : undefined,
+                        }}
+                      />
+                    </td>
+                  ))}
                 </tr>
               ))
             : sorted.map((row) => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { WORKSPACE_NAV } from "@/lib/workspaceNav";
+import WorkspaceIcon from "./WorkspaceIcon";
 
 interface SideNavProps {
   open: boolean;
@@ -127,8 +128,13 @@ export default function SideNav({
                       aria-current={currentView === item.id ? "page" : undefined}
                       onClick={run(() => onSelectView(item.id))}
                     >
-                      <span className="side-nav-label">{item.label}</span>
-                      <small>{item.description}</small>
+                      <span className="side-nav-icon" aria-hidden="true">
+                        <WorkspaceIcon id={item.id} />
+                      </span>
+                      <span className="side-nav-copy">
+                        <span className="side-nav-label">{item.label}</span>
+                        <small>{item.description}</small>
+                      </span>
                     </button>
                   ))}
                 </nav>

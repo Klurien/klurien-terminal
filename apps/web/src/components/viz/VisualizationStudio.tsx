@@ -354,8 +354,20 @@ export default function VisualizationStudio({
       })
     : supportedDefinitions(dataset);
   const familyEntries = entries.filter((entry) => entry.definition.family === family);
+  const searchNeedle = definitionQuery.trim().toLowerCase();
+  const searching = searchNeedle.length > 0;
+  const searchEntries = searching
+    ? entries.filter((entry) => {
+        const familyLabel =
+          VIZ_FAMILIES.find((item) => item.id === entry.definition.family)?.label ?? "";
+        return `${entry.definition.label} ${entry.definition.description} ${familyLabel}`
+          .toLowerCase()
+          .includes(searchNeedle);
+      })
+    : [];
+  const listedEntries = searching ? searchEntries : familyEntries;
   const selectedEntry =
-    familyEntries.find((entry) => entry.definition.id === definitionId) ??
+    entries.find((entry) => entry.definition.id === definitionId) ??
     familyEntries.find((entry) => entry.support.ok) ??
     familyEntries[0] ??
     null;
@@ -363,23 +375,20 @@ export default function VisualizationStudio({
   const activeDataset = datasetFor(definition);
   const groupOptions =
     activeDataset?.kind === "series" ? activeDataset.groups.map((group) => group.label) : [];
-  const visibleFamilyEntries = familyEntries.filter((entry) => {
-    const needle = definitionQuery.trim().toLowerCase();
-    if (!needle) return true;
-    return `${entry.definition.label} ${entry.definition.description}`
-      .toLowerCase()
-      .includes(needle);
-  });
-  // Large families (the generated live catalog) are grouped by metric so the
-  // list stays scannable instead of becoming a wall of chips.
-  const groupDefinitions = !definitionQuery && visibleFamilyEntries.length > 18;
+  const visibleFamilyEntries = listedEntries;
+  // Large result sets are grouped by metric (and family while searching) so
+  // the list stays scannable instead of becoming a wall of chips.
+  const groupDefinitions = visibleFamilyEntries.length > 18;
   const definitionGroups = (() => {
     if (!groupDefinitions) return [];
     const groups = new Map<string, typeof visibleFamilyEntries>();
     for (const entry of visibleFamilyEntries) {
-      const key = entry.definition.label.includes(" · ")
+      const metric = entry.definition.label.includes(" · ")
         ? entry.definition.label.split(" · ")[0]
         : "Core views";
+      const familyLabel =
+        VIZ_FAMILIES.find((item) => item.id === entry.definition.family)?.label ?? "Other";
+      const key = searching ? `${familyLabel} · ${metric}` : metric;
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
     return [...groups.entries()];
@@ -396,7 +405,10 @@ export default function VisualizationStudio({
           ? entry.definition.description
           : `${entry.definition.description} · ${entry.support.reason}`
       }
-      onClick={() => setDefinitionId(entry.definition.id)}
+      onClick={() => {
+        setDefinitionId(entry.definition.id);
+        setFamily(entry.definition.family);
+      }}
       aria-pressed={definition?.id === entry.definition.id}
     >
       {shortLabel && entry.definition.label.includes(" · ")
@@ -530,7 +542,7 @@ export default function VisualizationStudio({
 
   return (
     <div className="viz-studio">
-      <aside className="viz-controls" aria-label="Visualization configuration">
+      <aside className="viz-controls" id="viz-picker" aria-label="Visualization configuration">
         {showPairSelector && pairOptions && pairOptions.length > 0 ? (
           <div className="viz-control-block">
             <span className="viz-control-label">Pair</span>
@@ -616,17 +628,22 @@ export default function VisualizationStudio({
 
         <div className="viz-control-block">
           <span className="viz-control-label">
-            Visual type · {familyEntries.filter((entry) => entry.support.ok).length} available
+            {searching
+              ? `Search results · ${visibleFamilyEntries.filter((entry) => entry.support.ok).length} available across all families`
+              : `Visual type · ${familyEntries.filter((entry) => entry.support.ok).length} available`}
           </span>
-          {familyEntries.length > 12 ? (
-            <input
-              className="viz-definition-search"
-              type="search"
-              value={definitionQuery}
-              onChange={(event) => setDefinitionQuery(event.target.value)}
-              placeholder={`Filter ${familyEntries.length} visual types…`}
-              aria-label="Filter visual types"
-            />
+          <input
+            className="viz-definition-search"
+            type="search"
+            value={definitionQuery}
+            onChange={(event) => setDefinitionQuery(event.target.value)}
+            placeholder={`Search all ${entries.length} visual types…`}
+            aria-label="Search all visual types"
+          />
+          {searching ? (
+            <small className="viz-control-note">
+              Searching every family. Pick a result to jump to its family.
+            </small>
           ) : null}
           {groupDefinitions ? (
             <div className="viz-definition-groups">
@@ -649,13 +666,13 @@ export default function VisualizationStudio({
               No visual type matches “{definitionQuery}”.
             </small>
           ) : null}
-          {familyEntries.some((entry) => !entry.support.ok) ? (
+          {listedEntries.some((entry) => !entry.support.ok) ? (
             <details className="viz-unavailable">
               <summary>
-                {familyEntries.filter((entry) => !entry.support.ok).length} unavailable
+                {listedEntries.filter((entry) => !entry.support.ok).length} unavailable
                 {autoMode ? " with the live data" : " for this dataset"}
               </summary>
-              {familyEntries
+              {listedEntries
                 .filter((entry) => !entry.support.ok)
                 .map((entry) => (
                   <p key={entry.definition.id}>
@@ -731,6 +748,17 @@ export default function VisualizationStudio({
             <p>{definition?.description}</p>
           </div>
           <div className="viz-selected-actions">
+            <button
+              className="workspace-action viz-browse-action"
+              onClick={() =>
+                document
+                  .getElementById("viz-picker")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              title="Jump to the family and visual-type picker"
+            >
+              Browse visuals
+            </button>
             <button className="workspace-action" onClick={saveConfiguration} disabled={!artifact}>
               Save configuration
             </button>

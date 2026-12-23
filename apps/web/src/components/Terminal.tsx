@@ -36,6 +36,7 @@ import TradeRail from "./TradeRail";
 import TradingVisuals from "./TradingVisuals";
 import WalletView from "./WalletView";
 import Watchlist from "./Watchlist";
+import WorkspaceIcon from "./WorkspaceIcon";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import { useEnsureBookRecording } from "@/lib/bookmapRecorder";
@@ -226,7 +227,7 @@ export default function Terminal() {
   );
   const [storedRailWidth, setRailWidth] = usePersistentState<number>(
     "klurien.tradeRailWidth.v1",
-    320,
+    300,
   );
   const watchResize = useEdgeResize(storedWatchWidth, 200, 420, 1, setWatchWidth);
   const railResize = useEdgeResize(storedRailWidth, 280, 520, -1, setRailWidth);
@@ -965,7 +966,8 @@ export default function Terminal() {
                 className={`workspace-tab ${workspaceView === item.id ? "is-active" : ""}`}
                 onClick={() => setStoredView(item.id)}
               >
-                {item.label}
+                <WorkspaceIcon id={item.id} />
+                <span>{item.label}</span>
               </button>
             ))}
             <details className="workspace-more" ref={moreNavRef}>
@@ -985,6 +987,7 @@ export default function Terminal() {
                   }}
                 >
                   Learn
+                  <small>How the terminal and its data policies work</small>
                 </button>
               </div>
             </details>
@@ -1068,6 +1071,8 @@ export default function Terminal() {
                 if (row.id) setAssetId(row.id);
               }}
               onOpenMarkets={() => setStoredView("markets")}
+              watchlist={watchlist}
+              onSelectSymbol={selectSymbol}
             />
           ) : workspaceView === "markets" ? (
             <MarketsView
@@ -1096,8 +1101,8 @@ export default function Terminal() {
                 <div>
                   <h2>Visuals</h2>
                   <p>
-                    Every audited representation of your pair: price, statistics, risk,
-                    microstructure and multivariate. Switch the pair here and the chart follows.
+                    Every audited representation of the active pair. Switch the pair here and the
+                    chart follows.
                   </p>
                 </div>
                 <div className="view-provenance">

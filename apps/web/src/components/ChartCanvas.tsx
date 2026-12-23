@@ -864,7 +864,15 @@ function baseOption(
       fontFamily: MONO,
       fontSize: 10.5,
       margin: 10,
-      formatter: (value: number) => formatPrice(value, unit),
+      // The last-price badge is drawn on the axis edge. Hide any tick label
+      // that would sit under it so the current price is never obscured.
+      formatter: (value: number) => {
+        const span = maximum - minimum;
+        if (lastPrice != null && span > 0 && Math.abs(value - lastPrice) < span * 0.055) {
+          return "";
+        }
+        return formatPrice(value, unit);
+      },
     },
     axisPointer: {
       label: {

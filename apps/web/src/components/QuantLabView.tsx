@@ -490,6 +490,7 @@ export default function QuantLabView({
   const [mode, setMode] = useState<LabModule>("overview");
   const [capabilities, setCapabilities] = useState<QuantLabCapabilities | null>(null);
   const [recentRuns, setRecentRuns] = useState<ResearchRun[]>([]);
+  const [historyQuery, setHistoryQuery] = useState("");
   const [run, setRun] = useState<ResearchRun | null>(null);
   const [result, setResult] = useState<QuantLabResult | null>(null);
   const [verification, setVerification] = useState<ResearchVerification | null>(null);
@@ -668,6 +669,14 @@ export default function QuantLabView({
   const ranges = capabilities?.ranges?.length ? capabilities.ranges : DEFAULT_RANGES;
   const activeIndex = MODULES.findIndex((item) => item.id === mode);
   const activeModule = MODULES[activeIndex >= 0 ? activeIndex : 0];
+  const historyNeedle = historyQuery.trim().toLowerCase();
+  const visibleRuns = historyNeedle
+    ? recentRuns.filter((item) =>
+        `${item.title} ${item.inputs.analysis ?? ""} ${item.result_hash} ${item.created_at}`
+          .toLowerCase()
+          .includes(historyNeedle),
+      )
+    : recentRuns;
 
   return (
     <section className="quant-lab-view" aria-label="Quantitative research laboratory">
@@ -694,6 +703,20 @@ export default function QuantLabView({
             Sign in to calculate statistics, run a historical simulation and replay the exact
             snapshot later.
           </p>
+          <ul className="state-capabilities">
+            <li>
+              <b>Immutable daily bars</b>
+              <span>Results are computed from a pinned snapshot, not a moving window.</span>
+            </li>
+            <li>
+              <b>Method visible</b>
+              <span>Assumptions, formulas and warnings ship with every result.</span>
+            </li>
+            <li>
+              <b>Next-open execution</b>
+              <span>Backtests fill at the next open with explicit costs and slippage.</span>
+            </li>
+          </ul>
           <button className="state-action" onClick={onRequestSignIn}>
             Sign in
           </button>
@@ -701,8 +724,20 @@ export default function QuantLabView({
       ) : (
         <div className="quant-lab-grid">
           <aside className="quant-lab-rail" aria-label="Quant Lab modules">
-            <span className="quant-rail-label">Research modules</span>
-            {MODULES.map((item) => (
+            <span className="quant-rail-label">Workspace</span>
+            {MODULES.filter((item) => !(ANALYSIS_MODULES as string[]).includes(item.id)).map((item) => (
+              <button
+                key={item.id}
+                className={`quant-rail-item ${mode === item.id ? "is-active" : ""}`}
+                onClick={() => selectModule(item.id)}
+                aria-pressed={mode === item.id}
+              >
+                <span>{item.label}</span>
+                <small>{item.note}</small>
+              </button>
+            ))}
+            <span className="quant-rail-label">Analysis</span>
+            {MODULES.filter((item) => (ANALYSIS_MODULES as string[]).includes(item.id)).map((item) => (
               <button
                 key={item.id}
                 className={`quant-rail-item ${mode === item.id ? "is-active" : ""}`}
@@ -737,6 +772,16 @@ export default function QuantLabView({
                 <small>engine {capabilities?.engine_version ?? "1.0.0"}</small>
               </div>
             </div>
+
+            {isAnalysis(mode) ? (
+              <div className="quant-flow" aria-label="Experiment flow">
+                <span className={!run ? "is-current" : ""}>Configure</span>
+                <span className={run && !result ? "is-current" : ""}>Run</span>
+                <span className={result ? "is-current" : ""}>Results</span>
+                <span className={verification ? "is-current" : ""}>Verify</span>
+                <span>Research log</span>
+              </div>
+            ) : null}
 
             {error ? (
               <div className="command-error" role="alert">
@@ -842,7 +887,18 @@ export default function QuantLabView({
             {mode === "history" ? (
               <div className="quant-history">
                 <div className="quant-history-head">
-                  <span>Saved Quant Lab runs</span>
+                  <span>
+                    Saved Quant Lab runs · {visibleRuns.length}
+                    {historyNeedle ? ` of ${recentRuns.length}` : ""}
+                  </span>
+                  <input
+                    className="quant-history-search"
+                    type="search"
+                    value={historyQuery}
+                    onChange={(event) => setHistoryQuery(event.target.value)}
+                    placeholder="Filter by title, module or hash…"
+                    aria-label="Filter saved Quant Lab runs"
+                  />
                   <button className="workspace-action" onClick={onOpenResearch}>
                     Open full research log
                   </button>
@@ -851,8 +907,12 @@ export default function QuantLabView({
                   <p className="command-hint alert-empty">
                     No Quant Lab runs yet. Run an analysis or a backtest to create a pinned record.
                   </p>
+                ) : visibleRuns.length === 0 ? (
+                  <p className="command-hint alert-empty">
+                    No saved run matches “{historyQuery}”.
+                  </p>
                 ) : (
-                  recentRuns.map((item) => (
+                  visibleRuns.map((item) => (
                     <button className="quant-history-row" key={item.id} onClick={() => openRun(item)}>
                       <span>{item.title}</span>
                       <span>{formatUtc(item.created_at)}</span>
