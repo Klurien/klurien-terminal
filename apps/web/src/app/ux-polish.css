@@ -1292,6 +1292,23 @@ textarea:focus-visible {
     width: 62px;
   }
 
+  .market-table th:nth-child(10),
+  .market-table td:nth-child(10) {
+    width: 58px;
+  }
+
+  .market-spark {
+    width: 58px;
+    padding-inline: 0 !important;
+  }
+
+  .market-spark svg {
+    width: 56px;
+    max-width: 56px;
+    height: 22px;
+    margin: 0;
+  }
+
   .market-table td:nth-child(2) {
     overflow: hidden;
   }
@@ -1320,9 +1337,7 @@ textarea:focus-visible {
   .market-table th:nth-child(8),
   .market-table td:nth-child(8),
   .market-table th:nth-child(9),
-  .market-table td:nth-child(9),
-  .market-table th:nth-child(10),
-  .market-table td:nth-child(10) {
+  .market-table td:nth-child(9) {
     display: none;
   }
 
