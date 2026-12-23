@@ -115,6 +115,23 @@ interface WalletViewProps {
   onRequestSignIn: () => void;
 }
 
+const CHAIN_NAMES: Record<number, string> = {
+  1: "Ethereum",
+  10: "Optimism",
+  56: "BNB Chain",
+  137: "Polygon",
+  324: "zkSync Era",
+  8453: "Base",
+  42161: "Arbitrum One",
+  43114: "Avalanche",
+  59144: "Linea",
+  534352: "Scroll",
+};
+
+function chainLabel(id: number): string {
+  return CHAIN_NAMES[id] ?? `Chain ${id}`;
+}
+
 export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProps) {
   const [address, setAddress] = usePersistentState<string>("klurien.walletAddress.v1", "");
   const [input, setInput] = useState(address);
@@ -309,6 +326,20 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
 
   const current = snapshot.key === snapshotKey ? snapshot : null;
   const loading = validAddress && !current;
+  const [walletTab, setWalletTab] = useState<"overview" | "receive" | "send" | "learn">(
+    "overview",
+  );
+  const [addressCopied, setAddressCopied] = useState(false);
+  const copyAddress = async () => {
+    if (!validAddress) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setAddressCopied(true);
+      window.setTimeout(() => setAddressCopied(false), 2000);
+    } catch {
+      setAddressCopied(false);
+    }
+  };
   const positions = current?.state?.assetPositions ?? [];
   const unrealized = positions.reduce(
     (sum, item) => sum + (number(item.position.unrealizedPnl) ?? 0),
@@ -336,6 +367,44 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           </span>
         </div>
       </header>
+
+      <nav className="wallet-tabs" role="tablist" aria-label="Wallet sections">
+        {(
+          [
+            ["overview", "My wallet", "Balances, positions, orders and fills"],
+            ["receive", "Receive", "How to safely receive crypto"],
+            ["send", "Send", "What to check before a transfer"],
+            ["learn", "Learn", "Plain-language wallet glossary"],
+          ] as const
+        ).map(([id, label, note]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={walletTab === id}
+            className={walletTab === id ? "is-active" : ""}
+            onClick={() => setWalletTab(id)}
+            title={note}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="wallet-panel" hidden={walletTab !== "overview"}>
+        <ol className="wallet-onboarding" aria-label="Getting started with the wallet">
+          <li>
+            <b>1 · Connect or inspect</b>
+            <span>Link a browser wallet, or paste any public 0x address below.</span>
+          </li>
+          <li>
+            <b>2 · Read your account</b>
+            <span>Balances, positions, open orders and recent fills, as the venue reports them.</span>
+          </li>
+          <li>
+            <b>3 · Learn the terms</b>
+            <span>Open Learn for plain-language explanations of networks, gas and addresses.</span>
+          </li>
+        </ol>
 
       <section className="wallet-section wallet-links-section" aria-label="Verified wallet links">
         <div className="wallet-section-head">
@@ -431,7 +500,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                       <b>{wallet.label || "Linked wallet"}</b>
                       <code>{wallet.address}</code>
                       <small>
-                        Chain {wallet.chain_id} · verified {formatUtc(wallet.verified_at)} ·{" "}
+                        {chainLabel(wallet.chain_id)} · verified {formatUtc(wallet.verified_at)} ·{" "}
                         {wallet.verification.method}
                       </small>
                       <small>
@@ -592,21 +661,36 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
               </span>
             </div>
 
-            <div className="overview-stats">
-              {[
-                ["Account value", money(current?.state?.marginSummary.accountValue)],
-                ["Withdrawable", money(current?.state?.withdrawable)],
-                ["Margin used", money(current?.state?.crossMarginSummary.totalMarginUsed)],
-                ["Maintenance", money(current?.state?.crossMaintenanceMarginUsed)],
-                ["Unrealized PnL", money(unrealized)],
-                ["Positions", String(positions.length)],
-              ].map(([label, value]) => (
-                <article className="overview-stat" key={label}>
-                  <span>{label}</span>
-                  <b>{value}</b>
-                  <small>as reported</small>
-                </article>
-              ))}
+            <div className="wallet-summary">
+              <div className="wallet-summary-primary">
+                <span className="wallet-summary-label">
+                  Portfolio value · Hyperliquid {network}
+                </span>
+                <b>{money(current?.state?.marginSummary.accountValue)}</b>
+                <span
+                  className={`wallet-summary-change ${
+                    unrealized >= 0 ? "value-up" : "value-down"
+                  }`}
+                >
+                  {unrealized >= 0 ? "+" : ""}
+                  {money(unrealized)} unrealized PnL
+                </span>
+                <small>Reported by the venue&apos;s public info endpoint, not a Klurien valuation.</small>
+              </div>
+              <div className="wallet-summary-grid">
+                {[
+                  ["Withdrawable", money(current?.state?.withdrawable)],
+                  ["Margin used", money(current?.state?.crossMarginSummary.totalMarginUsed)],
+                  ["Maintenance", money(current?.state?.crossMaintenanceMarginUsed)],
+                  ["Positions", String(positions.length)],
+                  ["Open orders", String(current?.orders.length ?? 0)],
+                ].map(([label, value]) => (
+                  <div className="wallet-summary-cell" key={label}>
+                    <span>{label}</span>
+                    <b>{value}</b>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <section className="wallet-section">
@@ -673,6 +757,11 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
                 </div>
               )}
             </section>
+
+            <div className="wallet-activity-head">
+              <h3>Activity</h3>
+              <span>Open orders and the 25 most recent fills, as reported by Hyperliquid.</span>
+            </div>
 
             <div className="wallet-two">
               <section className="wallet-section">
@@ -756,6 +845,151 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           </>
         )}
       </section>
+      </div>
+
+      <div className="wallet-panel" hidden={walletTab !== "receive"}>
+        <section className="wallet-section">
+          <h3>Receive crypto</h3>
+          <p className="wallet-lead">
+            Receiving means giving someone your public address. You never share a seed phrase or
+            private key to receive funds.
+          </p>
+
+          <div className="wallet-address-card">
+            <span className="wallet-address-label">
+              Public address · Hyperliquid {network}
+            </span>
+            <code>{validAddress ? address : "No address loaded"}</code>
+            {validAddress ? (
+              <button className="workspace-action" onClick={() => void copyAddress()}>
+                {addressCopied ? "Copied" : "Copy address"}
+              </button>
+            ) : (
+              <button className="workspace-action" onClick={() => setWalletTab("overview")}>
+                Load an address first
+              </button>
+            )}
+          </div>
+
+          <dl className="wallet-terms">
+            <div>
+              <dt>Wallet address</dt>
+              <dd>Where someone can send your crypto. It is public and safe to share.</dd>
+            </div>
+            <div>
+              <dt>Network</dt>
+              <dd>
+                The blockchain used to transfer an asset. The sender must use a network the
+                receiving account supports.
+              </dd>
+            </div>
+            <div>
+              <dt>Memo / tag</dt>
+              <dd>
+                Some venues require an extra identifier. A deposit missing a required memo can be
+                lost.
+              </dd>
+            </div>
+            <div>
+              <dt>Wrong network</dt>
+              <dd>
+                Transfers on the wrong network can be unrecoverable. Check the venue&apos;s official
+                deposit page before sending.
+              </dd>
+            </div>
+          </dl>
+
+          <p className="wallet-warning">
+            This build never signs transfers. Always confirm the address and network in the venue
+            or wallet that sends the funds.
+          </p>
+        </section>
+      </div>
+
+      <div className="wallet-panel" hidden={walletTab !== "send"}>
+        <section className="wallet-section">
+          <h3>Send crypto</h3>
+          <p className="wallet-lead">
+            Sending moves assets out of a wallet. Klurien does not hold funds and does not sign
+            transfers in this build.
+          </p>
+          <ol className="wallet-checklist">
+            <li>
+              <b>Check the destination address</b>
+              <span>Compare the first and last four characters with the source you trust.</span>
+            </li>
+            <li>
+              <b>Choose the right network</b>
+              <span>The destination must support the network you send on.</span>
+            </li>
+            <li>
+              <b>Leave room for the fee</b>
+              <span>Gas is paid to the network, not to Klurien.</span>
+            </li>
+            <li>
+              <b>Assume it is irreversible</b>
+              <span>A confirmed transfer cannot be undone by Klurien.</span>
+            </li>
+          </ol>
+          <div className="wallet-lock">
+            <b>Sending disabled in this build</b>
+            <span>
+              No transfer signing is implemented. To move funds today, use the venue or your own
+              wallet, where you control the keys.
+            </span>
+          </div>
+          <button
+            className="workspace-action"
+            disabled
+            title="Transfer signing is not implemented; this is a read-only wallet workspace."
+          >
+            Send (not available)
+          </button>
+        </section>
+      </div>
+
+      <div className="wallet-panel" hidden={walletTab !== "learn"}>
+        <section className="wallet-section">
+          <h3>Wallet terms, in plain language</h3>
+          <p className="wallet-lead">
+            Short definitions for the words that show up on this page and in the trading
+            workspace.
+          </p>
+          <dl className="wallet-glossary">
+            {[
+              ["Wallet address", "A public identifier for an account, usually starting with 0x. Safe to share when receiving."],
+              ["Private key / seed phrase", "The secret that controls a wallet. Never share it. Klurien never asks for it."],
+              ["Network (chain)", "The blockchain an asset moves on. The same ticker can exist on several networks."],
+              ["Gas fee", "A small payment to the network that processes a transaction."],
+              ["Stablecoin", "A token designed to track a fiat currency, such as USDT or USDC tracking the US dollar."],
+              ["USDT / USDC", "Two widely used dollar-tracking stablecoins, issued by different companies."],
+              ["Perpetual (perp)", "A futures contract without expiry, funded periodically between longs and shorts."],
+              ["Funding rate", "The periodic payment between long and short perp positions, reported by the venue."],
+              ["Margin", "Collateral committed to keep a leveraged position open."],
+              ["Liquidation price", "The price at which a leveraged position can be closed by the venue."],
+            ].map(([term, explanation]) => (
+              <div key={term}>
+                <dt>{term}</dt>
+                <dd>{explanation}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="wallet-two">
+            <div className="wallet-boundary">
+              <span className="provider-section-label">Klurien can</span>
+              <span>Read public account state.</span>
+              <span>Verify wallet ownership with a signed message.</span>
+              <span>Explain the numbers and where they came from.</span>
+            </div>
+            <div className="wallet-boundary">
+              <span className="provider-section-label">Klurien cannot</span>
+              <span>Hold your funds or keys.</span>
+              <span>Sign or send transfers.</span>
+              <span>Recover a lost seed phrase or reverse a transaction.</span>
+            </div>
+          </div>
+        </section>
+      </div>
     </section>
   );
 }
