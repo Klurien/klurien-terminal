@@ -74,7 +74,7 @@ function BookLadder({ book }: { book: OrderBookState }) {
   return (
     <div className="activity-book">
       <div className="activity-book-meta">
-        <span>Binance spot · {book.status}</span>
+        <span>{book.venue || "Order book"} · {book.status}</span>
         <span>
           Spread {spread != null ? formatPrice(spread) : "—"}
           {bestBid != null ? ` · bid ${formatPrice(bestBid)}` : ""}
@@ -224,7 +224,7 @@ export default function MarketActivity({
                     ? `${latest?.pair ?? "Binance"} · live`
                     : `tape ${tradesStatus}`
                   : tab === "book" || tab === "depth"
-                    ? `Binance spot · ${book.status}`
+                    ? `${book.venue || "Order book"} · ${book.status}`
                     : tab === "statistics"
                       ? "chart series"
                       : tab === "visuals"

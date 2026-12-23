@@ -3,7 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "./api";
-import { fetchBrowserBars, fetchHyperliquidBars } from "./browserBars";
+import {
+  fetchBrowserBars,
+  fetchCoinbaseBars,
+  fetchHyperliquidBars,
+  fetchKrakenBars,
+  normalizeUsdBase,
+} from "./browserBars";
 import { normalizeBinanceCatalog } from "./cryptoCatalog";
 import type { VenueTrade } from "./liveCandles";
 import type {
@@ -321,6 +327,74 @@ export function hasBinanceRealtime(symbol: string): boolean {
   return Boolean(streamVenueFor(symbol));
 }
 
+interface DirectBarsOptions {
+  hyperliquidCoin?: string | null;
+  onAttempt?: (provider: string) => void;
+}
+
+/**
+ * Browser-direct OHLCV chain: Binance → Kraken → Coinbase → Hyperliquid.
+ * Binance rejects US browser regions with HTTP 451, so the US-accessible spot
+ * venues are tried directly from the browser before giving up. Every provider
+ * keeps its own provenance envelope.
+ */
+async function fetchDirectMarketBars(
+  symbol: string,
+  interval: string,
+  range: string,
+  signal: AbortSignal,
+  options: DirectBarsOptions = {},
+): Promise<OhlcvEnvelope> {
+  const errors: string[] = [];
+  const attempt = (provider: string) => options.onAttempt?.(provider);
+
+  let venue = binanceVenueFor(symbol);
+  if (!venue) {
+    await resolveBinancePairs([symbol]).catch(() => undefined);
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    venue = binanceVenueFor(symbol);
+  }
+  if (venue) {
+    attempt("binance");
+    try {
+      return await fetchBrowserBars(symbol, interval, range, signal, venue);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      errors.push(`binance: ${errorMessage(error)}`);
+    }
+  }
+
+  attempt("kraken");
+  try {
+    return await fetchKrakenBars(symbol, interval, range, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    errors.push(`kraken: ${errorMessage(error)}`);
+  }
+
+  attempt("coinbase");
+  try {
+    return await fetchCoinbaseBars(symbol, interval, range, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    errors.push(`coinbase: ${errorMessage(error)}`);
+  }
+
+  const hyperCoin =
+    options.hyperliquidCoin ?? HYPERLIQUID_COINS[symbol.toUpperCase()] ?? null;
+  if (hyperCoin) {
+    attempt("hyperliquid");
+    try {
+      return await fetchHyperliquidBars(hyperCoin, symbol, interval, range, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      errors.push(`hyperliquid: ${errorMessage(error)}`);
+    }
+  }
+
+  throw new Error(errors.join(" · ") || `No direct venue returned ${symbol}.`);
+}
+
 /**
  * Fetch bars for one pair through the browser-safe venue chain used by the
  * chart hook. Exported for panels that need their own extra series (long
@@ -332,13 +406,7 @@ export async function fetchLiveBrowserBars(
   range: string,
   signal: AbortSignal,
 ): Promise<OhlcvEnvelope> {
-  let venue = binanceVenueFor(symbol);
-  if (!venue) {
-    await resolveBinancePairs([symbol]).catch(() => undefined);
-    venue = binanceVenueFor(symbol);
-  }
-  if (!venue) throw new Error(`No Binance venue mapping for ${symbol}.`);
-  return fetchBrowserBars(symbol, interval, range, signal, venue);
+  return fetchDirectMarketBars(symbol, interval, range, signal);
 }
 
 function parseBinancePair(
@@ -967,17 +1035,29 @@ export interface OrderBookState {
   asks: OrderBookLevel[];
   at: number | null;
   status: VenueStatus;
+  /** Which public venue stream produced this book. */
+  venue: string;
 }
 
 interface OrderBookInternal extends OrderBookState {
   stream: string;
 }
 
+/**
+ * Live L2 order book. Binance's depth stream is used when reachable; if the
+ * browser cannot connect to Binance (for example a US region block), the hook
+ * falls back to Coinbase Exchange's public level2 feed so the book stays live.
+ */
 export function useBinanceDepth(symbol: string, binanceSymbol?: string): OrderBookState {
   const key = symbol.toUpperCase();
   const stream = binanceSymbol ?? streamVenueFor(key)?.pair ?? CRYPTO_VENUES[key]?.binance ?? "";
+  const normalized = normalizeUsdBase(key);
+  const product = normalized ? `${normalized.base}-USD` : null;
+  const scale = normalized?.scale ?? 1;
+  const channel = `${stream}|${product ?? ""}|${scale}`;
   const [state, setState] = useState<OrderBookInternal>({
     stream: "",
+    venue: "",
     bids: [],
     asks: [],
     at: null,
@@ -985,36 +1065,258 @@ export function useBinanceDepth(symbol: string, binanceSymbol?: string): OrderBo
   });
 
   useEffect(() => {
-    if (!stream) return;
+    if (!stream && !product) return;
     let disposed = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
+    let fallbackTimer: number | undefined;
     let attempt = 0;
-    let pending: { bids: OrderBookLevel[]; asks: OrderBookLevel[]; at: number } | null = null;
+    let fallbackAttempt = 0;
+    let fallbackActive = false;
+    let fallbackUnsupported = false;
+    let binanceReceived = false;
+    const coinbaseBook = {
+      bids: new Map<string, number>(),
+      asks: new Map<string, number>(),
+      ready: false,
+    };
+    let pending: {
+      bids: OrderBookLevel[];
+      asks: OrderBookLevel[];
+      at: number;
+      venue: string;
+    } | null = null;
 
     const flush = () => {
       if (!pending) return;
       const next = pending;
       pending = null;
       setState({
-        stream,
+        stream: channel,
+        venue: next.venue,
         bids: next.bids,
         asks: next.asks,
         at: next.at,
         status: "connected",
       });
     };
-    const flushTimer = window.setInterval(flush, 250);
+    const flushTimer = window.setInterval(flush, 200);
 
-    const connect = () => {
+    const closeSocket = () => {
+      if (reconnectTimer) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = undefined;
+      }
+      if (!socket) return;
+      const old = socket;
+      socket = null;
+      old.onopen = null;
+      old.onmessage = null;
+      old.onerror = null;
+      old.onclose = null;
+      try {
+        old.close();
+      } catch {
+        // Already closed.
+      }
+    };
+
+    const publishCoinbaseBook = () => {
+      if (!coinbaseBook.ready || disposed) return;
+      const levels = (book: Map<string, number>, descending: boolean) => {
+        const parsed: Array<{ price: number; size: number }> = [];
+        for (const [priceText, size] of book) {
+          const price = Number(priceText);
+          if (!Number.isFinite(price) || !Number.isFinite(size) || size <= 0) continue;
+          parsed.push({ price: price * scale, size: size / scale });
+        }
+        parsed.sort((left, right) =>
+          descending ? right.price - left.price : left.price - right.price,
+        );
+        const output: OrderBookLevel[] = [];
+        let total = 0;
+        for (const level of parsed.slice(0, 25)) {
+          total += level.size;
+          output.push({ price: level.price, size: level.size, total });
+        }
+        return output;
+      };
+      pending = {
+        bids: levels(coinbaseBook.bids, true),
+        asks: levels(coinbaseBook.asks, false),
+        at: Date.now(),
+        venue: "Coinbase Exchange",
+      };
+    };
+
+    const connectCoinbase = () => {
       if (disposed) return;
-      socket = new WebSocket(
-        `wss://stream.binance.com:9443/ws/${stream.toLowerCase()}@depth20@100ms`,
-      );
-      socket.onopen = () => {
+      if (!product) {
+        setState((previous) => ({
+          ...previous,
+          stream: channel,
+          venue: "",
+          status: "unavailable",
+        }));
+        return;
+      }
+      if (!fallbackActive) {
+        fallbackActive = true;
+        if (fallbackTimer) {
+          window.clearTimeout(fallbackTimer);
+          fallbackTimer = undefined;
+        }
+        closeSocket();
+        coinbaseBook.bids.clear();
+        coinbaseBook.asks.clear();
+        coinbaseBook.ready = false;
+        setState((previous) => ({
+          ...previous,
+          stream: channel,
+          venue: "Coinbase Exchange",
+          status: "connecting",
+        }));
+      }
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket("wss://ws-feed.exchange.coinbase.com");
+      } catch {
+        setState((previous) => ({
+          ...previous,
+          stream: channel,
+          venue: "Coinbase Exchange",
+          status: "unavailable",
+        }));
+        return;
+      }
+      socket = ws;
+      ws.onopen = () => {
+        if (disposed || socket !== ws) return;
+        ws.send(
+          JSON.stringify({
+            type: "subscribe",
+            product_ids: [product],
+            channels: ["level2_batch"],
+          }),
+        );
+      };
+      ws.onmessage = (event) => {
+        if (disposed || socket !== ws) return;
+        try {
+          const payload = JSON.parse(String(event.data)) as {
+            type?: string;
+            product_id?: string;
+            message?: string;
+            bids?: Array<[string, string]>;
+            asks?: Array<[string, string]>;
+            changes?: Array<[string, string, string]>;
+          };
+          if (payload.type === "error") {
+            fallbackUnsupported = true;
+            setState({
+              stream: channel,
+              venue: "Coinbase Exchange",
+              bids: [],
+              asks: [],
+              at: null,
+              status: "unavailable",
+            });
+            try {
+              ws.close();
+            } catch {
+              // Already closed.
+            }
+            return;
+          }
+          if (payload.product_id !== product) return;
+          if (payload.type === "snapshot") {
+            coinbaseBook.bids.clear();
+            coinbaseBook.asks.clear();
+            for (const [price, size] of payload.bids ?? []) {
+              const qty = Number(size);
+              if (Number.isFinite(Number(price)) && Number.isFinite(qty) && qty > 0) {
+                coinbaseBook.bids.set(price, qty);
+              }
+            }
+            for (const [price, size] of payload.asks ?? []) {
+              const qty = Number(size);
+              if (Number.isFinite(Number(price)) && Number.isFinite(qty) && qty > 0) {
+                coinbaseBook.asks.set(price, qty);
+              }
+            }
+            coinbaseBook.ready = true;
+            fallbackAttempt = 0;
+            setState((previous) => ({
+              ...previous,
+              stream: channel,
+              venue: "Coinbase Exchange",
+              status: "connected",
+            }));
+            publishCoinbaseBook();
+          } else if (payload.type === "l2update") {
+            for (const change of payload.changes ?? []) {
+              if (!Array.isArray(change) || change.length < 3) continue;
+              const [side, price, size] = change;
+              const qty = Number(size);
+              if (!Number.isFinite(Number(price)) || !Number.isFinite(qty)) continue;
+              const target =
+                side === "buy"
+                  ? coinbaseBook.bids
+                  : side === "sell"
+                    ? coinbaseBook.asks
+                    : null;
+              if (!target) continue;
+              if (qty > 0) target.set(price, qty);
+              else target.delete(price);
+            }
+            if (coinbaseBook.ready) publishCoinbaseBook();
+          }
+        } catch {
+          // Ignore malformed frames.
+        }
+      };
+      ws.onerror = () => {
+        // The close handler decides whether to fall back or reconnect.
+      };
+      ws.onclose = () => {
+        if (disposed || socket !== ws) return;
+        socket = null;
+        if (fallbackUnsupported) return;
+        fallbackAttempt += 1;
+        coinbaseBook.ready = false;
+        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(fallbackAttempt, 5));
+        setState((previous) => ({
+          ...previous,
+          stream: channel,
+          venue: "Coinbase Exchange",
+          status: "reconnecting",
+        }));
+        reconnectTimer = window.setTimeout(connectCoinbase, delay);
+      };
+    };
+
+    const connectBinance = () => {
+      if (disposed || fallbackActive) return;
+      if (!stream) {
+        connectCoinbase();
+        return;
+      }
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(
+          `wss://stream.binance.com:9443/ws/${stream.toLowerCase()}@depth20@100ms`,
+        );
+      } catch {
+        connectCoinbase();
+        return;
+      }
+      socket = ws;
+      ws.onopen = () => {
+        if (disposed || socket !== ws) return;
         attempt = 0;
       };
-      socket.onmessage = (event) => {
+      ws.onmessage = (event) => {
+        if (disposed || socket !== ws) return;
         try {
           const payload = JSON.parse(String(event.data)) as {
             bids?: Array<[string, string]>;
@@ -1035,41 +1337,100 @@ export function useBinanceDepth(symbol: string, binanceSymbol?: string): OrderBo
             }
             return levels;
           };
+          binanceReceived = true;
+          if (fallbackTimer) {
+            window.clearTimeout(fallbackTimer);
+            fallbackTimer = undefined;
+          }
           pending = {
             bids: rows(payload.bids, false),
             asks: rows(payload.asks, true),
             at: Date.now(),
+            venue: "Binance spot",
           };
         } catch {
           // Ignore malformed frames.
         }
       };
-      socket.onerror = () => {
-        setState((previous) => ({ ...previous, stream, status: "unavailable" }));
+      ws.onerror = () => {
+        if (disposed || socket !== ws) return;
+        if (!binanceReceived && !fallbackActive) {
+          connectCoinbase();
+          return;
+        }
+        setState((previous) => ({
+          ...previous,
+          stream: channel,
+          venue: "Binance spot",
+          status: "unavailable",
+        }));
       };
-      socket.onclose = () => {
-        if (disposed) return;
+      ws.onclose = () => {
+        if (disposed || socket !== ws) return;
+        socket = null;
+        if (!binanceReceived && !fallbackActive) {
+          connectCoinbase();
+          return;
+        }
         attempt += 1;
         const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
-        setState((previous) => ({ ...previous, stream, status: "reconnecting" }));
-        reconnectTimer = window.setTimeout(connect, delay);
+        setState((previous) => ({
+          ...previous,
+          stream: channel,
+          venue: "Binance spot",
+          status: "reconnecting",
+        }));
+        reconnectTimer = window.setTimeout(connectBinance, delay);
       };
     };
-    connect();
+
+    if (stream) {
+      fallbackTimer = window.setTimeout(() => {
+        if (!disposed && !binanceReceived && !fallbackActive) connectCoinbase();
+      }, 2_500);
+      connectBinance();
+    } else {
+      connectCoinbase();
+    }
 
     return () => {
       disposed = true;
       window.clearInterval(flushTimer);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      socket?.close();
+      if (socket) {
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        try {
+          socket.close();
+        } catch {
+          // Already closed.
+        }
+      }
     };
-  }, [stream]);
+  }, [channel, product, scale, stream]);
 
-  if (!stream) return { bids: [], asks: [], at: null, status: "idle" };
-  if (state.stream !== stream) {
-    return { bids: [], asks: [], at: null, status: "connecting" };
+  if (!stream && !product) {
+    return { bids: [], asks: [], at: null, status: "idle", venue: "" };
   }
-  return { bids: state.bids, asks: state.asks, at: state.at, status: state.status };
+  if (state.stream !== channel) {
+    return {
+      bids: [],
+      asks: [],
+      at: null,
+      status: "connecting",
+      venue: stream ? "Binance spot" : "Coinbase Exchange",
+    };
+  }
+  return {
+    bids: state.bids,
+    asks: state.asks,
+    at: state.at,
+    status: state.status,
+    venue: state.venue,
+  };
 }
 
 export interface TradesState {
@@ -1093,6 +1454,9 @@ const MAX_VISIBLE_TRADES = 400;
  */
 export function useBinanceTrades(symbol: string): TradesState {
   const key = symbol.toUpperCase();
+  const normalized = normalizeUsdBase(key);
+  const product = normalized ? `${normalized.base}-USD` : null;
+  const fallbackScale = normalized?.scale ?? 1;
   const [state, setState] = useState<TradesState>({
     trades: [],
     last: null,
@@ -1106,9 +1470,46 @@ export function useBinanceTrades(symbol: string): TradesState {
     let disposed = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
+    let fallbackTimer: number | undefined;
     let attempt = 0;
+    let fallbackAttempt = 0;
+    let fallbackActive = false;
+    let fallbackUnsupported = false;
+    let binanceConnected = false;
     let buffer: VenueTrade[] = [];
     const seen = new Set<string>();
+
+    const remember = (id: string): boolean => {
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      if (seen.size > 4_000) {
+        // Keep memory bounded on long sessions; the tape only retains the
+        // latest few hundred trades anyway.
+        const trimmed = Array.from(seen).slice(-2_000);
+        seen.clear();
+        for (const value of trimmed) seen.add(value);
+      }
+      return true;
+    };
+
+    const closeSocket = () => {
+      if (reconnectTimer) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = undefined;
+      }
+      if (!socket) return;
+      const old = socket;
+      socket = null;
+      old.onopen = null;
+      old.onmessage = null;
+      old.onerror = null;
+      old.onclose = null;
+      try {
+        old.close();
+      } catch {
+        // Already closed.
+      }
+    };
 
     const flushTimer = window.setInterval(() => {
       if (buffer.length === 0) return;
@@ -1126,20 +1527,153 @@ export function useBinanceTrades(symbol: string): TradesState {
       });
     }, 250);
 
+    const startCoinbase = () => {
+      if (disposed || fallbackActive) return;
+      fallbackActive = true;
+      if (fallbackTimer) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = undefined;
+      }
+      closeSocket();
+      if (!product) {
+        setStreamKey(key);
+        setState({
+          trades: [],
+          last: null,
+          status: "unavailable",
+          detail: `No Binance or Coinbase market mapping is known for ${key}.`,
+          pair: null,
+        });
+        return;
+      }
+      setStreamKey(key);
+      setState({
+        trades: [],
+        last: null,
+        status: "connecting",
+        detail: null,
+        pair: product,
+      });
+
+      const connectCoinbase = () => {
+        if (disposed) return;
+        let ws: WebSocket;
+        try {
+          ws = new WebSocket("wss://ws-feed.exchange.coinbase.com");
+        } catch {
+          setState((previous) => ({
+            ...previous,
+            status: "unavailable",
+            detail: "The browser could not construct the Coinbase trade stream.",
+          }));
+          return;
+        }
+        socket = ws;
+        ws.onopen = () => {
+          if (disposed || socket !== ws) return;
+          ws.send(
+            JSON.stringify({
+              type: "subscribe",
+              product_ids: [product],
+              channels: ["matches"],
+            }),
+          );
+        };
+        ws.onmessage = (event) => {
+          if (disposed || socket !== ws) return;
+          try {
+            const payload = JSON.parse(String(event.data)) as {
+              type?: string;
+              product_id?: string;
+              message?: string;
+              trade_id?: number;
+              price?: string;
+              size?: string;
+              side?: string;
+              time?: string;
+            };
+            if (payload.type === "error") {
+              fallbackUnsupported = true;
+              setState((previous) => ({
+                ...previous,
+                status: "unavailable",
+                detail: `Coinbase trade feed: ${payload.message ?? "subscription failed"}.`,
+              }));
+              try {
+                ws.close();
+              } catch {
+                // Already closed.
+              }
+              return;
+            }
+            if (payload.type === "subscriptions") {
+              fallbackAttempt = 0;
+              setState((previous) => ({ ...previous, status: "connected", detail: null }));
+              return;
+            }
+            if (payload.type !== "match" || payload.product_id !== product) return;
+            const id = payload.trade_id != null ? `coinbase-${payload.trade_id}` : "";
+            const price = Number(payload.price) * fallbackScale;
+            const qty = Number(payload.size) / fallbackScale;
+            const tradeAt = payload.time ? Date.parse(payload.time) : NaN;
+            if (
+              !id ||
+              !Number.isFinite(price) ||
+              !Number.isFinite(qty) ||
+              !Number.isFinite(tradeAt)
+            ) {
+              return;
+            }
+            if (!remember(id)) return;
+            // Coinbase's `matches` feed reports the maker side; the taker
+            // (aggressor) is the opposite side. Nothing is inferred from price.
+            const makerSide =
+              payload.side === "buy" || payload.side === "sell" ? payload.side : null;
+            const side = makerSide === "buy" ? "sell" : makerSide === "sell" ? "buy" : null;
+            buffer.push({
+              id,
+              symbol: key,
+              pair: product,
+              venue: "Coinbase",
+              price,
+              qty,
+              at: tradeAt,
+              tradeAt,
+              side,
+              sideSource: side ? "provider" : "unavailable",
+              source: "coinbase.matches",
+            });
+          } catch {
+            // Malformed frame: ignored, the next valid one replaces it.
+          }
+        };
+        ws.onerror = () => {
+          // The close handler decides whether to reconnect.
+        };
+        ws.onclose = () => {
+          if (disposed || socket !== ws) return;
+          socket = null;
+          if (fallbackUnsupported) return;
+          fallbackAttempt += 1;
+          const delay = Math.min(30_000, 1_000 * 2 ** Math.min(fallbackAttempt, 5));
+          setState((previous) => ({
+            ...previous,
+            status: "reconnecting",
+            detail: "Coinbase trade stream disconnected; retrying.",
+          }));
+          reconnectTimer = window.setTimeout(connectCoinbase, delay);
+        };
+      };
+      connectCoinbase();
+    };
+
     resolveBinancePairs([key])
       .catch((): BinancePairMap => ({}))
       .then((pairs) => {
         if (disposed) return;
         const pair = pairs[key] ?? streamVenueFor(key);
         if (!pair) {
-          setStreamKey(key);
-          setState({
-            trades: [],
-            last: null,
-            status: "unavailable",
-            detail: `No Binance spot pair is known for ${key}.`,
-            pair: null,
-          });
+          startCoinbase();
           return;
         }
         const scale = pair.scale && pair.scale > 0 ? pair.scale : 1;
@@ -1153,24 +1687,25 @@ export function useBinanceTrades(symbol: string): TradesState {
         });
 
         const connect = () => {
-          if (disposed) return;
+          if (disposed || fallbackActive) return;
           let ws: WebSocket;
           try {
             ws = new WebSocket(
               `wss://stream.binance.com:9443/ws/${pair.pair.toLowerCase()}@aggTrade`,
             );
           } catch {
-            setState((previous) => ({
-              ...previous,
-              status: "unavailable",
-              detail: "The browser could not construct the Binance trade stream.",
-            }));
+            startCoinbase();
             return;
           }
           socket = ws;
           ws.onopen = () => {
             if (disposed || socket !== ws) return;
             attempt = 0;
+            binanceConnected = true;
+            if (fallbackTimer) {
+              window.clearTimeout(fallbackTimer);
+              fallbackTimer = undefined;
+            }
             setState((previous) => ({ ...previous, status: "connected", detail: null }));
           };
           ws.onmessage = (event) => {
@@ -1191,17 +1726,15 @@ export function useBinanceTrades(symbol: string): TradesState {
               const qty = Number(payload.q) * scale;
               const tradeAt = Number(payload.T);
               const at = Number(payload.E) || tradeAt;
-              if (!id || seen.has(id)) return;
-              if (!Number.isFinite(price) || !Number.isFinite(qty) || !Number.isFinite(tradeAt))
+              if (
+                !id ||
+                !Number.isFinite(price) ||
+                !Number.isFinite(qty) ||
+                !Number.isFinite(tradeAt)
+              ) {
                 return;
-              seen.add(id);
-              if (seen.size > 4_000) {
-                // Keep memory bounded on long sessions; the tape only retains
-                // the latest few hundred trades anyway.
-                const trimmed = Array.from(seen).slice(-2_000);
-                seen.clear();
-                for (const value of trimmed) seen.add(value);
               }
+              if (!remember(id)) return;
               buffer.push({
                 id,
                 symbol: key,
@@ -1222,6 +1755,10 @@ export function useBinanceTrades(symbol: string): TradesState {
           };
           ws.onerror = () => {
             if (disposed || socket !== ws) return;
+            if (!binanceConnected && !fallbackActive) {
+              startCoinbase();
+              return;
+            }
             setState((previous) => ({
               ...previous,
               detail: "Binance trade stream could not connect from this network.",
@@ -1230,6 +1767,10 @@ export function useBinanceTrades(symbol: string): TradesState {
           ws.onclose = () => {
             if (disposed || socket !== ws) return;
             socket = null;
+            if (!binanceConnected && !fallbackActive) {
+              startCoinbase();
+              return;
+            }
             attempt += 1;
             const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
             setState((previous) => ({
@@ -1240,6 +1781,9 @@ export function useBinanceTrades(symbol: string): TradesState {
             reconnectTimer = window.setTimeout(connect, delay);
           };
         };
+        fallbackTimer = window.setTimeout(() => {
+          if (!disposed && !binanceConnected && !fallbackActive) startCoinbase();
+        }, 2_500);
         // Debounce like the ticker hook so rapid symbol changes never open a
         // socket that is immediately discarded.
         reconnectTimer = window.setTimeout(connect, 150);
@@ -1248,6 +1792,7 @@ export function useBinanceTrades(symbol: string): TradesState {
     return () => {
       disposed = true;
       window.clearInterval(flushTimer);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (socket) {
         socket.onopen = null;
@@ -1261,7 +1806,7 @@ export function useBinanceTrades(symbol: string): TradesState {
         }
       }
     };
-  }, [key]);
+  }, [fallbackScale, key, product]);
 
   const trades = state.trades.filter((trade) => trade.symbol === key);
   const current = streamKey === key;
@@ -2013,80 +2558,26 @@ export function useBars(
       try {
         if (/^[A-Z0-9]{1,20}-USD$/.test(symbol)) {
           const errors: string[] = [];
-          let catalogAsset =
+          // Never await the catalog API before trying direct venues: a slow
+          // backend must not block live bars. Static Hyperliquid mappings are
+          // enough for the hot path; the catalog is only a memory lookup.
+          const catalogAsset =
             cryptoCatalogMemory?.find((asset) => asset.symbol === symbol) ?? null;
-          let binanceVenue = binanceVenueFor(symbol);
-          if (!catalogAsset) {
-            try {
-              const assets = await loadCryptoCatalog();
-              catalogAsset = assets.find((asset) => asset.symbol === symbol) ?? null;
-            } catch {
-              // Venue-direct sources or the aggregate fallback can still work.
-            }
-          }
-          if (controller.signal.aborted) return;
-          const hyperCoin = catalogAsset?.venues.hyperliquid?.symbol ?? null;
-
-          const tryHyperliquid = async (): Promise<boolean> => {
-            if (!hyperCoin) return false;
-            attempts.push("hyperliquid");
-            try {
-              settle(
-                await fetchHyperliquidBars(
-                  hyperCoin,
-                  symbol,
-                  interval,
-                  range,
-                  controller.signal,
-                ),
-              );
-              return true;
-            } catch (error) {
-              if (error instanceof DOMException && error.name === "AbortError") return false;
-              errors.push(`hyperliquid: ${errorMessage(error)}`);
-              return false;
-            }
-          };
-          const tryBinance = async (): Promise<boolean> => {
-            if (!binanceVenue) return false;
-            attempts.push("binance");
-            try {
-              settle(
-                await fetchBrowserBars(
-                  symbol,
-                  interval,
-                  range,
-                  controller.signal,
-                  binanceVenue,
-                ),
-              );
-              return true;
-            } catch (error) {
-              if (error instanceof DOMException && error.name === "AbortError") return false;
-              errors.push(`binance: ${errorMessage(error)}`);
-              return false;
-            }
-          };
-
-          // Prefer a venue-native series. A known Hyperliquid market is used
-          // immediately when no static Binance pair exists; otherwise resolve
-          // Binance's exact pair from its lightweight price directory (~160 KB
-          // instead of the 18 MB exchangeInfo download) rather than guessing.
-          if (!binanceVenue && hyperCoin) {
-            if (await tryHyperliquid()) return;
-          }
-          if (!binanceVenue) {
-            try {
-              await resolveBinancePairs([symbol]);
-            } catch {
-              // Blocked or offline: fall through to other venues or aggregate.
-            }
-            if (controller.signal.aborted) return;
-            binanceVenue = binanceVenueFor(symbol);
-          }
-          if (await tryBinance()) return;
-          if (!errors.some((item) => item.startsWith("hyperliquid:"))) {
-            if (await tryHyperliquid()) return;
+          const hyperCoin =
+            catalogAsset?.venues.hyperliquid?.symbol ??
+            HYPERLIQUID_COINS[symbol.toUpperCase()] ??
+            null;
+          try {
+            settle(
+              await fetchDirectMarketBars(symbol, interval, range, controller.signal, {
+                hyperliquidCoin: hyperCoin,
+                onAttempt: (provider) => attempts.push(provider),
+              }),
+            );
+            return;
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
+            errors.push(errorMessage(error));
           }
           if (controller.signal.aborted) return;
           try {

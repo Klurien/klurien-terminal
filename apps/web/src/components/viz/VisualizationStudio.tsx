@@ -55,7 +55,12 @@ interface VisualizationStudioProps {
   /** Live aggressor tape for the chart's selected pair. */
   liveTrades?: VenueTrade[];
   /** Live order-book snapshot for the chart's selected pair. */
-  liveDepth?: { bids: OrderBookLevel[]; asks: OrderBookLevel[]; status: string } | null;
+  liveDepth?: {
+    bids: OrderBookLevel[];
+    asks: OrderBookLevel[];
+    status: string;
+    venue?: string;
+  } | null;
   /** Forward-recorded book samples for the session heatmap and spread history. */
   bookHistory?: BookSnapshot[];
   /** Pair currently driving the chart datasets. */
@@ -199,7 +204,9 @@ export default function VisualizationStudio({
               kind: "trades",
               provenance: {
                 ...liveProvenance,
-                source: "Live venue trade tape · aggressor side as reported by the venue",
+                source: `Live venue trade tape · ${[
+                  ...new Set(liveTrades.map((trade) => trade.venue).filter(Boolean)),
+                ].join(" / ") || "venue"} · side from venue trade flags`,
               },
               trades: liveTrades,
             },
@@ -214,7 +221,7 @@ export default function VisualizationStudio({
               kind: "depth",
               provenance: {
                 ...liveProvenance,
-                source: `Live order-book snapshot · ${liveDepth.status} · displayed liquidity only`,
+                source: `Live order-book snapshot · ${liveDepth.venue ?? "live venue"} · ${liveDepth.status} · displayed liquidity only`,
               },
               bids: liveDepth.bids,
               asks: liveDepth.asks,
