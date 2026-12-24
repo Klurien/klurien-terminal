@@ -15,6 +15,7 @@ interface SideNavProps {
   onClose: () => void;
   onSelectView: (view: string) => void;
   onOpenSearch: () => void;
+  onOpenShortcuts: () => void;
   onToggleWatchlist: () => void;
   onOpenAlerts: () => void;
   onOpenWorkspaces: () => void;
@@ -43,6 +44,7 @@ export default function SideNav({
   onClose,
   onSelectView,
   onOpenSearch,
+  onOpenShortcuts,
   onToggleWatchlist,
   onOpenAlerts,
   onOpenWorkspaces,
@@ -150,6 +152,10 @@ export default function SideNav({
                   Search <kbd>⌘K</kbd>
                 </span>
                 <small>Assets, markets and commands</small>
+              </button>
+              <button onClick={run(onOpenShortcuts)}>
+                <span className="side-nav-label">Keyboard shortcuts</span>
+                <small>Search, workspace jump and chart keys</small>
               </button>
               <button onClick={run(onToggleWatchlist)}>
                 <span className="side-nav-label">

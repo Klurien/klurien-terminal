@@ -22,12 +22,14 @@ import MarketActivity from "./MarketActivity";
 import MarketsView from "./MarketsView";
 import NewsView from "./NewsView";
 import OverviewView from "./OverviewView";
+import InstrumentChip from "./InstrumentChip";
 import InstrumentHeader from "./InstrumentHeader";
 import LearnView from "./LearnView";
 import MarketTape from "./MarketTape";
 import ProvenancePanel, { type NewsLineageState } from "./ProvenancePanel";
 import QuantLabView from "./QuantLabView";
 import ResearchView from "./ResearchView";
+import ShortcutsDialog from "./ShortcutsDialog";
 import SideNav from "./SideNav";
 
 import StatusBar from "./StatusBar";
@@ -40,7 +42,7 @@ import WorkspaceIcon from "./WorkspaceIcon";
 import WorkspacePanel from "./WorkspacePanel";
 import { api } from "@/lib/api";
 import { useEnsureBookRecording } from "@/lib/bookmapRecorder";
-import { PRIMARY_WORKSPACE_NAV } from "@/lib/workspaceNav";
+import { PRIMARY_WORKSPACE_NAV, workspaceLabel } from "@/lib/workspaceNav";
 import type { VenueTrade } from "@/lib/liveCandles";
 import type { AssistantAction, VenueAccountEnvelope, VenueFill } from "@/lib/types";
 import {
@@ -112,6 +114,70 @@ function normalizeInterval(interval: string): string {
 function normalizeRange(range: string): string {
   if (CHART_RANGES.has(range)) return range;
   return RANGE_ALIASES[range] ?? "24h";
+}
+
+// Deep links. The URL names the visible workspace, active pair and chart
+// window so any screen can be bookmarked or shared; `trading` is accepted as a
+// friendlier alias for the internal `market` view.
+const WORKSPACE_VIEW_IDS = new Set([
+  "overview",
+  "markets",
+  "crypto",
+  "market",
+  "wallet",
+  "quant",
+  "visuals",
+  "research",
+  "news",
+  "learn",
+]);
+
+const URL_VIEW_ALIASES: Record<string, string> = {
+  trading: "market",
+  trade: "market",
+  desk: "crypto",
+};
+
+function viewFromUrlParam(value: string | null): string | null {
+  if (!value) return null;
+  const raw = value.trim().toLowerCase();
+  const mapped = URL_VIEW_ALIASES[raw] ?? raw;
+  return WORKSPACE_VIEW_IDS.has(mapped) ? mapped : null;
+}
+
+function viewToUrlParam(view: string): string {
+  return view === "market" ? "trading" : view;
+}
+
+// Two-key workspace jump (`g` then the mapped letter).
+const GO_TO_VIEWS: Record<string, string> = {
+  o: "overview",
+  m: "markets",
+  t: "market",
+  c: "crypto",
+  w: "wallet",
+  q: "quant",
+  v: "visuals",
+  r: "research",
+  n: "news",
+  l: "learn",
+};
+
+function applyUrlParams(params: URLSearchParams): {
+  view: string | null;
+  symbol: string | null;
+  interval: string | null;
+  range: string | null;
+} {
+  const view = viewFromUrlParam(params.get("view"));
+  const rawSymbol = params.get("symbol");
+  const symbol = rawSymbol && isCryptoSymbol(cleanSymbol(rawSymbol)) ? cleanSymbol(rawSymbol) : null;
+  const rawInterval = params.get("interval");
+  const interval = rawInterval && CHART_INTERVALS.has(rawInterval) ? rawInterval : null;
+  const rawRange = params.get("range");
+  const mappedRange = rawRange ? (RANGE_ALIASES[rawRange] ?? rawRange) : null;
+  const range = mappedRange && CHART_RANGES.has(mappedRange) ? mappedRange : null;
+  return { view, symbol, interval, range };
 }
 
 type SearchIntent = "view" | "add";
@@ -340,8 +406,11 @@ export default function Terminal() {
                       : "overview";
   const [focusedPanel, setFocusedPanel] = useState<PanelFocus>("primary");
   const [draggingSplit, setDraggingSplit] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [urlReady, setUrlReady] = useState(false);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
   const moreNavRef = useRef<HTMLDetailsElement | null>(null);
+  const pendingGoRef = useRef(0);
 
   const session = useSession();
   const [serverWatchlist, setServerWatchlist] = useState<{ userId: string; id: string } | null>(
@@ -525,6 +594,9 @@ export default function Terminal() {
   const activeQuoteError = quotes.errors.find(
     (error) => error.symbol.toUpperCase() === focusSymbol.toUpperCase(),
   );
+  const panelAQuoteError = quotes.errors.find(
+    (error) => error.symbol.toUpperCase() === active.toUpperCase(),
+  );
   const meta = focusBars.envelope?.meta ?? null;
   const inWatchlist = watchlist.includes(focusSymbol);
   const watchLimitReached = !inWatchlist && watchlist.length >= MAX_WATCHLIST;
@@ -585,6 +657,24 @@ export default function Terminal() {
         break;
       case "research-view":
         setStoredView("research");
+        break;
+      case "visuals-view":
+        setStoredView("visuals");
+        break;
+      case "news-view":
+        setStoredView("news");
+        break;
+      case "learn-view":
+        setStoredView("learn");
+        break;
+      case "toggle-watchlist":
+        setWatchlistOpen((value) => !value);
+        break;
+      case "toggle-ticket":
+        setTradeRailOpen((value) => !value);
+        break;
+      case "shortcuts":
+        setShortcutsOpen(true);
         break;
       case "split":
         if (secondary.enabled) {
@@ -655,6 +745,49 @@ export default function Terminal() {
     },
     [updateSecondary],
   );
+
+  // Deep links: read the query string once after persisted preferences hydrate
+  // (URL values win), then keep the address bar in sync with the visible
+  // workspace, active pair and chart window.
+  useEffect(() => {
+    const { view, symbol, interval: urlInterval, range: urlRange } = applyUrlParams(
+      new URLSearchParams(window.location.search),
+    );
+    if (view) setStoredView(view);
+    if (symbol) setStoredActive(symbol);
+    if (urlInterval) setInterval(urlInterval);
+    if (urlRange) setRange(urlRange);
+    setUrlReady(true);
+  }, [setInterval, setRange, setStoredActive, setStoredView]);
+
+  useEffect(() => {
+    if (!urlReady) return;
+    const params = new URLSearchParams();
+    if (workspaceView !== "overview") params.set("view", viewToUrlParam(workspaceView));
+    params.set("symbol", active);
+    if (interval !== "5m") params.set("interval", interval);
+    if (effectiveRange !== "24h") params.set("range", effectiveRange);
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(window.history.state, "", nextUrl);
+    }
+    document.title = `${active} · ${workspaceLabel(workspaceView)} · Klurien Terminal`;
+  }, [urlReady, workspaceView, active, interval, effectiveRange]);
+
+  // Browser back/forward between deep links applies the URL state again.
+  useEffect(() => {
+    if (!urlReady) return;
+    const onPopState = () => {
+      const next = applyUrlParams(new URLSearchParams(window.location.search));
+      if (next.view) setStoredView(next.view);
+      if (next.symbol) setStoredActive(next.symbol);
+      if (next.interval) setInterval(next.interval);
+      if (next.range) setRange(next.range);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [urlReady, setInterval, setRange, setStoredActive, setStoredView]);
 
   // When a session appears, the server's default watchlist becomes the source
   // of truth. Local storage keeps working when signed out.
@@ -854,6 +987,65 @@ export default function Terminal() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [chartFocus, searchOpen, secondary.enabled, setLinkPanels, updateSecondary]);
 
+  // `?` opens the shortcut reference and `g` followed by a mapped letter
+  // switches workspace. Both are ignored while typing or while an overlay is
+  // open so a dialog can never be navigated out from under the user.
+  useEffect(() => {
+    const overlayOpen =
+      navOpen ||
+      searchOpen ||
+      authOpen ||
+      workspaceOpen ||
+      alertsOpen ||
+      dataCenterOpen ||
+      apiKeysOpen ||
+      adminOpen ||
+      assistantOpen ||
+      shortcutsOpen;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        Boolean(target?.isContentEditable);
+      if (typing || event.metaKey || event.ctrlKey || event.altKey || overlayOpen) return;
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const now = Date.now();
+      if (key === "g") {
+        pendingGoRef.current = now;
+        return;
+      }
+      if (pendingGoRef.current && now - pendingGoRef.current < 1_500) {
+        pendingGoRef.current = 0;
+        const destination = GO_TO_VIEWS[key];
+        if (destination) {
+          event.preventDefault();
+          setStoredView(destination);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    adminOpen,
+    alertsOpen,
+    apiKeysOpen,
+    assistantOpen,
+    authOpen,
+    dataCenterOpen,
+    navOpen,
+    searchOpen,
+    setStoredView,
+    shortcutsOpen,
+    workspaceOpen,
+  ]);
+
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 5_000);
@@ -907,6 +1099,7 @@ export default function Terminal() {
         onClose={() => setNavOpen(false)}
         onSelectView={(view) => setStoredView(view)}
         onOpenSearch={() => openSearch("view")}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onToggleWatchlist={() => setWatchlistOpen((value) => !value)}
         onOpenAlerts={() => setAlertsOpen(true)}
         onOpenWorkspaces={() => setWorkspaceOpen(true)}
@@ -989,12 +1182,27 @@ export default function Terminal() {
                   Learn
                   <small>How the terminal and its data policies work</small>
                 </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setShortcutsOpen(true);
+                    moreNavRef.current?.removeAttribute("open");
+                  }}
+                >
+                  Keyboard shortcuts
+                  <small>Search, workspace jump and chart panels</small>
+                </button>
               </div>
             </details>
             <div className="workspace-tab-tail">
-              <span className="workspace-tab-context" title="Active instrument and chart interval">
-                {active} · {interval.toUpperCase()}
-              </span>
+              <InstrumentChip
+                symbol={active}
+                quote={panelAQuote}
+                realtime={panelARealtime}
+                realtimeStatus={panelARealtimeStatus}
+                quoteError={panelAQuoteError ?? null}
+                onOpen={() => setStoredView("market")}
+              />
             </div>
           </div>
 
@@ -1352,6 +1560,8 @@ export default function Terminal() {
       />
 
       <DataCenter open={dataCenterOpen} onClose={() => setDataCenterOpen(false)} />
+
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <ApiKeysPanel
         open={apiKeysOpen}

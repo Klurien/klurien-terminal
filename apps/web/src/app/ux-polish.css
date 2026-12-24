@@ -1801,3 +1801,236 @@ textarea:focus-visible {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ------------------------------------------------- live instrument chip */
+.workspace-more-menu {
+  min-width: 220px;
+}
+
+.workspace-more-menu button {
+  height: auto;
+  min-height: 38px;
+  padding: 5px 9px;
+}
+
+.workspace-instrument {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--kx-radius-sm);
+  background: var(--bg-panel-alt);
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.workspace-instrument:hover {
+  border-color: var(--border-bright);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.workspace-instrument-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.workspace-instrument-dot.is-live {
+  background: var(--status-live);
+}
+
+.workspace-instrument-dot.is-delayed,
+.workspace-instrument-dot.is-stale {
+  background: var(--status-delayed);
+}
+
+.workspace-instrument-dot.is-degraded {
+  background: var(--status-degraded);
+}
+
+.workspace-instrument-dot.is-unavailable {
+  background: var(--down);
+}
+
+.workspace-instrument-dot.is-replay {
+  background: var(--status-replay);
+}
+
+.workspace-instrument-symbol {
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.workspace-instrument-price {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.workspace-instrument-change {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.workspace-instrument-status {
+  color: var(--text-dim);
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+}
+
+.workspace-instrument-status.is-live {
+  color: var(--up);
+}
+
+.workspace-instrument-status.is-delayed,
+.workspace-instrument-status.is-stale {
+  color: var(--warn);
+}
+
+.workspace-instrument-status.is-unavailable {
+  color: var(--down);
+}
+
+@media (max-width: 1100px) {
+  .workspace-instrument {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------- shortcuts */
+.shortcuts-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100%);
+  max-height: 84vh;
+  overflow: hidden;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--kx-radius-md);
+  background: var(--bg-panel);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+
+.shortcuts-panel .command-head {
+  flex: 0 0 auto;
+}
+
+.shortcuts-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+}
+
+.shortcut-group h3 {
+  margin: 0 0 6px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 30px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.shortcut-row dt {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.shortcut-row dt > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-row kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid var(--border-bright);
+  border-bottom-width: 2px;
+  border-radius: var(--kx-radius-xs);
+  background: var(--bg-panel-alt);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1;
+}
+
+.shortcut-then {
+  color: var(--text-dim);
+  font-size: 9px;
+}
+
+.shortcut-row dd {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 11.5px;
+  text-align: right;
+}
+
+.shortcut-foot {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------- on-chain notices */
+.onchain-notice {
+  margin: 0;
+  padding: 7px 9px;
+  border: 1px solid rgba(224, 164, 90, 0.35);
+  border-radius: var(--kx-radius-sm);
+  background: rgba(224, 164, 90, 0.06);
+  color: var(--warn);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+@media (max-width: 720px) {
+  .shortcut-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .shortcut-row dd {
+    text-align: left;
+  }
+}

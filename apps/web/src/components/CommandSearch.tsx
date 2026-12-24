@@ -75,9 +75,9 @@ const BASE_COMMANDS: Command[] = [
   },
   {
     id: "market-view",
-    label: "Open trade workspace",
-    hint: "chart, position calculator and account shortcut",
-    keywords: "market chart price candles crypto trade ticket",
+    label: "Open trading",
+    hint: "chart, order ticket, positions and activity",
+    keywords: "market trading trade chart price candles crypto ticket order",
   },
   {
     id: "quant-view",
@@ -90,6 +90,42 @@ const BASE_COMMANDS: Command[] = [
     label: "Open research log",
     hint: "reproducible quantitative runs",
     keywords: "research reproducibility run quant experiment hash",
+  },
+  {
+    id: "visuals-view",
+    label: "Open visuals",
+    hint: "every visual type for the active pair",
+    keywords: "visuals charts gallery order book heatmap tape",
+  },
+  {
+    id: "news-view",
+    label: "Open news",
+    hint: "publisher headlines with source lineage",
+    keywords: "news headlines rss articles press",
+  },
+  {
+    id: "learn-view",
+    label: "Open learn",
+    hint: "how the terminal and its data policies work",
+    keywords: "learn guide glossary help documentation data policy",
+  },
+  {
+    id: "toggle-watchlist",
+    label: "Toggle watchlist panel",
+    hint: "show or hide the side watchlist",
+    keywords: "watchlist panel sidebar hide show",
+  },
+  {
+    id: "toggle-ticket",
+    label: "Toggle order ticket rail",
+    hint: "show or hide the trading ticket and account rail",
+    keywords: "ticket order rail trade hide show",
+  },
+  {
+    id: "shortcuts",
+    label: "Keyboard shortcuts",
+    hint: "search, workspace jump and chart keys",
+    keywords: "keyboard shortcuts keys hotkeys help reference",
   },
   {
     id: "split",
@@ -132,7 +168,18 @@ const ADMIN_COMMAND: Command = {
   keywords: "admin operations users roles",
 };
 
-const QUICK_SYMBOLS = ["AAPL", "MSFT", "NVDA", "SPY", "BTC-USD", "^GSPC", "EURUSD=X", "GC=F"];
+// Only pairs the terminal can actually chart and stream; crypto spot is the
+// supported universe.
+const QUICK_SYMBOLS = [
+  "BTC-USD",
+  "ETH-USD",
+  "SOL-USD",
+  "XRP-USD",
+  "BNB-USD",
+  "DOGE-USD",
+  "ADA-USD",
+  "AVAX-USD",
+];
 
 type Option =
   | { key: string; type: "command"; command: Command }
@@ -381,10 +428,10 @@ export default function CommandSearch({
         </div>
 
         <div className="command-results" id="command-results" role="listbox">
-          {query.trim().length === 0 && recentSymbols.length === 0 ? (
+          {query.trim().length === 0 ? (
             <div className="command-empty">
               <p className="command-hint">
-                Search crypto instruments, run a command, or jump to a recent pair.
+                Search crypto instruments, run a command, or jump to a quick pair.
               </p>
               <div className="quick-symbols">
                 {QUICK_SYMBOLS.map((symbol) => (

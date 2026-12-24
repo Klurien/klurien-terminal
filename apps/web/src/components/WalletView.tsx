@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
@@ -148,6 +148,14 @@ const ONCHAIN_CHAINS: Array<{
   },
 ];
 
+// Browser-wallet chain ids mapped onto the networks this reader can index.
+const CHAIN_ID_TO_ONCHAIN: Record<number, OnchainChain> = {
+  1: "ethereum",
+  8453: "base",
+  10: "optimism",
+  137: "polygon",
+};
+
 interface OnchainHolding {
   key: string;
   symbol: string;
@@ -204,25 +212,32 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
   const [chain, setChain] = useState<OnchainChain>("ethereum");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [walletNotice, setWalletNotice] = useState<string | null>(null);
+  const [hasProvider, setHasProvider] = useState(false);
   const [result, setResult] = useState<OnchainResult | null>(null);
+  const autoReadRef = useRef("");
 
   useEffect(() => {
     if (defaultAddress) setAddressInput(defaultAddress);
   }, [defaultAddress]);
 
-  const readOnchain = useCallback(async () => {
-    const address = addressInput.trim();
-    if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+  useEffect(() => {
+    setHasProvider(typeof window !== "undefined" && Boolean(window.ethereum));
+  }, []);
+
+  const readOnchainFor = useCallback(async (rawAddress: string, targetChain: OnchainChain) => {
+    const address = rawAddress.trim();
+    if (!ADDRESS_RE.test(address)) {
       setError("Enter a public 0x address with 40 hexadecimal characters.");
       return;
     }
-    const config = ONCHAIN_CHAINS.find((item) => item.id === chain);
+    const config = ONCHAIN_CHAINS.find((item) => item.id === targetChain);
     if (!config) return;
     setLoading(true);
     setError(null);
     setResult(null);
     try {
-      if (chain === "ethereum") {
+      if (targetChain === "ethereum") {
         const [infoResponse, historyResponse] = await Promise.all([
           fetch(`https://api.ethplorer.io/getAddressInfo/${address}?apiKey=freekey`),
           fetch(`https://api.ethplorer.io/getAddressHistory/${address}?apiKey=freekey&type=txs`),
@@ -294,7 +309,7 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           (value): value is number => value != null,
         );
         setResult({
-          chain,
+          chain: targetChain,
           chainLabel: config.label,
           nativeSymbol: config.native,
           native: eth,
@@ -324,25 +339,50 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           call("eth_blockNumber", []),
         ]);
         const amount = Number.parseInt(balanceHex, 16) / 1e18;
+        // The RPC returns the native balance only. A live USD estimate comes
+        // from the terminal's own quote service and is optional: if that quote
+        // fails the balance is still shown, unpriced and labelled as such.
+        let rate: number | null = null;
+        const quoteSymbol = `${config.native}-USD`;
+        for (let attempt = 0; attempt < 2 && rate == null; attempt += 1) {
+          try {
+            const quoteResponse = await api.cryptoQuotes([quoteSymbol]);
+            const matched = quoteResponse.data.quotes.find(
+              (item) => item.data.symbol.toUpperCase() === quoteSymbol,
+            );
+            if (matched && Number.isFinite(matched.data.price) && matched.data.price > 0) {
+              rate = matched.data.price;
+            }
+          } catch {
+            rate = null;
+          }
+          // Public aggregators occasionally throttle; one short retry avoids
+          // showing an unpriced balance on a transient error.
+          if (rate == null && attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+          }
+        }
         const native: OnchainHolding = {
           key: "native",
           symbol: config.native,
           name: `${config.native} on ${config.label}`,
           amount,
-          rate: null,
-          value: null,
+          rate,
+          value: rate != null ? amount * rate : null,
         };
         setResult({
-          chain,
+          chain: targetChain,
           chainLabel: config.label,
           nativeSymbol: config.native,
           native,
           tokens: [],
           transfers: [],
-          totalUsd: null,
+          totalUsd: native.value,
           block: Number.parseInt(blockHex, 16),
           explorer: config.explorer,
-          source: `Public ${config.label} JSON-RPC · native balance only`,
+          source: `Public ${config.label} JSON-RPC · native balance${
+            rate != null ? " · USD quote via CoinGecko" : " · no price available"
+          }`,
           indexed: false,
         });
       }
@@ -351,7 +391,49 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
     } finally {
       setLoading(false);
     }
-  }, [addressInput, chain]);
+  }, []);
+
+  // When a wallet address is already loaded (persisted or linked), show its
+  // real Ethereum portfolio without making the user press Read again.
+  useEffect(() => {
+    if (autoReadRef.current || !ADDRESS_RE.test(defaultAddress)) return;
+    autoReadRef.current = defaultAddress;
+    void readOnchainFor(defaultAddress, "ethereum");
+  }, [defaultAddress, readOnchainFor]);
+
+  const readOnchain = () => {
+    setWalletNotice(null);
+    void readOnchainFor(addressInput, chain);
+  };
+
+  const connectWallet = async () => {
+    setWalletNotice(null);
+    try {
+      const provider = getBrowserWallet();
+      const { address: account, chainId } = await getConnectedWallet(provider, true);
+      const mapped = CHAIN_ID_TO_ONCHAIN[chainId];
+      const targetChain = mapped ?? chain;
+      setAddressInput(account);
+      setChain(targetChain);
+      await readOnchainFor(account, targetChain);
+      if (!mapped) {
+        const targetLabel =
+          ONCHAIN_CHAINS.find((item) => item.id === targetChain)?.label ?? targetChain;
+        setWalletNotice(
+          `Your wallet is on ${chainLabel(chainId)}, which this reader does not index. ` +
+            `Read ${targetLabel} for the same public address; change Network to switch.`,
+        );
+      }
+    } catch (caught) {
+      const raw = caught instanceof Error ? caught.message : "Could not read the browser wallet.";
+      const code = (caught as { code?: unknown } | null)?.code;
+      setWalletNotice(
+        code === 4001 || /reject|denied/i.test(raw)
+          ? "Wallet request declined. No account was shared and nothing was signed."
+          : raw,
+      );
+    }
+  };
 
   return (
     <section className="wallet-section" aria-label="On-chain portfolio">
@@ -392,17 +474,33 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
             ))}
           </select>
         </label>
-        <button
-          className="workspace-action"
-          onClick={() => void readOnchain()}
-          disabled={loading}
-        >
+        <button className="workspace-action" onClick={readOnchain} disabled={loading}>
           {loading ? "Reading…" : "Read on-chain"}
         </button>
+        <button
+          type="button"
+          className="workspace-action"
+          onClick={() => void connectWallet()}
+          disabled={loading}
+          title={
+            hasProvider
+              ? "Read the active account from your browser wallet. No signature is requested."
+              : "No EIP-1193 browser wallet detected in this browser"
+          }
+        >
+          Use browser wallet
+        </button>
       </div>
+      {walletNotice ? (
+        <p className="onchain-notice" role="status">
+          {walletNotice}
+        </p>
+      ) : null}
       <p className="onchain-note">
         Requests go from your browser to Ethplorer or the public RPC. Token indexing and history
-        are available on Ethereum; other chains return the native balance only.
+        are available on Ethereum; Base, Optimism and Polygon return the native balance with a
+        live USD quote from Klurien&apos;s quote service. Using a browser wallet shares only its
+        public address, never a key or signature.
       </p>
 
       {error ? (
@@ -432,7 +530,9 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
               <b>{result.totalUsd != null ? `$${formatCompact(result.totalUsd)}` : "—"}</b>
               <span className="wallet-summary-change">
                 {result.totalUsd != null
-                  ? "Native + token values"
+                  ? result.indexed
+                    ? "Native + token values"
+                    : "Native balance × live USD quote"
                   : "Native balance only · no price feed"}
               </span>
               <small>{result.source}</small>
@@ -442,14 +542,37 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
                 <span>{result.nativeSymbol} balance</span>
                 <b>{holdingDisplay(result.native.amount)}</b>
               </div>
-              <div className="wallet-summary-cell">
-                <span>Tokens</span>
-                <b>{result.indexed ? result.tokens.length : "—"}</b>
-              </div>
-              <div className="wallet-summary-cell">
-                <span>Transfers</span>
-                <b>{result.indexed ? result.transfers.length : "—"}</b>
-              </div>
+              {result.indexed ? (
+                <>
+                  <div className="wallet-summary-cell">
+                    <span>Tokens</span>
+                    <b>{result.tokens.length}</b>
+                  </div>
+                  <div className="wallet-summary-cell">
+                    <span>Transfers</span>
+                    <b>{result.transfers.length}</b>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="wallet-summary-cell">
+                    <span>Price</span>
+                    <b>
+                      {result.native.rate != null
+                        ? `$${formatPrice(result.native.rate, "price")}`
+                        : "—"}
+                    </b>
+                  </div>
+                  <div className="wallet-summary-cell">
+                    <span>Value</span>
+                    <b>
+                      {result.native.value != null
+                        ? `$${formatCompact(result.native.value)}`
+                        : "—"}
+                    </b>
+                  </div>
+                </>
+              )}
               <div className="wallet-summary-cell">
                 <span>Block</span>
                 <b>{result.block != null ? result.block.toLocaleString("en-US") : "latest"}</b>
@@ -504,8 +627,8 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
             </>
           ) : (
             <p className="overview-muted">
-              Token balances and transfer history need an indexer. This chain is read through a
-              public RPC, so only the native balance is shown.
+              Token balances and transfer history need an indexer, so this chain shows the native
+              balance and its live USD estimate only.
             </p>
           )}
 
@@ -557,9 +680,10 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           ) : null}
 
           <p className="wallet-warning">
-            Values are estimates from third-party token prices and can be stale. Balances reflect
-            the latest block at read time, not a guaranteed settlement. Token indexing is limited
-            to Ethereum in this build.
+            Values are estimates from third-party prices and can be stale. Balances reflect the
+            latest block at read time, not a guaranteed settlement. Token indexing and transfer
+            history are limited to Ethereum in this build; on Base, Optimism and Polygon only the
+            native balance and a live USD quote are shown.
           </p>
         </>
       ) : null}
