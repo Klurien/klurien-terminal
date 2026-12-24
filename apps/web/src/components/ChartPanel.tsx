@@ -13,6 +13,7 @@ import {
 } from "@/lib/format";
 import {
   barRefreshMs,
+  tickerSourceLabel,
   useNow,
   usePersistentState,
   type BarsState,
@@ -300,7 +301,7 @@ export default function ChartPanel({
   const lastPriceSource = lastTrade
     ? `${lastTrade.venue} tape`
     : realtimeIsCurrent
-      ? "Binance WS"
+      ? `${tickerSourceLabel(realtime.source)} WS`
       : quote
         ? quote.meta.provider
         : activeCandle

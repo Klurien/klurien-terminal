@@ -14,6 +14,7 @@
     "@nktkas/hyperliquid": "^0.33.3",
     "echarts": "^6.1.0",
     "next": "16.5.1",
+    "qrcode-generator": "^2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "^0.188.0"

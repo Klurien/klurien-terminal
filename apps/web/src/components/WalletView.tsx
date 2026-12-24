@@ -12,6 +12,7 @@ import {
   personalSign,
   shortAddress,
 } from "@/lib/wallet";
+import AddressQr from "./AddressQr";
 
 interface HyperliquidPosition {
   coin: string;
@@ -156,6 +157,8 @@ const CHAIN_ID_TO_ONCHAIN: Record<number, OnchainChain> = {
   137: "polygon",
 };
 
+type HoldingFlag = "thin" | "spam";
+
 interface OnchainHolding {
   key: string;
   symbol: string;
@@ -163,6 +166,60 @@ interface OnchainHolding {
   amount: number;
   rate: number | null;
   value: number | null;
+  /** Risk flags that exclude a priced token from the liquid estimate. */
+  flags?: HoldingFlag[];
+  tokenAddress?: string | null;
+  holders?: number | null;
+  /** Token 24h DEX volume in USD as reported by Ethplorer. */
+  volume24h?: number | null;
+  marketCapUsd?: number | null;
+}
+
+// Unsolicited airdrops commonly put a URL, ticker domain or "claim" wording
+// in the token name/symbol. This only labels the row; it never hides it from
+// the explorer link or the token count.
+const SPAM_NAME_PATTERN =
+  /(https?:\/\/|www\.|t\.me\/|\.(?:com|io|xyz|org|net|app|finance|site|online|top|club|pro|info|lol|cc)\b|claim|airdrop|reward|giveaway|bonus|prize|winner|eligible|voucher|redeem|visit|connect\s+wallet|promo)/i;
+
+function classifyToken(
+  name: string,
+  symbol: string,
+  value: number | null,
+  volume24h: number | null,
+): HoldingFlag[] {
+  const flags: HoldingFlag[] = [];
+  if (SPAM_NAME_PATTERN.test(`${name} ${symbol}`)) flags.push("spam");
+  // A position worth more than half of the token's entire 24h DEX volume, or
+  // a token trading under $5k a day, cannot be sold at the quoted price. It
+  // is shown and labelled, but kept out of the "liquid" headline estimate.
+  if (
+    value != null &&
+    value > 0 &&
+    volume24h != null &&
+    (volume24h < 5_000 || value > volume24h * 0.5)
+  ) {
+    flags.push("thin");
+  }
+  return flags;
+}
+
+function flagLabel(flag: HoldingFlag): string {
+  return flag === "thin" ? "Thin market" : "Possible spam";
+}
+
+function flagTitle(holding: OnchainHolding): string {
+  const parts: string[] = [];
+  if (holding.flags?.includes("spam")) {
+    parts.push("Token name or ticker matches unsolicited-airdrop wording.");
+  }
+  if (holding.flags?.includes("thin")) {
+    parts.push(
+      `24h DEX volume ${holding.volume24h != null ? `$${formatCompact(holding.volume24h)}` : "unknown"} ` +
+        `vs estimated position ${holding.value != null ? `$${formatCompact(holding.value)}` : "unknown"}. ` +
+        "The quoted price may not be realizable for a position this size.",
+    );
+  }
+  return parts.join(" ");
 }
 
 interface OnchainTransfer {
@@ -182,7 +239,13 @@ interface OnchainResult {
   native: OnchainHolding;
   tokens: OnchainHolding[];
   transfers: OnchainTransfer[];
+  /** Liquid estimate: native value plus priced tokens without risk flags. */
   totalUsd: number | null;
+  /** Quoted value of tokens flagged as thin-market or spam-pattern. */
+  excludedUsd: number;
+  excludedCount: number;
+  unpricedCount: number;
+  address: string;
   block: number | null;
   explorer: string;
   source: string;
@@ -215,6 +278,8 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
   const [hasProvider, setHasProvider] = useState(false);
   const [result, setResult] = useState<OnchainResult | null>(null);
+  const [showFlagged, setShowFlagged] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const autoReadRef = useRef("");
 
   useEffect(() => {
@@ -236,15 +301,24 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
     setLoading(true);
     setError(null);
     setResult(null);
+    setShowFlagged(false);
+    setShowAll(false);
     try {
       if (targetChain === "ethereum") {
         const [infoResponse, historyResponse] = await Promise.all([
           fetch(`https://api.ethplorer.io/getAddressInfo/${address}?apiKey=freekey`),
           fetch(`https://api.ethplorer.io/getAddressHistory/${address}?apiKey=freekey&type=txs`),
         ]);
-        if (!infoResponse.ok) throw new Error(`Ethplorer returned HTTP ${infoResponse.status}.`);
+        if (!infoResponse.ok) {
+          throw new Error(
+            infoResponse.status === 429
+              ? "Ethplorer rate limit reached (HTTP 429). Wait a moment and try again, or read Base, Optimism or Polygon for the native balance."
+              : `Ethplorer returned HTTP ${infoResponse.status}.`,
+          );
+        }
         const info = await infoResponse.json();
         if (info.error) throw new Error(info.error.message ?? "Ethplorer rejected the request.");
+        const historyLimited = historyResponse.status === 429;
         const history = historyResponse.ok ? await historyResponse.json() : { operations: [] };
 
         const ethRate = Number(info.ETH?.price?.rate);
@@ -255,20 +329,51 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           amount: Number(info.ETH?.balance ?? 0),
           rate: Number.isFinite(ethRate) ? ethRate : null,
           value: Number.isFinite(ethRate) ? Number(info.ETH?.balance ?? 0) * ethRate : null,
+          flags: [],
         };
         const tokens: OnchainHolding[] = (info.tokens ?? [])
           .map((item: { tokenInfo?: Record<string, unknown>; balance?: string }) => {
             const tokenInfo = (item.tokenInfo ?? {}) as Record<string, unknown>;
-            const price = tokenInfo.price as { rate?: number } | false | undefined;
-            const rate = price && typeof price === "object" ? Number(price.rate) : NaN;
+            const price = tokenInfo.price as
+              | { rate?: number; volume24h?: number; marketCapUsd?: number }
+              | false
+              | undefined;
+            const priceInfo = price && typeof price === "object" ? price : null;
+            const rateValue = Number(priceInfo?.rate);
+            const rate =
+              priceInfo && Number.isFinite(rateValue) && rateValue > 0 ? rateValue : null;
+            const volumeValue = Number(priceInfo?.volume24h);
+            const volume24h =
+              priceInfo && priceInfo.volume24h != null && Number.isFinite(volumeValue)
+                ? volumeValue
+                : null;
+            const mcapValue = Number(priceInfo?.marketCapUsd);
+            const marketCapUsd =
+              priceInfo && priceInfo.marketCapUsd != null && Number.isFinite(mcapValue)
+                ? mcapValue
+                : null;
             const amount = tokenAmount(item.balance ?? 0, Number(tokenInfo.decimals ?? 18));
+            const value = rate != null ? amount * rate : null;
+            const symbol = String(tokenInfo.symbol ?? "?");
+            const name = String(tokenInfo.name ?? "");
+            const rawAddress =
+              typeof tokenInfo.address === "string" && ADDRESS_RE.test(tokenInfo.address)
+                ? tokenInfo.address
+                : null;
+            const holdersValue =
+              tokenInfo.holdersCount != null ? Number(tokenInfo.holdersCount) : NaN;
             return {
-              key: String(tokenInfo.address ?? tokenInfo.symbol ?? Math.random()),
-              symbol: String(tokenInfo.symbol ?? "?"),
-              name: String(tokenInfo.name ?? ""),
+              key: rawAddress ?? `${symbol}-${name}-${String(item.balance ?? "0")}`,
+              symbol,
+              name,
               amount,
-              rate: Number.isFinite(rate) ? rate : null,
-              value: Number.isFinite(rate) ? amount * rate : null,
+              rate,
+              value,
+              flags: classifyToken(name, symbol, value, volume24h),
+              tokenAddress: rawAddress,
+              holders: Number.isFinite(holdersValue) ? holdersValue : null,
+              volume24h,
+              marketCapUsd,
             };
           })
           .filter((item: OnchainHolding) => item.amount > 0)
@@ -305,9 +410,16 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           )
           .filter((item: OnchainTransfer) => item.hash);
 
-        const values = [eth.value, ...tokens.map((item) => item.value)].filter(
-          (value): value is number => value != null,
-        );
+        const flagged = tokens.filter((item) => (item.flags?.length ?? 0) > 0);
+        const includedValues = [
+          eth.value,
+          ...tokens
+            .filter((item) => (item.flags?.length ?? 0) === 0)
+            .map((item) => item.value),
+        ].filter((value): value is number => value != null);
+        const excludedValues = flagged
+          .map((item) => item.value)
+          .filter((value): value is number => value != null);
         setResult({
           chain: targetChain,
           chainLabel: config.label,
@@ -315,10 +427,20 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           native: eth,
           tokens,
           transfers,
-          totalUsd: values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null,
+          totalUsd:
+            includedValues.length > 0
+              ? includedValues.reduce((sum, value) => sum + value, 0)
+              : null,
+          excludedUsd: excludedValues.reduce((sum, value) => sum + value, 0),
+          excludedCount: flagged.length,
+          unpricedCount: tokens.filter((item) => item.value == null).length,
+          address,
           block: null,
           explorer: config.explorer,
-          source: "Ethplorer public API (Ethereum) · prices are third-party estimates",
+          source:
+            "Ethplorer public API (Ethereum) · prices are third-party estimates · liquid estimate excludes unverified thin-market and spam-pattern tokens" +
+            (tokens.length >= 100 ? " · first 100 token balances only" : "") +
+            (historyLimited ? " · transfer history rate-limited (HTTP 429)" : ""),
           indexed: true,
         });
       } else {
@@ -329,7 +451,13 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
           });
-          if (!response.ok) throw new Error(`${config.label} RPC returned HTTP ${response.status}.`);
+          if (!response.ok) {
+            throw new Error(
+              response.status === 429
+                ? `${config.label} RPC rate limit reached (HTTP 429). Wait a moment and try again.`
+                : `${config.label} RPC returned HTTP ${response.status}.`,
+            );
+          }
           const payload = await response.json();
           if (payload.error) throw new Error(payload.error.message ?? `${method} failed.`);
           return payload.result as string;
@@ -369,6 +497,7 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           amount,
           rate,
           value: rate != null ? amount * rate : null,
+          flags: [],
         };
         setResult({
           chain: targetChain,
@@ -378,6 +507,10 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           tokens: [],
           transfers: [],
           totalUsd: native.value,
+          excludedUsd: 0,
+          excludedCount: 0,
+          unpricedCount: 0,
+          address,
           block: Number.parseInt(blockHex, 16),
           explorer: config.explorer,
           source: `Public ${config.label} JSON-RPC · native balance${
@@ -387,7 +520,12 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
         });
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not read on-chain data.");
+      const raw = caught instanceof Error ? caught.message : "Could not read on-chain data.";
+      setError(
+        /failed to fetch|networkerror|load failed/i.test(raw)
+          ? "Network request failed. Ethplorer or the public RPC may be blocked by the browser or temporarily unreachable."
+          : raw,
+      );
     } finally {
       setLoading(false);
     }
@@ -435,6 +573,13 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
     }
   };
 
+  const holdingRows = result
+    ? [result.native, ...result.tokens].filter(
+        (holding) => showFlagged || (holding.flags?.length ?? 0) === 0,
+      )
+    : [];
+  const visibleHoldings = showAll ? holdingRows : holdingRows.slice(0, 20);
+
   return (
     <section className="wallet-section" aria-label="On-chain portfolio">
       <div className="wallet-section-head">
@@ -465,6 +610,8 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
               setChain(event.target.value as OnchainChain);
               setResult(null);
               setError(null);
+              setShowFlagged(false);
+              setShowAll(false);
             }}
           >
             {ONCHAIN_CHAINS.map((item) => (
@@ -525,15 +672,18 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           <div className="wallet-summary">
             <div className="wallet-summary-primary">
               <span className="wallet-summary-label">
-                Estimated portfolio · {result.chainLabel}
+                {result.indexed ? "Estimated liquid value" : "Estimated value"} ·{" "}
+                {result.chainLabel}
               </span>
               <b>{result.totalUsd != null ? `$${formatCompact(result.totalUsd)}` : "—"}</b>
               <span className="wallet-summary-change">
                 {result.totalUsd != null
                   ? result.indexed
-                    ? "Native + token values"
+                    ? result.excludedCount > 0
+                      ? `Native + liquid tokens · excludes ${result.excludedCount} unverified`
+                      : "Native + liquid token values"
                     : "Native balance × live USD quote"
-                  : "Native balance only · no price feed"}
+                  : "Balance only · no live USD quote"}
               </span>
               <small>{result.source}</small>
             </div>
@@ -584,6 +734,52 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
             </div>
           </div>
 
+          {!result.indexed && result.native.rate == null ? (
+            <p className="onchain-notice" role="status">
+              Live USD quote unavailable — showing the {result.nativeSymbol} balance without a
+              dollar value. This is not a zero balance; retry in a moment for an estimate.
+            </p>
+          ) : null}
+
+          <p className="onchain-address">
+            <span>Public address</span>
+            <code>{result.address}</code>
+            <a
+              href={`${result.explorer}/address/${result.address}`}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Explorer ↗
+            </a>
+          </p>
+
+          {result.indexed && result.excludedCount > 0 ? (
+            <div className="onchain-flagged" role="note">
+              <div>
+                <b>
+                  {result.excludedCount} unverified token
+                  {result.excludedCount === 1 ? "" : "s"} excluded from the liquid estimate
+                  {result.excludedUsd > 0
+                    ? ` ($${formatCompact(result.excludedUsd)} quoted)`
+                    : ""}
+                </b>
+                <span>
+                  Treated as unverified when 24h DEX volume is under $5k or below half the
+                  position value (thin market), or the name matches unsolicited-spam wording.
+                  Show them to inspect quoted values, which may not be realizable.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="workspace-action"
+                aria-pressed={showFlagged}
+                onClick={() => setShowFlagged((value) => !value)}
+              >
+                {showFlagged ? "Hide unverified" : `Show unverified (${result.excludedCount})`}
+              </button>
+            </div>
+          ) : null}
+
           {result.indexed ? (
             <>
               <div className="market-table-wrap">
@@ -597,39 +793,137 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {[result.native, ...result.tokens].slice(0, 20).map((holding) => (
-                      <tr className="market-row" key={holding.key}>
-                        <td>
-                          <b>{holding.symbol}</b>{" "}
-                          <small className="onchain-name">{holding.name}</small>
-                        </td>
-                        <td className="is-numeric">{holdingDisplay(holding.amount)}</td>
-                        <td className="is-numeric">
-                          {holding.rate != null
-                            ? `$${formatPrice(holding.rate, "price")}`
-                            : "unpriced"}
-                        </td>
-                        <td className="is-numeric">
-                          {holding.value != null ? `$${formatCompact(holding.value)}` : "—"}
-                        </td>
-                      </tr>
-                    ))}
+                    {visibleHoldings.map((holding) => {
+                      const flagged = (holding.flags?.length ?? 0) > 0;
+                      const explorerHref = holding.tokenAddress
+                        ? `${result.explorer}/token/${holding.tokenAddress}`
+                        : `${result.explorer}/address/${result.address}`;
+                      return (
+                        <tr
+                          className={`market-row ${flagged ? "is-flagged" : ""}`}
+                          key={holding.key}
+                        >
+                          <td>
+                            <a
+                              className="onchain-asset-link"
+                              href={explorerHref}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              title={
+                                holding.tokenAddress
+                                  ? `Open ${holding.symbol} contract on the explorer`
+                                  : "Open the address on the explorer"
+                              }
+                            >
+                              <b>{holding.symbol}</b> <span aria-hidden="true">↗</span>
+                            </a>{" "}
+                            <small className="onchain-name">{holding.name}</small>
+                            {(holding.flags ?? []).map((flag) => (
+                              <span
+                                className={`onchain-flag is-${flag}`}
+                                key={flag}
+                                title={flagTitle(holding)}
+                              >
+                                {flagLabel(flag)}
+                              </span>
+                            ))}
+                            {holding.value == null && holding.key !== "native" ? (
+                              <span
+                                className="onchain-flag is-unpriced"
+                                title="No third-party price reported; value unavailable."
+                              >
+                                Unpriced
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="is-numeric">{holdingDisplay(holding.amount)}</td>
+                          <td className="is-numeric">
+                            {holding.rate != null
+                              ? `$${formatPrice(holding.rate, "price")}`
+                              : "unpriced"}
+                          </td>
+                          <td className="is-numeric">
+                            {holding.value != null ? `$${formatCompact(holding.value)}` : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-              {result.tokens.length > 19 ? (
+              <div className="onchain-table-foot">
                 <p className="onchain-note">
-                  Showing the 20 largest holdings by estimated value of{" "}
-                  {result.tokens.length + 1} assets. Unpriced tokens still appear with their
-                  balance.
+                  {holdingRows.length > 20 && !showAll
+                    ? `Showing 20 of ${holdingRows.length} assets by estimated value.`
+                    : `Showing ${holdingRows.length} asset${holdingRows.length === 1 ? "" : "s"}.`}
+                  {!showFlagged && result.excludedCount > 0
+                    ? ` ${result.excludedCount} unverified token${
+                        result.excludedCount === 1 ? "" : "s"
+                      } hidden.`
+                    : ""}
+                  {result.unpricedCount > 0
+                    ? ` ${result.unpricedCount} token${
+                        result.unpricedCount === 1 ? "" : "s"
+                      } unpriced.`
+                    : ""}
                 </p>
-              ) : null}
+                {holdingRows.length > 20 ? (
+                  <button
+                    type="button"
+                    className="workspace-action"
+                    aria-expanded={showAll}
+                    onClick={() => setShowAll((value) => !value)}
+                  >
+                    {showAll ? "Show top 20" : `Show all (${holdingRows.length})`}
+                  </button>
+                ) : null}
+              </div>
             </>
           ) : (
-            <p className="overview-muted">
-              Token balances and transfer history need an indexer, so this chain shows the native
-              balance and its live USD estimate only.
-            </p>
+            <>
+              <div className="market-table-wrap">
+                <table className="market-table">
+                  <thead>
+                    <tr>
+                      <th>Asset</th>
+                      <th className="is-numeric">Amount</th>
+                      <th className="is-numeric">Price</th>
+                      <th className="is-numeric">Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="market-row">
+                      <td>
+                        <a
+                          className="onchain-asset-link"
+                          href={`${result.explorer}/address/${result.address}`}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          <b>{result.native.symbol}</b> <span aria-hidden="true">↗</span>
+                        </a>{" "}
+                        <small className="onchain-name">{result.native.name}</small>
+                      </td>
+                      <td className="is-numeric">{holdingDisplay(result.native.amount)}</td>
+                      <td className="is-numeric">
+                        {result.native.rate != null
+                          ? `$${formatPrice(result.native.rate, "price")}`
+                          : "unpriced"}
+                      </td>
+                      <td className="is-numeric">
+                        {result.native.value != null
+                          ? `$${formatCompact(result.native.value)}`
+                          : "—"}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="overview-muted">
+                Token balances and transfer history need an indexer, so this chain shows the native
+                balance and its live USD estimate only.
+              </p>
+            </>
           )}
 
           {result.transfers.length > 0 ? (
@@ -680,10 +974,12 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
           ) : null}
 
           <p className="wallet-warning">
-            Values are estimates from third-party prices and can be stale. Balances reflect the
-            latest block at read time, not a guaranteed settlement. Token indexing and transfer
-            history are limited to Ethereum in this build; on Base, Optimism and Polygon only the
-            native balance and a live USD quote are shown.
+            Values are estimates from third-party prices and can be stale. The liquid estimate
+            excludes unverified tokens with thin markets or spam-pattern names; show unverified
+            rows to inspect their quoted value without adding them to the headline. Balances
+            reflect the latest block at read time, not a guaranteed settlement. Token indexing and
+            transfer history are limited to Ethereum in this build; on Base, Optimism and Polygon
+            only the native balance and a live USD quote are shown.
           </p>
         </>
       ) : null}
@@ -1436,20 +1732,28 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
             private key to receive funds.
           </p>
 
-          <div className="wallet-address-card">
-            <span className="wallet-address-label">
-              Public address · Hyperliquid {network}
-            </span>
-            <code>{validAddress ? address : "No address loaded"}</code>
+          <div className="wallet-receive-grid">
+            <div className="wallet-address-card">
+              <span className="wallet-address-label">
+                Public address · Hyperliquid {network}
+              </span>
+              <code>{validAddress ? address : "No address loaded"}</code>
+              {validAddress ? (
+                <button className="workspace-action" onClick={() => void copyAddress()}>
+                  {addressCopied ? "Copied" : "Copy address"}
+                </button>
+              ) : (
+                <button className="workspace-action" onClick={() => setWalletTab("overview")}>
+                  Load an address first
+                </button>
+              )}
+            </div>
             {validAddress ? (
-              <button className="workspace-action" onClick={() => void copyAddress()}>
-                {addressCopied ? "Copied" : "Copy address"}
-              </button>
-            ) : (
-              <button className="workspace-action" onClick={() => setWalletTab("overview")}>
-                Load an address first
-              </button>
-            )}
+              <AddressQr
+                value={address}
+                caption={`Public address QR · scan with a wallet app`}
+              />
+            ) : null}
           </div>
 
           <dl className="wallet-terms">

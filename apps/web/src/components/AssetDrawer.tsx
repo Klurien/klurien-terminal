@@ -1,7 +1,13 @@
 "use client";
 
 import { formatCompact, formatPct, formatPrice, formatUtc } from "@/lib/format";
-import { useBinanceTickers, useCryptoAsset } from "@/lib/hooks";
+import {
+  isTickerFresh,
+  tickerSourceLabel,
+  useBinanceTickers,
+  useCryptoAsset,
+  useNow,
+} from "@/lib/hooks";
 import Dialog from "./Dialog";
 import Sparkline from "./Sparkline";
 
@@ -27,6 +33,9 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
   const chartSymbol = data?.symbol ? `${data.symbol}-USD` : null;
   const tickers = useBinanceTickers(chartSymbol ? [chartSymbol] : []);
   const live = chartSymbol ? tickers.bySymbol[chartSymbol.toUpperCase()] : undefined;
+  const now = useNow(10_000);
+  const liveFresh = isTickerFresh(live, now);
+  const liveAge = live && now > 0 ? Math.max(0, Math.round((now - live.at) / 1000)) : 0;
   const price = live?.price ?? market?.current_price;
   const previous24 =
     market?.current_price != null &&
@@ -103,9 +112,13 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
               {formatPrice(price, "price")}
               {live ? (
                 <span
-                  className="market-live-dot is-after"
-                  title="Live Binance spot stream"
-                  aria-label="Live"
+                  className={`market-live-dot is-after ${liveFresh ? "" : "is-stale"}`}
+                  title={
+                    liveFresh
+                      ? `Live ${tickerSourceLabel(live.source).toLowerCase()} spot stream`
+                      : `Last ${tickerSourceLabel(live.source).toLowerCase()} tick ${liveAge}s ago`
+                  }
+                  aria-label={liveFresh ? "Live" : "Stale tick"}
                 />
               ) : null}
             </b>

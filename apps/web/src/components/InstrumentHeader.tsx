@@ -3,6 +3,7 @@
 import { delayLabel, formatPct, formatPrice, formatUtc } from "@/lib/format";
 import { quoteStatus } from "@/lib/dataStatus";
 import {
+  tickerSourceLabel,
   useNow,
   type BarsState,
   type QuotesState,
@@ -67,7 +68,7 @@ export default function InstrumentHeader({
     : (quote?.data.market_time ?? quote?.meta.market_time ?? null);
   const dateOnly = realtimeCurrent ? false : quote?.meta.market_time_precision === "date";
   const priceSource = realtimeCurrent
-    ? "Binance WS"
+    ? `${tickerSourceLabel(realtimeCurrent.source)} WS`
     : quote
       ? quote.meta.provider
       : meta

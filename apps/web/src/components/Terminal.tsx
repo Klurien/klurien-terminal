@@ -55,6 +55,7 @@ import {
   usePersistentState,
   useQuotes,
   useSession,
+  tickerSourceLabel,
 } from "@/lib/hooks";
 
 const MAX_WATCHLIST = 12;
@@ -278,7 +279,8 @@ export default function Terminal() {
   );
   // Intraday by default: the free equity feeds are delayed, but a 5-minute
   // series still updates through the session instead of showing one frozen
-  // end-of-day bar. Crypto additionally gets the Binance WebSocket overlay.
+  // end-of-day bar. Crypto additionally gets the venue WebSocket overlay
+  // (Binance, with Coinbase/Kraken fallback when Binance is unavailable).
   const [storedInterval, setInterval] = usePersistentState<string>("klurien.interval.v2", "5m");
   const interval = normalizeInterval(storedInterval);
   const [storedRange, setRange] = usePersistentState<string>("klurien.range.v2", "24h");
@@ -576,7 +578,7 @@ export default function Terminal() {
   const panelARealtime = realtime.bySymbol[active.toUpperCase()] ?? null;
   const tradePrice = panelARealtime?.price ?? panelAQuote?.data.price ?? null;
   const tradePriceSource = panelARealtime
-    ? "BINANCE WS"
+    ? `${tickerSourceLabel(panelARealtime.source)} WS`
     : panelAQuote
       ? panelAQuote.meta.provider.toUpperCase()
       : null;
@@ -587,10 +589,14 @@ export default function Terminal() {
   const secondaryRealtime = secondary.enabled
     ? (realtime.bySymbol[secondary.symbol.toUpperCase()] ?? null)
     : null;
-  const activeRealtimeStatus = hasBinanceRealtime(focusSymbol) ? realtime.status : "idle";
-  const panelARealtimeStatus = hasBinanceRealtime(active) ? realtime.status : "idle";
+  const activeRealtimeStatus =
+    activeRealtime || hasBinanceRealtime(focusSymbol) ? realtime.status : "idle";
+  const panelARealtimeStatus =
+    panelARealtime || hasBinanceRealtime(active) ? realtime.status : "idle";
   const secondaryRealtimeStatus =
-    secondary.enabled && hasBinanceRealtime(secondary.symbol) ? realtime.status : "idle";
+    secondary.enabled && (secondaryRealtime || hasBinanceRealtime(secondary.symbol))
+      ? realtime.status
+      : "idle";
   const activeQuoteError = quotes.errors.find(
     (error) => error.symbol.toUpperCase() === focusSymbol.toUpperCase(),
   );

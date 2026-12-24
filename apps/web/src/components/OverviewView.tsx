@@ -4,6 +4,8 @@ import { useMemo } from "react";
 
 import { formatCompact, formatPct, formatPrice, formatUtc } from "@/lib/format";
 import {
+  isTickerFresh,
+  tickerSourceLabel,
   useBinanceTickers,
   useCryptoCategories,
   useCryptoOverview,
@@ -41,7 +43,7 @@ const FRESHNESS_LABEL: Record<Freshness, string> = {
 
 /**
  * CoinGecko aggregates are refreshed every 60s and may lag the live market, so
- * they are never labelled LIVE. Only the Binance websocket tickers are.
+ * they are never labelled LIVE. Only fresh venue websocket tickers are.
  */
 function aggregateFreshness(
   retrievedAt: string | null | undefined,
@@ -211,11 +213,18 @@ export default function OverviewView({
         ].map((asset) => {
           const price = asset.ticker?.price ?? asset.row?.current_price ?? null;
           const change = asset.ticker?.changePct ?? asset.row?.price_change_pct_24h ?? null;
+          const fresh = isTickerFresh(asset.ticker, now);
           return (
             <div className="overview-hero-asset" key={asset.code}>
               <span className="overview-hero-asset-head">
                 {asset.code}
-                <em>{asset.ticker ? "live · venue" : "aggregate"}</em>
+                <em>
+                  {asset.ticker
+                    ? `${fresh ? "live" : "stale"} · ${tickerSourceLabel(
+                        asset.ticker.source,
+                      ).toLowerCase()}`
+                    : "aggregate"}
+                </em>
               </span>
               <b className="overview-hero-asset-price">{formatPrice(price, "price")}</b>
               <span className={`overview-hero-change ${tone(change)}`}>{formatPct(change)}</span>

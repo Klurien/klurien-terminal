@@ -98,9 +98,13 @@ async function readJson<T>(response: Response): Promise<T> {
     } catch {
       // Non-JSON error response.
     }
+    const baseMessage =
+      body?.error?.message ?? `API request failed with HTTP ${response.status}.`;
     throw new ApiError(
-      body?.error?.message ?? `API request failed with HTTP ${response.status}.`,
-      body?.error?.code ?? "http_error",
+      response.status === 429
+        ? `${baseMessage} Rate limit reached (HTTP 429) — wait a few seconds before retrying.`
+        : baseMessage,
+      body?.error?.code ?? (response.status === 429 ? "rate_limited" : "http_error"),
       response.status,
       body?.error?.detail,
     );
@@ -205,6 +209,96 @@ async function request<T>(
   return readJson<T>(response);
 }
 
+// Short-lived quote cache and in-flight coalescing so several widgets asking
+// for the same symbols (shell, wallet, visual panels) spend one API request
+// instead of hammering the public aggregator and tripping rate limits.
+const MARKET_QUOTES_TTL_MS = 2_000;
+const CRYPTO_QUOTES_TTL_MS = 12_000;
+const getCache = new Map<string, { at: number; value: unknown }>();
+const getInflight = new Map<string, Promise<unknown>>();
+
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      cleanup();
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
+function normalizeSymbolKey(symbols: string[]): string {
+  return Array.from(new Set(symbols.map((symbol) => symbol.toUpperCase())))
+    .sort()
+    .join(",");
+}
+
+/**
+ * Coalesces concurrent identical GETs and caches successful responses for a
+ * short window. Caller aborts still reject that caller, but do not cancel the
+ * shared request that other widgets may be awaiting.
+ */
+function cachedGet<T>(
+  path: string,
+  params: Record<string, string | number | undefined>,
+  cacheKey: string,
+  ttlMs: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  const cached = getCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < ttlMs) {
+    return abortable(Promise.resolve(cached.value as T), signal);
+  }
+  let pending = getInflight.get(cacheKey) as Promise<T> | undefined;
+  if (!pending) {
+    pending = request<T>("GET", path, { params })
+      .then((value) => {
+        getCache.set(cacheKey, { at: Date.now(), value });
+        return value;
+      })
+      .finally(() => {
+        getInflight.delete(cacheKey);
+      });
+    getInflight.set(cacheKey, pending as Promise<unknown>);
+  }
+  return abortable(pending, signal);
+}
+
+function cachedMarketQuotes(symbols: string[], signal?: AbortSignal): Promise<QuotesEnvelope> {
+  const key = normalizeSymbolKey(symbols);
+  return cachedGet<QuotesEnvelope>(
+    "/api/v1/market/quotes",
+    { symbols: symbols.join(",") },
+    `market-quotes|${key}`,
+    MARKET_QUOTES_TTL_MS,
+    signal,
+  );
+}
+
+function cachedCryptoQuotes(symbols: string[], signal?: AbortSignal): Promise<QuotesEnvelope> {
+  const key = normalizeSymbolKey(symbols);
+  return cachedGet<QuotesEnvelope>(
+    "/api/v1/crypto/quotes",
+    { symbols: symbols.join(",") },
+    `crypto-quotes|${key}`,
+    CRYPTO_QUOTES_TTL_MS,
+    signal,
+  );
+}
+
 export const api = {
   ohlcv(
     symbol: string,
@@ -226,10 +320,7 @@ export const api = {
   },
 
   quotes(symbols: string[], signal?: AbortSignal): Promise<QuotesEnvelope> {
-    return request<QuotesEnvelope>("GET", "/api/v1/market/quotes", {
-      params: { symbols: symbols.join(",") },
-      signal,
-    });
+    return cachedMarketQuotes(symbols, signal);
   },
 
   cryptoCatalog(signal?: AbortSignal): Promise<CryptoCatalogEnvelope> {
@@ -294,10 +385,7 @@ export const api = {
   },
 
   cryptoQuotes(symbols: string[], signal?: AbortSignal): Promise<QuotesEnvelope> {
-    return request<QuotesEnvelope>("GET", "/api/v1/crypto/quotes", {
-      params: { symbols: symbols.join(",") },
-      signal,
-    });
+    return cachedCryptoQuotes(symbols, signal);
   },
 
   search(query: string, signal?: AbortSignal): Promise<SearchEnvelope> {

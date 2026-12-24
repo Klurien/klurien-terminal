@@ -2,7 +2,12 @@
 
 import { DATA_STATUS_LABEL, describeStatus, quoteStatus } from "@/lib/dataStatus";
 import { formatPct, formatPrice } from "@/lib/format";
-import { useNow, type RealtimeStatus, type RealtimeTicker } from "@/lib/hooks";
+import {
+  tickerSourceLabel,
+  useNow,
+  type RealtimeStatus,
+  type RealtimeTicker,
+} from "@/lib/hooks";
 import type { QuoteEnvelope, QuoteError } from "@/lib/types";
 
 interface InstrumentChipProps {
@@ -46,7 +51,11 @@ export default function InstrumentChip({
     quote,
     ticker: realtimeCurrent,
     nowMs: now,
-    source: realtimeCurrent ? "Binance WS" : quote ? quote.meta.provider : null,
+    source: realtimeCurrent
+      ? `${tickerSourceLabel(realtimeCurrent.source)} WS`
+      : quote
+        ? quote.meta.provider
+        : null,
     error: quoteError ? `${quoteError.code} · ${quoteError.message}` : null,
   });
   const status = info?.status ?? "unavailable";

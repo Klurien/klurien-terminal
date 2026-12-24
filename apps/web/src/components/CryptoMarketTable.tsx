@@ -3,7 +3,12 @@
 import { useMemo, useState } from "react";
 
 import { formatCompact, formatPct, formatPrice } from "@/lib/format";
-import type { RealtimeTicker } from "@/lib/hooks";
+import {
+  isTickerFresh,
+  tickerSourceLabel,
+  useNow,
+  type RealtimeTicker,
+} from "@/lib/hooks";
 import type { CryptoMarketRow } from "@/lib/types";
 import Sparkline from "./Sparkline";
 
@@ -51,6 +56,7 @@ export default function CryptoMarketTable({
   emptyLabel = "No assets returned by the source.",
   liveTickers = {},
 }: CryptoMarketTableProps) {
+  const now = useNow(10_000);
   const [sort, setSort] = useState<{ key: SortKey; direction: "asc" | "desc" }>({
     key: "market_cap_rank",
     direction: "asc",
@@ -147,6 +153,9 @@ export default function CryptoMarketTable({
                   ? liveTickers[`${row.symbol.toUpperCase()}-USD`]
                   : undefined;
                 const live = ticker?.price;
+                const tickAge = ticker && now > 0 ? now - ticker.at : 0;
+                const tickFresh = isTickerFresh(ticker, now);
+                const sourceLabel = tickerSourceLabel(ticker?.source).toLowerCase();
                 // Keep the aggregate 24h baseline and apply the live price to
                 // it, so the column stays consistent with CoinGecko's change
                 // definition instead of switching to a single-venue change.
@@ -181,9 +190,13 @@ export default function CryptoMarketTable({
                         <small>
                           {ticker ? (
                             <span
-                              className="market-live-dot"
-                              title="Live Binance spot stream"
-                              aria-label="Live"
+                              className={`market-live-dot ${tickFresh ? "" : "is-stale"}`}
+                              title={
+                                tickFresh
+                                  ? `Live ${sourceLabel} spot stream`
+                                  : `Last ${sourceLabel} tick ${Math.max(0, Math.round(tickAge / 1000))}s ago`
+                              }
+                              aria-label={tickFresh ? "Live" : "Stale tick"}
                             />
                           ) : null}
                           {row.symbol ?? "—"}

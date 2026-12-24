@@ -3,7 +3,13 @@
 import { useMemo, useState } from "react";
 
 import { formatCompact, formatPct, formatUtc } from "@/lib/format";
-import { useBinanceTickers, useCryptoCategories, useCryptoMarkets } from "@/lib/hooks";
+import {
+  isTickerFresh,
+  useBinanceTickers,
+  useCryptoCategories,
+  useCryptoMarkets,
+  useNow,
+} from "@/lib/hooks";
 import type { CryptoMarketRow } from "@/lib/types";
 import CryptoMarketTable from "./CryptoMarketTable";
 
@@ -51,10 +57,17 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
     [rows],
   );
   const tickers = useBinanceTickers(liveSymbols);
-  const liveCount = useMemo(
+  const now = useNow(10_000);
+  const receivedCount = useMemo(
     () => liveSymbols.filter((symbol) => tickers.bySymbol[symbol]).length,
     [liveSymbols, tickers.bySymbol],
   );
+  const liveCount = useMemo(
+    () =>
+      liveSymbols.filter((symbol) => isTickerFresh(tickers.bySymbol[symbol], now)).length,
+    [liveSymbols, tickers.bySymbol, now],
+  );
+  const staleCount = Math.max(0, receivedCount - liveCount);
   const summary = useMemo(() => {
     let advancing = 0;
     let declining = 0;
@@ -94,12 +107,21 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       upShare: directional > 0 ? (advancing / directional) * 100 : 0,
     };
   }, [rows]);
+  const fallbackVia = tickers.detail?.startsWith("Streaming via ")
+    ? tickers.detail.slice("Streaming via ".length).replace(/\.$/, "")
+    : null;
+  const streamDown = tickers.status !== "connected" && receivedCount > 0;
   const liveLabel =
     tickers.status === "connected"
-      ? `Venue stream live · ${liveCount}/${liveSymbols.length}`
-      : tickers.status === "idle"
-        ? "Live stream idle"
-        : `Live stream ${tickers.status}`;
+      ? `LIVE${fallbackVia ? ` via ${fallbackVia}` : ""} · ${liveCount}/${liveSymbols.length}` +
+        (staleCount > 0 ? ` · ${staleCount} stale` : "")
+      : streamDown
+        ? `STALE · stream ${tickers.status}`
+        : tickers.status === "idle"
+          ? "Live stream idle"
+          : `Live stream ${tickers.status}`;
+  const liveTone =
+    tickers.status === "connected" ? "live" : streamDown ? "stale" : "degraded";
 
   const changeOrder = (next: string) => {
     setOrder(next);
@@ -156,8 +178,8 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         <div>
           <h2>Markets</h2>
           <p>
-            Ranked crypto universe. Live Binance prices and 24h change where a spot pair exists;
-            CoinGecko supplies rankings, volume and longer horizons.
+            Ranked crypto universe. Live Binance, Coinbase or Kraken prices and 24h change where
+            a spot pair exists; CoinGecko supplies rankings, volume and longer horizons.
           </p>
         </div>
         <div className="view-provenance">
@@ -294,8 +316,14 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           </span>
         ) : null}
         <span className="summary-spacer" />
-        <span className={`kx-status is-${tickers.status === "connected" ? "live" : "degraded"}`}>
-          {tickers.status === "connected" ? `LIVE · ${liveCount}/${liveSymbols.length}` : liveLabel}
+        <span
+          className={`kx-status is-${liveTone}`}
+          title={
+            tickers.detail ??
+            "Public venue WebSocket tickers for loaded rows; other columns refresh from the aggregate source."
+          }
+        >
+          {liveLabel}
         </span>
       </div>
 

@@ -199,6 +199,19 @@ export interface RealtimeTicker {
   quoteVolume?: number | null;
   /** Rolling 24h change in percent, when the venue provides an open. */
   changePct?: number | null;
+  /** Public venue feed that produced this tick. */
+  source?: "binance" | "coinbase" | "kraken";
+}
+
+/** A venue stream tick older than this is labelled stale rather than live. */
+export const TICKER_STALE_MS = 90_000;
+
+export function isTickerFresh(
+  ticker: RealtimeTicker | null | undefined,
+  now: number,
+): boolean {
+  if (!ticker) return false;
+  return now === 0 || now - ticker.at < TICKER_STALE_MS;
 }
 
 export type RealtimeStatus =
@@ -433,7 +446,13 @@ function parseBinancePair(
  * for streaming and chart pair resolution. Cached per browser for 24 hours. */
 function fetchBinancePairDirectory(): Promise<BinancePairMap> {
   if (binancePairDirectoryPromise) return binancePairDirectoryPromise;
-  binancePairDirectoryPromise = fetch("https://api.binance.com/api/v3/ticker/price")
+  // A blocked or hanging directory request must not hold every symbol in
+  // "connecting"; the fallback venues are tried once this times out.
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 6_000);
+  binancePairDirectoryPromise = fetch("https://api.binance.com/api/v3/ticker/price", {
+    signal: controller.signal,
+  })
     .then((response) => {
       if (!response.ok) throw new Error(`Binance HTTP ${response.status}`);
       return response.json() as Promise<unknown>;
@@ -468,6 +487,9 @@ function fetchBinancePairDirectory(): Promise<BinancePairMap> {
     .catch((error) => {
       binancePairDirectoryPromise = null;
       throw error;
+    })
+    .finally(() => {
+      window.clearTimeout(timer);
     });
   return binancePairDirectoryPromise;
 }
@@ -504,6 +526,179 @@ async function resolveBinancePairs(symbols: string[]): Promise<BinancePairMap> {
 
 interface RealtimeTickersInternal extends RealtimeTickersState {
   key: string;
+  binanceKey: string;
+  fallbackKey: string;
+  fallbackStatus: RealtimeStatus;
+  fallbackDetail: string | null;
+}
+
+interface FallbackPair {
+  venue: "coinbase" | "kraken";
+  pair: string;
+}
+
+type FallbackPairMap = Record<string, FallbackPair>;
+
+const FALLBACK_PAIR_CACHE_KEY = "klurien.tickerFallbackPairs.v1";
+const FALLBACK_PAIR_TTL_MS = 24 * 60 * 60 * 1000;
+const BINANCE_CONNECT_TIMEOUT_MS = 3_500;
+
+let fallbackPairMemory: FallbackPairMap | null = null;
+let fallbackPairPromise: Promise<FallbackPairMap> | null = null;
+
+function readStoredFallbackPairs(): FallbackPairMap | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(FALLBACK_PAIR_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { storedAt?: unknown; pairs?: unknown };
+    if (
+      typeof parsed.storedAt !== "number" ||
+      Date.now() - parsed.storedAt > FALLBACK_PAIR_TTL_MS ||
+      !parsed.pairs ||
+      typeof parsed.pairs !== "object"
+    ) {
+      return null;
+    }
+    return parsed.pairs as FallbackPairMap;
+  } catch {
+    return null;
+  }
+}
+
+function hydrateFallbackPairs(): FallbackPairMap {
+  if (fallbackPairMemory) return fallbackPairMemory;
+  fallbackPairMemory = readStoredFallbackPairs() ?? {};
+  return fallbackPairMemory;
+}
+
+function storeFallbackPairs(pairs: FallbackPairMap): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      FALLBACK_PAIR_CACHE_KEY,
+      JSON.stringify({ storedAt: Date.now(), pairs }),
+    );
+  } catch {
+    // Quota or privacy mode: the in-memory map still serves this tab.
+  }
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}.`);
+    return await response.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+// Kraken's WebSocket v2 ticker channel uses legacy asset codes for a few
+// majors while v2 symbols are BTC/USD, DOGE/USD and so on.
+const KRAKEN_BASE_ALIASES: Record<string, string> = { XBT: "BTC", XDG: "DOGE" };
+
+/**
+ * Directory of USD spot pairs on Coinbase Exchange and Kraken. It is only
+ * fetched when a requested symbol has no Binance pair, or when Binance's
+ * public WebSocket is unreachable from the browser (for example in a region
+ * where Binance blocks US clients). Cached for 24 hours.
+ */
+function fetchFallbackPairDirectory(): Promise<FallbackPairMap> {
+  if (fallbackPairPromise) return fallbackPairPromise;
+  fallbackPairPromise = Promise.allSettled([
+    fetchJsonWithTimeout("https://api.exchange.coinbase.com/products", 9_000),
+    fetchJsonWithTimeout("https://api.kraken.com/0/public/AssetPairs", 9_000),
+  ])
+    .then(([coinbaseResult, krakenResult]) => {
+      const directory: FallbackPairMap = {};
+      if (coinbaseResult.status === "fulfilled" && Array.isArray(coinbaseResult.value)) {
+        for (const raw of coinbaseResult.value) {
+          const product = raw as {
+            id?: string;
+            base_currency?: string;
+            quote_currency?: string;
+            status?: string;
+            trading_disabled?: boolean;
+          };
+          if (
+            product.quote_currency !== "USD" ||
+            product.status !== "online" ||
+            product.trading_disabled
+          ) {
+            continue;
+          }
+          const base = String(product.base_currency ?? "").toUpperCase();
+          const id = String(product.id ?? "").toUpperCase();
+          if (!/^[A-Z0-9]{1,20}$/.test(base) || id !== `${base}-USD`) continue;
+          directory[`${base}-USD`] = { venue: "coinbase", pair: id };
+        }
+      }
+      if (krakenResult.status === "fulfilled") {
+        const payload = krakenResult.value as { result?: Record<string, unknown> } | null;
+        const rows =
+          payload?.result && typeof payload.result === "object"
+            ? Object.values(payload.result)
+            : [];
+        for (const raw of rows) {
+          const pair = raw as { wsname?: string; status?: string };
+          if (pair.status && pair.status !== "online") continue;
+          const [rawBase, quote] = String(pair.wsname ?? "").split("/");
+          if (!rawBase || !quote || !["USD", "ZUSD"].includes(quote)) continue;
+          const base = (KRAKEN_BASE_ALIASES[rawBase] ?? rawBase).toUpperCase();
+          if (!/^[A-Z0-9]{1,20}$/.test(base)) continue;
+          const symbol = `${base}-USD`;
+          if (directory[symbol]) continue;
+          directory[symbol] = { venue: "kraken", pair: `${base}/USD` };
+        }
+      }
+      if (Object.keys(directory).length === 0) {
+        throw new Error("No fallback venue directory is available.");
+      }
+      const memory = hydrateFallbackPairs();
+      Object.assign(memory, directory);
+      storeFallbackPairs(memory);
+      return directory;
+    })
+    .catch((error) => {
+      fallbackPairPromise = null;
+      throw error;
+    });
+  return fallbackPairPromise;
+}
+
+async function resolveFallbackPairs(symbols: string[]): Promise<FallbackPairMap> {
+  const upper = Array.from(new Set(symbols.map((symbol) => symbol.toUpperCase())));
+  const memory = hydrateFallbackPairs();
+  const resolved: FallbackPairMap = {};
+  for (const symbol of upper) {
+    if (memory[symbol]) resolved[symbol] = memory[symbol];
+  }
+  const missing = upper.filter((symbol) => !resolved[symbol]);
+  if (missing.length === 0) return resolved;
+  try {
+    const directory = await fetchFallbackPairDirectory();
+    for (const symbol of upper) {
+      if (!resolved[symbol] && directory[symbol]) resolved[symbol] = directory[symbol];
+    }
+  } catch {
+    // Neither fallback venue answered; callers keep the aggregate snapshot.
+  }
+  return resolved;
+}
+
+const TICKER_SOURCE_LABEL: Record<string, string> = {
+  binance: "BINANCE",
+  coinbase: "COINBASE",
+  kraken: "KRAKEN",
+};
+
+/** Human-readable venue name for a live ticker's `source`. */
+export function tickerSourceLabel(source: string | null | undefined): string {
+  if (!source) return "VENUE";
+  return TICKER_SOURCE_LABEL[source] ?? source.toUpperCase();
 }
 
 export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
@@ -515,6 +710,10 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     bySymbol: {},
     status: "idle",
     detail: null,
+    binanceKey: "",
+    fallbackKey: "",
+    fallbackStatus: "idle",
+    fallbackDetail: null,
   });
   const [pairMap, setPairMap] = useState<BinancePairMap>(() => {
     const initial: BinancePairMap = {};
@@ -525,6 +724,14 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     return initial;
   });
   const [resolvedKey, setResolvedKey] = useState("");
+  const [binanceDown, setBinanceDown] = useState<{ key: string; down: boolean }>({
+    key: "",
+    down: false,
+  });
+  const [fallbackPairs, setFallbackPairs] = useState<{
+    key: string;
+    pairs: FallbackPairMap;
+  }>({ key: "", pairs: {} });
 
   useEffect(() => {
     let active = true;
@@ -556,6 +763,14 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     };
   }, [key]);
 
+  const mergeTickers = useCallback((updates: Record<string, RealtimeTicker>) => {
+    if (Object.keys(updates).length === 0) return;
+    setState((previous) => ({
+      ...previous,
+      bySymbol: { ...previous.bySymbol, ...updates },
+    }));
+  }, []);
+
   const requested = key.split(",").filter(Boolean);
   const streams = requested
     .map((symbol) => ({ symbol, venue: pairMap[symbol] }))
@@ -565,7 +780,55 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     .sort()
     .join(",");
   const resolving = resolvedKey !== key;
+  const binanceIsDown =
+    streamKey !== "" && binanceDown.key === streamKey && binanceDown.down;
 
+  // Symbols that need a fallback venue stream: pairs Binance does not list,
+  // plus every requested pair once Binance fails to connect from this network.
+  const fallbackNeeded =
+    resolvedKey === key
+      ? binanceIsDown
+        ? requested
+        : requested.filter((symbol) => !pairMap[symbol])
+      : [];
+  const fallbackNeededKey = fallbackNeeded.join(",");
+
+  useEffect(() => {
+    if (resolvedKey !== key || !fallbackNeededKey) return;
+    let active = true;
+    resolveFallbackPairs(fallbackNeededKey.split(","))
+      .then((pairs) => {
+        if (!active || Object.keys(pairs).length === 0) return;
+        setFallbackPairs((previous) => {
+          const base = previous.key === key ? previous.pairs : {};
+          const next = { ...base, ...pairs };
+          const unchanged =
+            Object.keys(base).length === Object.keys(next).length &&
+            Object.entries(pairs).every(
+              ([symbol, pair]) =>
+                base[symbol]?.venue === pair.venue && base[symbol]?.pair === pair.pair,
+            );
+          return unchanged ? previous : { key, pairs: next };
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [fallbackNeededKey, key, resolvedKey]);
+
+  const fallbackStreams = fallbackNeeded
+    .map((symbol) => ({
+      symbol,
+      pair: fallbackPairs.key === key ? fallbackPairs.pairs[symbol] : undefined,
+    }))
+    .filter((item): item is { symbol: string; pair: FallbackPair } => Boolean(item.pair));
+  const fallbackStreamKey = fallbackStreams
+    .map((item) => `${item.symbol}=${item.pair.venue}:${item.pair.pair}`)
+    .sort()
+    .join(",");
+
+  /* --------------------------------------------------- primary Binance feed */
   useEffect(() => {
     if (!streamKey) return;
     const items = streamKey.split(",").map((part) => {
@@ -584,22 +847,19 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
     let disposed = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
+    let connectTimer: number | undefined;
     let attempt = 0;
     const pending: Record<string, RealtimeTicker> = {};
-    const latest: Record<string, RealtimeTicker> = {};
 
     const flush = () => {
       const entries = Object.entries(pending);
       if (entries.length === 0) return;
+      const updates: Record<string, RealtimeTicker> = {};
       for (const [symbol, ticker] of entries) {
-        latest[symbol] = ticker;
+        updates[symbol] = ticker;
         delete pending[symbol];
       }
-      setState((previous) => ({
-        ...previous,
-        key: streamKey,
-        bySymbol: { ...previous.bySymbol, ...latest },
-      }));
+      mergeTickers(updates);
     };
     // Mini-ticker frames arrive once per second per pair; coalesce bursts so
     // a hundred rows update together in a few renders per second.
@@ -637,6 +897,21 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
       }
     };
 
+    const setBinanceState = (
+      status: RealtimeStatus,
+      detail: string | null,
+      down?: boolean,
+    ) => {
+      if (down !== undefined) setBinanceDown({ key: streamKey, down });
+      setState((previous) => ({
+        ...previous,
+        key: streamKey,
+        binanceKey: streamKey,
+        status,
+        detail,
+      }));
+    };
+
     const connect = () => {
       if (disposed) return;
       const url = `wss://stream.binance.com:443/stream?streams=${items
@@ -646,16 +921,34 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
       try {
         ws = new WebSocket(url);
       } catch {
-        setState((previous) => ({
-          ...previous,
-          key: streamKey,
-          status: "unavailable",
-          detail: "The browser could not construct the Binance WebSocket.",
-        }));
+        setBinanceState(
+          "unavailable",
+          "The browser could not construct the Binance WebSocket.",
+          true,
+        );
         return;
       }
       socket = ws;
+      connectTimer = window.setTimeout(() => {
+        if (disposed || socket !== ws) return;
+        if (ws.readyState !== WebSocket.OPEN) {
+          setBinanceDown({ key: streamKey, down: true });
+          setState((previous) => ({
+            ...previous,
+            key: streamKey,
+            binanceKey: streamKey,
+            detail:
+              previous.binanceKey === streamKey && previous.detail
+                ? previous.detail
+                : "Binance WebSocket did not connect; trying fallback venues.",
+          }));
+        }
+      }, BINANCE_CONNECT_TIMEOUT_MS);
       ws.onopen = () => {
+        if (connectTimer) {
+          window.clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
         if (disposed || socket !== ws) {
           try {
             ws.close();
@@ -665,7 +958,7 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
           return;
         }
         attempt = 0;
-        setState((previous) => ({ ...previous, key: streamKey, status: "connected", detail: null }));
+        setBinanceState("connected", null, false);
       };
       ws.onmessage = (event) => {
         if (disposed || socket !== ws) return;
@@ -703,6 +996,7 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
             volume: Number.isFinite(volume) ? volume : null,
             quoteVolume: Number.isFinite(quoteVolume) ? quoteVolume : null,
             changePct: Number.isFinite(open) && open > 0 ? (price / open - 1) * 100 : null,
+            source: "binance",
           };
         } catch {
           // A malformed frame is ignored; the next valid tick replaces it.
@@ -710,20 +1004,28 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
       };
       ws.onerror = () => {
         if (disposed || socket !== ws) return;
+        setBinanceDown({ key: streamKey, down: true });
         setState((previous) => ({
           ...previous,
           key: streamKey,
+          binanceKey: streamKey,
           detail: "Binance WebSocket could not connect from this network.",
         }));
       };
       ws.onclose = () => {
+        if (connectTimer) {
+          window.clearTimeout(connectTimer);
+          connectTimer = undefined;
+        }
         if (disposed || socket !== ws) return;
         socket = null;
+        setBinanceDown({ key: streamKey, down: true });
         attempt += 1;
         const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
         setState((previous) => ({
           ...previous,
           key: streamKey,
+          binanceKey: streamKey,
           status: "reconnecting",
           detail: previous.detail ?? "Binance WebSocket disconnected; retrying.",
         }));
@@ -738,25 +1040,344 @@ export function useBinanceTickers(symbols: string[]): RealtimeTickersState {
       disposed = true;
       window.clearInterval(flushTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (connectTimer) window.clearTimeout(connectTimer);
       window.clearTimeout(firstTimer);
       releaseSocket();
     };
-  }, [streamKey]);
+  }, [streamKey, mergeTickers]);
 
-  if (streams.length === 0) {
-    return resolving
-      ? { bySymbol: {}, status: "connecting", detail: null }
-      : { bySymbol: {}, status: "idle", detail: null };
+  /* ------------------------------------------ fallback Coinbase / Kraken feed */
+  useEffect(() => {
+    if (!fallbackStreamKey) return;
+    const items = fallbackStreamKey.split(",").map((part) => {
+      const separator = part.indexOf("=");
+      const spec = part.slice(separator + 1);
+      const colon = spec.indexOf(":");
+      return {
+        symbol: part.slice(0, separator),
+        venue: spec.slice(0, colon) as FallbackPair["venue"],
+        pair: spec.slice(colon + 1),
+      };
+    });
+    const venueSymbols: Record<FallbackPair["venue"], Record<string, string>> = {
+      coinbase: {},
+      kraken: {},
+    };
+    for (const item of items) {
+      const lookup = item.venue === "coinbase" ? item.pair.toUpperCase() : item.pair;
+      venueSymbols[item.venue][lookup] = item.symbol;
+    }
+    const activeVenues = (["coinbase", "kraken"] as const).filter(
+      (venue) => Object.keys(venueSymbols[venue]).length > 0,
+    );
+    if (activeVenues.length === 0) return;
+
+    let disposed = false;
+    const sockets: Partial<Record<FallbackPair["venue"], WebSocket | null>> = {};
+    const reconnectTimers: Partial<Record<FallbackPair["venue"], number | undefined>> = {};
+    const connectTimers: Partial<Record<FallbackPair["venue"], number | undefined>> = {};
+    const statuses: Partial<Record<FallbackPair["venue"], RealtimeStatus>> = {};
+    const details: Partial<Record<FallbackPair["venue"], string | null>> = {};
+    const attempts: Partial<Record<FallbackPair["venue"], number>> = {};
+    const pending: Record<string, RealtimeTicker> = {};
+    const venueLabel = (venue: FallbackPair["venue"]) =>
+      venue === "coinbase" ? "Coinbase" : "Kraken";
+
+    const publishStatus = () => {
+      if (disposed) return;
+      const connected = activeVenues.filter((venue) => statuses[venue] === "connected");
+      const firstDetail = activeVenues
+        .map((venue) => details[venue])
+        .find((value): value is string => Boolean(value));
+      let status: RealtimeStatus;
+      let detail: string | null;
+      if (connected.length > 0) {
+        status = "connected";
+        detail = `Streaming via ${connected.map(venueLabel).join(" + ")}.`;
+      } else {
+        const current = activeVenues.map((venue) => statuses[venue] ?? "connecting");
+        if (current.includes("connecting")) {
+          status = "connecting";
+          detail = firstDetail ?? null;
+        } else if (current.includes("reconnecting")) {
+          status = "reconnecting";
+          detail = firstDetail ?? "Fallback venue stream interrupted; retrying.";
+        } else if (current.every((item) => item === "unavailable")) {
+          status = "unavailable";
+          detail = firstDetail ?? "Fallback venue streams are unavailable.";
+        } else {
+          status = "reconnecting";
+          detail = firstDetail ?? "Fallback venue stream reconnecting.";
+        }
+      }
+      setState((previous) => ({
+        ...previous,
+        fallbackKey: fallbackStreamKey,
+        fallbackStatus: status,
+        fallbackDetail: detail,
+      }));
+    };
+
+    const flush = () => {
+      const entries = Object.entries(pending);
+      if (entries.length === 0) return;
+      const updates: Record<string, RealtimeTicker> = {};
+      for (const [symbol, ticker] of entries) {
+        updates[symbol] = ticker;
+        delete pending[symbol];
+      }
+      mergeTickers(updates);
+    };
+    const flushTimer = window.setInterval(flush, 500);
+
+    const releaseVenue = (venue: FallbackPair["venue"]) => {
+      const current = sockets[venue];
+      sockets[venue] = null;
+      if (!current) return;
+      if (current.readyState === WebSocket.CONNECTING) {
+        current.onmessage = null;
+        current.onerror = null;
+        current.onclose = null;
+        current.onopen = () => {
+          current.onopen = null;
+          try {
+            current.close();
+          } catch {
+            // Socket already gone.
+          }
+        };
+        return;
+      }
+      current.onopen = null;
+      current.onmessage = null;
+      current.onerror = null;
+      current.onclose = null;
+      try {
+        current.close();
+      } catch {
+        // Socket already gone.
+      }
+    };
+
+    const connect = (venue: FallbackPair["venue"]) => {
+      if (disposed) return;
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(
+          venue === "coinbase"
+            ? "wss://ws-feed.exchange.coinbase.com"
+            : "wss://ws.kraken.com/v2",
+        );
+      } catch {
+        statuses[venue] = "unavailable";
+        details[venue] = `${venueLabel(venue)} WebSocket could not be created.`;
+        publishStatus();
+        return;
+      }
+      sockets[venue] = ws;
+      statuses[venue] = "connecting";
+      publishStatus();
+      connectTimers[venue] = window.setTimeout(() => {
+        if (disposed || sockets[venue] !== ws) return;
+        if (ws.readyState !== WebSocket.OPEN) {
+          statuses[venue] = "unavailable";
+          details[venue] = `${venueLabel(venue)} stream did not connect.`;
+          publishStatus();
+        }
+      }, 8_000);
+      ws.onopen = () => {
+        if (connectTimers[venue]) {
+          window.clearTimeout(connectTimers[venue]);
+          connectTimers[venue] = undefined;
+        }
+        if (disposed || sockets[venue] !== ws) {
+          try {
+            ws.close();
+          } catch {
+            // Socket already gone.
+          }
+          return;
+        }
+        attempts[venue] = 0;
+        const symbols = Object.keys(venueSymbols[venue]);
+        if (venue === "coinbase") {
+          for (let index = 0; index < symbols.length; index += 50) {
+            ws.send(
+              JSON.stringify({
+                type: "subscribe",
+                product_ids: symbols.slice(index, index + 50),
+                channels: ["ticker"],
+              }),
+            );
+          }
+        } else {
+          ws.send(
+            JSON.stringify({
+              method: "subscribe",
+              params: { channel: "ticker", symbol: symbols },
+            }),
+          );
+        }
+        statuses[venue] = "connected";
+        details[venue] = null;
+        publishStatus();
+      };
+      ws.onmessage = (event) => {
+        if (disposed || sockets[venue] !== ws) return;
+        try {
+          const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
+          if (venue === "coinbase") {
+            if (payload.type === "error") {
+              details[venue] = `Coinbase stream error: ${String(payload.message ?? "unknown")}`;
+              publishStatus();
+              return;
+            }
+            if (payload.type !== "ticker") return;
+            const product = String(payload.product_id ?? "").toUpperCase();
+            const symbol = venueSymbols.coinbase[product];
+            if (!symbol) return;
+            const price = Number(payload.price);
+            if (!Number.isFinite(price) || price <= 0) return;
+            const open = Number(payload.open_24h);
+            const high = Number(payload.high_24h);
+            const low = Number(payload.low_24h);
+            const volume = Number(payload.volume_24h);
+            pending[symbol] = {
+              symbol,
+              price,
+              at: venueTimestamp(payload.time),
+              open: Number.isFinite(open) && open > 0 ? open : null,
+              high: Number.isFinite(high) ? high : null,
+              low: Number.isFinite(low) ? low : null,
+              volume: Number.isFinite(volume) ? volume : null,
+              quoteVolume: null,
+              changePct:
+                Number.isFinite(open) && open > 0 ? (price / open - 1) * 100 : null,
+              source: "coinbase",
+            };
+            return;
+          }
+          if (payload.method === "subscribe" && payload.success === false) {
+            details[venue] = `Kraken subscription rejected: ${String(payload.error ?? "unknown")}`;
+            publishStatus();
+            return;
+          }
+          if (payload.channel !== "ticker") return;
+          const rows = Array.isArray(payload.data) ? payload.data : [];
+          for (const raw of rows) {
+            const row = raw as Record<string, unknown>;
+            const pair = String(row.symbol ?? "");
+            const symbol = venueSymbols.kraken[pair];
+            if (!symbol) continue;
+            const price = Number(row.last);
+            if (!Number.isFinite(price) || price <= 0) continue;
+            const high = Number(row.high);
+            const low = Number(row.low);
+            const volume = Number(row.volume);
+            const changePct = Number(row.change_pct);
+            pending[symbol] = {
+              symbol,
+              price,
+              at: venueTimestamp(row.timestamp),
+              open: null,
+              high: Number.isFinite(high) ? high : null,
+              low: Number.isFinite(low) ? low : null,
+              volume: Number.isFinite(volume) ? volume : null,
+              quoteVolume: null,
+              changePct: Number.isFinite(changePct) ? changePct : null,
+              source: "kraken",
+            };
+          }
+        } catch {
+          // A malformed frame is ignored; the next valid tick replaces it.
+        }
+      };
+      ws.onerror = () => {
+        if (disposed || sockets[venue] !== ws) return;
+        statuses[venue] = "unavailable";
+        details[venue] = `${venueLabel(venue)} stream could not connect.`;
+        publishStatus();
+      };
+      ws.onclose = () => {
+        if (connectTimers[venue]) {
+          window.clearTimeout(connectTimers[venue]);
+          connectTimers[venue] = undefined;
+        }
+        if (disposed || sockets[venue] !== ws) return;
+        sockets[venue] = null;
+        attempts[venue] = (attempts[venue] ?? 0) + 1;
+        const delay = Math.min(30_000, 1_500 * 2 ** Math.min(attempts[venue] ?? 1, 5));
+        statuses[venue] = "reconnecting";
+        details[venue] = `${venueLabel(venue)} disconnected; retrying.`;
+        publishStatus();
+        reconnectTimers[venue] = window.setTimeout(() => connect(venue), delay);
+      };
+    };
+
+    for (const venue of activeVenues) connect(venue);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(flushTimer);
+      for (const venue of activeVenues) {
+        if (reconnectTimers[venue]) window.clearTimeout(reconnectTimers[venue]);
+        if (connectTimers[venue]) window.clearTimeout(connectTimers[venue]);
+        releaseVenue(venue);
+      }
+    };
+  }, [fallbackStreamKey, mergeTickers]);
+
+  if (requested.length === 0) {
+    return { bySymbol: {}, status: "idle", detail: null };
   }
+  const binanceStatus: RealtimeStatus = resolving
+    ? "connecting"
+    : streamKey
+      ? state.binanceKey === streamKey
+        ? state.status
+        : "connecting"
+      : "idle";
+  const fallbackStatus: RealtimeStatus = fallbackStreamKey
+    ? state.fallbackKey === fallbackStreamKey
+      ? state.fallbackStatus
+      : "connecting"
+    : "idle";
+  const binanceDetail =
+    streamKey && state.binanceKey === streamKey ? state.detail : null;
+  const fallbackDetail =
+    fallbackStreamKey && state.fallbackKey === fallbackStreamKey
+      ? state.fallbackDetail
+      : null;
+
+  let status: RealtimeStatus;
+  let detail: string | null = null;
+  if (binanceStatus === "connected" || fallbackStatus === "connected") {
+    status = "connected";
+    if (binanceStatus === "connected") {
+      detail =
+        fallbackStatus === "connected"
+          ? "Binance stream connected; additional pairs via Coinbase or Kraken."
+          : binanceDetail;
+    } else {
+      detail = fallbackDetail ?? "Live venue stream connected.";
+    }
+  } else if (binanceStatus === "connecting" || fallbackStatus === "connecting") {
+    status = "connecting";
+    detail = fallbackDetail ?? binanceDetail;
+  } else if (binanceStatus === "reconnecting" || fallbackStatus === "reconnecting") {
+    status = "reconnecting";
+    detail = binanceDetail ?? fallbackDetail;
+  } else if (binanceStatus === "unavailable" || fallbackStatus === "unavailable") {
+    status = "unavailable";
+    detail = binanceDetail ?? fallbackDetail;
+  } else {
+    status = "idle";
+  }
+
   const bySymbol = Object.fromEntries(
     Object.entries(state.bySymbol).filter(([symbol]) => requested.includes(symbol)),
   );
-  const current = state.key === streamKey;
-  return {
-    bySymbol,
-    status: current && state.status !== "idle" ? state.status : "connecting",
-    detail: current ? state.detail : null,
-  };
+  return { bySymbol, status, detail };
 }
 
 export type VenueStatus =
