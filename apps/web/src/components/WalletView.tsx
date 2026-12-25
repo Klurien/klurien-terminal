@@ -14,7 +14,7 @@ import {
   setWalletSourcePreference,
   shortAddress,
 } from "@/lib/wallet";
-import AddressQr from "./AddressQr";
+import DepositPanel from "./DepositPanel";
 import EmbeddedWalletPanel from "./EmbeddedWalletPanel";
 
 interface HyperliquidPosition {
@@ -1249,19 +1249,8 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
   const current = snapshot.key === snapshotKey ? snapshot : null;
   const loading = validAddress && !current;
   const [walletTab, setWalletTab] = useState<
-    "wallet" | "overview" | "onchain" | "receive" | "send" | "learn"
+    "wallet" | "overview" | "onchain" | "deposit" | "send" | "learn"
   >("wallet");
-  const [addressCopied, setAddressCopied] = useState(false);
-  const copyAddress = async () => {
-    if (!validAddress) return;
-    try {
-      await navigator.clipboard.writeText(address);
-      setAddressCopied(true);
-      window.setTimeout(() => setAddressCopied(false), 2000);
-    } catch {
-      setAddressCopied(false);
-    }
-  };
   const positions = current?.state?.assetPositions ?? [];
   const unrealized = positions.reduce(
     (sum, item) => sum + (number(item.position.unrealizedPnl) ?? 0),
@@ -1275,8 +1264,9 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         <div>
           <h2>Wallet</h2>
           <p>
-            Self-custody wallet in this browser, ownership verification and read-only Hyperliquid
-            account views. Klurien never holds funds or keys.
+            Self-custody wallet in this browser, deposits and a third-party fiat on-ramp,
+            ownership verification and read-only Hyperliquid account views. Klurien never holds
+            funds or keys.
           </p>
         </div>
         <div className="view-provenance">
@@ -1296,7 +1286,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
             ["wallet", "Klurien Wallet", "Create, import, back up and use a wallet in this browser"],
             ["overview", "My wallet", "Balances, positions, orders and fills"],
             ["onchain", "On-chain", "Live EVM balances and transfers"],
-            ["receive", "Receive", "How to safely receive crypto"],
+            ["deposit", "Deposit", "Networks, address, QR and card or bank on-ramp"],
             ["send", "Send", "What to check before a transfer"],
             ["learn", "Learn", "Plain-language wallet glossary"],
           ] as const
@@ -1322,7 +1312,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           onLinkWallet={linkEmbeddedWallet}
           onAddressChange={adoptEmbeddedAddress}
           onOpenOnchain={() => setWalletTab("onchain")}
-          onOpenReceive={() => setWalletTab("receive")}
+          onOpenDeposit={() => setWalletTab("deposit")}
           onOpenMyWallet={() => setWalletTab("overview")}
         />
       </div>
@@ -1794,71 +1784,14 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         <OnchainPortfolio defaultAddress={validAddress ? address : ""} />
       </div>
 
-      <div className="wallet-panel" hidden={walletTab !== "receive"}>
-        <section className="wallet-section">
-          <h3>Receive crypto</h3>
-          <p className="wallet-lead">
-            Receiving means giving someone your public address. You never share a seed phrase or
-            private key to receive funds.
-          </p>
-
-          <div className="wallet-receive-grid">
-            <div className="wallet-address-card">
-              <span className="wallet-address-label">
-                Public address · Hyperliquid {network}
-              </span>
-              <code>{validAddress ? address : "No address loaded"}</code>
-              {validAddress ? (
-                <button className="workspace-action" onClick={() => void copyAddress()}>
-                  {addressCopied ? "Copied" : "Copy address"}
-                </button>
-              ) : (
-                <button className="workspace-action" onClick={() => setWalletTab("overview")}>
-                  Load an address first
-                </button>
-              )}
-            </div>
-            {validAddress ? (
-              <AddressQr
-                value={address}
-                caption={`Public address QR · scan with a wallet app`}
-              />
-            ) : null}
-          </div>
-
-          <dl className="wallet-terms">
-            <div>
-              <dt>Wallet address</dt>
-              <dd>Where someone can send your crypto. It is public and safe to share.</dd>
-            </div>
-            <div>
-              <dt>Network</dt>
-              <dd>
-                The blockchain used to transfer an asset. The sender must use a network the
-                receiving account supports.
-              </dd>
-            </div>
-            <div>
-              <dt>Memo / tag</dt>
-              <dd>
-                Some venues require an extra identifier. A deposit missing a required memo can be
-                lost.
-              </dd>
-            </div>
-            <div>
-              <dt>Wrong network</dt>
-              <dd>
-                Transfers on the wrong network can be unrecoverable. Check the venue&apos;s official
-                deposit page before sending.
-              </dd>
-            </div>
-          </dl>
-
-          <p className="wallet-warning">
-            This build never signs transfers. Always confirm the address and network in the venue
-            or wallet that sends the funds.
-          </p>
-        </section>
+      <div className="wallet-panel" hidden={walletTab !== "deposit"}>
+        <DepositPanel
+          signedIn={signedIn}
+          onRequestSignIn={onRequestSignIn}
+          address={validAddress ? address : ""}
+          onOpenWallet={() => setWalletTab("wallet")}
+          onOpenOverview={() => setWalletTab("overview")}
+        />
       </div>
 
       <div className="wallet-panel" hidden={walletTab !== "send"}>
@@ -1919,6 +1852,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
               ["Gas fee", "A small payment to the network that processes a transaction."],
               ["Stablecoin", "A token designed to track a fiat currency, such as USDT or USDC tracking the US dollar."],
               ["USDT / USDC", "Two widely used dollar-tracking stablecoins, issued by different companies."],
+              ["On-ramp", "A service that lets you buy crypto with a card or bank transfer and sends it to your wallet. Klurien uses Coinbase Onramp, a third-party hosted checkout; Klurien never sees your payment details or holds the crypto."],
               ["Perpetual (perp)", "A futures contract without expiry, funded periodically between longs and shorts."],
               ["Funding rate", "The periodic payment between long and short perp positions, reported by the venue."],
               ["Margin", "Collateral committed to keep a leveraged position open."],
@@ -1936,11 +1870,16 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
               <span>Create an optional wallet encrypted in this browser.</span>
               <span>Read public account state and verify ownership with a signed message.</span>
               <span>Sign Hyperliquid testnet order intents locally with your selected wallet.</span>
+              <span>
+                Show a third-party Coinbase Onramp checkout link that delivers crypto to your own
+                public address.
+              </span>
             </div>
             <div className="wallet-boundary">
               <span className="provider-section-label">Klurien cannot</span>
               <span>See your wallet password, recovery phrase or private key on our servers.</span>
               <span>Hold funds, sign or send token transfers, or lend you keys.</span>
+              <span>Process your card or bank payment; the on-ramp provider handles it directly.</span>
               <span>Recover a lost backup or reverse a transaction.</span>
             </div>
           </div>

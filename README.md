@@ -5,7 +5,7 @@ history, instrument search and an explicit data-lineage rail. Built as an
 original project after auditing the open-source financial stack; no project was
 copied wholesale and every dataset names its provider.
 
-Current milestone: **M3 — Financial intelligence** (M2 institutional foundation is working), plus the P1 non-custodial wallet-link and testnet execution foundation. Mainnet/real-money execution is hard-locked pending review gates.
+Current milestone: **M3 — Financial intelligence** (M2 institutional foundation is working), plus the P1 non-custodial wallet-link, deposits/on-ramp and testnet execution foundation. Mainnet/real-money execution is hard-locked pending review gates.
 
 **Live:** https://klurien-terminal.vercel.app · **Repo:** private (`Klurien/klurien-terminal`)
 See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope and
@@ -27,6 +27,8 @@ See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope 
 | Non-custodial wallet links | Working | Single-use EIP-191 ownership proof (`eth_account` recovery), active-address uniqueness, two-step revocation; no keys/signatures stored, EIP-1271 disclosed unsupported |
 | Testnet order execution | Working (testnet only) | Immutable risk-checked order intents; user's browser wallet signs EIP-712 orders via `@nktkas/hyperliquid`; API records browser-reported outcome and reconciles by cloid against Hyperliquid testnet; reported vs venue-confirmed states separated; mainnet hard-locked pending review gates |
 | Wallet/account inspector | Working | Public read-only Hyperliquid account state for any pasted address (mainnet/testnet toggle), no signature |
+| Klurien Wallet + deposits | Working | Optional browser-local encrypted EVM wallet (keys never reach servers); network-aware Deposit screen with address, QR, wrong-network checks and Hyperliquid funding guidance; no transfer signing or broadcasting |
+| Fiat on-ramp (Coinbase Onramp) | Integration ready; off until keys are set | Signed-in server-created single-use hosted checkout link; Coinbase delivers crypto on-chain to the user's own address; Klurien never processes payments, holds funds or receives wallet keys; reports `not_configured` when `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET` are absent |
 | Company research | Working | SEC EDGAR profile, filings, as-reported XBRL statements and traceable financial ratios |
 | Research reproducibility | Working | Pinned point-in-time snapshots, deterministic replay, live-drift checks, versioned quant engines and full run provenance |
 | Alerts | Working | Server-evaluated price and %-change rules, cooldown, trigger history; in-app delivery only |
@@ -34,7 +36,7 @@ See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope 
 | Reproducibility | Foundation | `sha256:` content hash on every new bar set, exposed in provenance |
 | Backend persistence | Working | Bar sets, provider fetches, users, sessions, watchlists and workspaces in PostgreSQL |
 | Health reporting | Working | DB, cache, per-provider status and data freshness |
-| Tests | Working | 172 backend tests (parsers, provenance, market service, resilience, retention, identity, CSRF/audit hardening, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, execution/wallet links/risk/reconciliation/mainnet lock, API smoke); browser E2E run locally with Playwright |
+| Tests | Working | 229 backend tests (parsers, provenance, market service, resilience, retention, identity, CSRF/audit hardening, data foundation, alerts, research, company ratios/comparison/reports/screener/comparability, execution/wallet links/risk/reconciliation/mainnet lock, on-ramp config/JWT/session validation, API smoke); browser E2E run locally with Playwright |
 
 There are no mock prices anywhere in the product. When a provider fails, the UI
 shows the failure and the API returns a structured error.
@@ -45,7 +47,8 @@ shows the failure and the API returns a structured error.
   Tailwind CSS 4.3.3, TradingView Lightweight Charts 5.4.0, ECharts 6,
   `@nktkas/hyperliquid` 0.33.3 for browser-wallet testnet signing.
 - **API:** Python 3.12, FastAPI, SQLAlchemy 2, Pydantic Settings, httpx,
-  `eth-account` for wallet ownership-proof recovery.
+  `eth-account` for wallet ownership-proof recovery, `PyJWT[crypto]` for
+  short-lived CDP request JWTs.
 - **Data:** PostgreSQL 18 (TimescaleDB-ready hypertable created when the
   extension exists), optional Redis (in-process TTL cache otherwise).
 - **Tooling:** `uv` for Python, npm for the web app, pytest, ruff, eslint.
@@ -106,6 +109,39 @@ server-side watchlists and saved layouts. Sessions are httpOnly cookies, so the
 API and web origin must be listed in `CORS_ORIGINS`. Open registration is a
 development default; set `ALLOW_OPEN_REGISTRATION=false` in a production
 deployment.
+
+### Deposits and fiat on-ramp (Coinbase Onramp)
+
+The Wallet → **Deposit** tab always shows the selected network (Base, Ethereum,
+Optimism, Polygon or Arbitrum), the public address, a locally generated QR code,
+wrong-network warnings and official Hyperliquid funding guidance. Card and bank
+purchases use **Coinbase Onramp** as a third-party hosted checkout. Klurien's
+server only creates a single-use checkout URL for a signed-in user and never
+sees card details, holds funds, receives wallet keys or signs transfers; only
+the public destination address, chosen network and asset are sent to Coinbase.
+Coinbase handles payment methods, identity checks, limits, fees and country or
+state availability.
+
+The integration stays off and the UI reports "not configured" until both
+server-side credentials exist. To activate it:
+
+1. Create a Coinbase Developer Platform account and Secret API Key (Ed25519
+   recommended; ECDSA PEM is also accepted). Copy the key ID and secret once.
+2. In the CDP Portal, enable Onramp under **Payments → Onramp & Offramp**,
+   allowlist the web origin(s) that will host checkout, and complete onboarding
+   for production access (new integrations start in trial mode).
+3. Set `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` in the API environment
+   (`services/api/.env.example` documents the optional settings:
+   `ONRAMP_ENABLED`, `COINBASE_ONRAMP_REDIRECT_URL`,
+   `COINBASE_ONRAMP_API_BASE`, `COINBASE_ONRAMP_TIMEOUT_S`,
+   `ONRAMP_SESSIONS_PER_MINUTE`). Restart the API.
+
+`GET /api/v1/onramp/config` reports `ready`, `not_configured`, `misconfigured`
+or `disabled` and never returns key material. `POST /api/v1/onramp/sessions`
+requires a signed-in session with CSRF protection, validates address, network
+and asset, throttles per user, and fails closed if the provider errors. Without
+credentials the page shows exactly which server settings are missing and
+suggests using an exchange to fund the displayed address.
 
 ## Verification
 

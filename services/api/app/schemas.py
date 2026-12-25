@@ -512,6 +512,40 @@ class MainnetAuthorizationCreate(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class OnrampSessionCreate(BaseModel):
+    address: str = Field(
+        min_length=42,
+        max_length=42,
+        examples=["0x0000000000000000000000000000000000000000"],
+        description="Public EVM wallet address that receives the purchased crypto",
+    )
+    network: str = Field(min_length=2, max_length=24, examples=["base"])
+    asset: str = Field(min_length=2, max_length=12, examples=["USDC"])
+
+    @field_validator("address")
+    @classmethod
+    def _evm_address(cls, value: str) -> str:
+        candidate = value.strip()
+        hex_digits = "0123456789abcdefABCDEF"
+        if (
+            len(candidate) != 42
+            or not candidate.startswith("0x")
+            or any(char not in hex_digits for char in candidate[2:])
+        ):
+            raise ValueError("Enter a valid 0x… public wallet address.")
+        return candidate
+
+    @field_validator("network")
+    @classmethod
+    def _normalize_network(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("asset")
+    @classmethod
+    def _normalize_asset(cls, value: str) -> str:
+        return value.strip().upper()
+
+
 class WalletEnvelope(BaseModel):
     data: dict[str, Any]
     meta: dict[str, Any]

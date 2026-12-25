@@ -34,7 +34,7 @@ interface EmbeddedWalletPanelProps {
   onLinkWallet: (label: string | null) => Promise<string>;
   onAddressChange: (address: string) => void;
   onOpenOnchain: () => void;
-  onOpenReceive: () => void;
+  onOpenDeposit: () => void;
   onOpenMyWallet: () => void;
 }
 
@@ -1143,7 +1143,7 @@ function UnlockedDashboard({
   onLinkWallet,
   onAddressChange,
   onOpenOnchain,
-  onOpenReceive,
+  onOpenDeposit,
   setNotice,
 }: {
   wallet: EmbeddedWalletSnapshot;
@@ -1153,7 +1153,7 @@ function UnlockedDashboard({
   onLinkWallet: (label: string | null) => Promise<string>;
   onAddressChange: (address: string) => void;
   onOpenOnchain: () => void;
-  onOpenReceive: () => void;
+  onOpenDeposit: () => void;
   setNotice: (notice: Notice | null) => void;
 }) {
   const activeAddress = wallet.activeAddress;
@@ -1173,7 +1173,7 @@ function UnlockedDashboard({
   const [balance, setBalance] = useState<BalanceState | null>(null);
   const [balanceRetry, setBalanceRetry] = useState(0);
 
-  // Keep the rest of Wallet Center (Receive, On-chain, account inspector)
+  // Keep the rest of Wallet Center (Deposit, On-chain, account inspector)
   // pointed at the active self-custody account.
   useEffect(() => {
     if (activeAddress) onAddressChange(activeAddress);
@@ -1447,13 +1447,13 @@ function UnlockedDashboard({
       ) : null}
 
       <div className="kw-quick-grid" aria-label="Wallet shortcuts">
-        <button type="button" className="kw-quick" onClick={onOpenReceive}>
+        <button type="button" className="kw-quick" onClick={onOpenDeposit}>
           <span className="kw-quick-icon" aria-hidden="true">
             ↓
           </span>
           <span>
-            <b>Receive</b>
-            <small>Address, QR and network checks</small>
+            <b>Deposit</b>
+            <small>Address, QR and card/bank buys</small>
           </span>
         </button>
         <button type="button" className="kw-quick" onClick={onOpenOnchain}>
@@ -1613,7 +1613,7 @@ export default function EmbeddedWalletPanel({
   onLinkWallet,
   onAddressChange,
   onOpenOnchain,
-  onOpenReceive,
+  onOpenDeposit,
   onOpenMyWallet,
 }: EmbeddedWalletPanelProps) {
   const wallet = useEmbeddedWallet();
@@ -1820,7 +1820,7 @@ export default function EmbeddedWalletPanel({
           onLinkWallet={onLinkWallet}
           onAddressChange={onAddressChange}
           onOpenOnchain={onOpenOnchain}
-          onOpenReceive={onOpenReceive}
+          onOpenDeposit={onOpenDeposit}
           setNotice={setNotice}
         />
       )}

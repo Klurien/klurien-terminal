@@ -33,6 +33,8 @@ import type {
   NewsEnvelope,
   MainnetAuthorizationsEnvelope,
   OhlcvEnvelope,
+  OnrampConfigEnvelope,
+  OnrampSessionEnvelope,
   OrderIntentEnvelope,
   OrderIntentsEnvelope,
   ProvidersEnvelope,
@@ -721,6 +723,22 @@ export const api = {
 
   revokeWallet(id: string): Promise<WalletEnvelope> {
     return request<WalletEnvelope>("DELETE", `/api/v1/wallets/${id}`);
+  },
+
+  /* --------------------------------------------------------- fiat on-ramp */
+
+  onrampConfig(signal?: AbortSignal): Promise<OnrampConfigEnvelope> {
+    return request<OnrampConfigEnvelope>("GET", "/api/v1/onramp/config", { signal });
+  },
+
+  createOnrampSession(
+    address: string,
+    network: string,
+    asset: string,
+  ): Promise<OnrampSessionEnvelope> {
+    return request<OnrampSessionEnvelope>("POST", "/api/v1/onramp/sessions", {
+      body: { address, network, asset },
+    });
   },
 
   /* ------------------------------------------------------------- execution */

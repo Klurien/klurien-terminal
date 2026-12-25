@@ -26,6 +26,7 @@ from app.api.routes import (
     market,
     meta,
     news,
+    onramp,
     research,
     wallets,
     watchlists,
@@ -216,6 +217,7 @@ app.include_router(watchlists.router, prefix=settings.api_prefix)
 app.include_router(workspaces.router, prefix=settings.api_prefix)
 app.include_router(alerts.router, prefix=settings.api_prefix)
 app.include_router(wallets.router, prefix=settings.api_prefix)
+app.include_router(onramp.router, prefix=settings.api_prefix)
 app.include_router(execution.router, prefix=settings.api_prefix)
 app.include_router(internal.router, prefix=settings.api_prefix)
 app.include_router(research.router, prefix=settings.api_prefix)

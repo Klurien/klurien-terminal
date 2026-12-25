@@ -1128,6 +1128,61 @@ export interface WalletsEnvelope {
   meta: Record<string, unknown> & { count?: number; include_revoked?: boolean };
 }
 
+/* ------------------------------------------------------- fiat on-ramp */
+
+export interface OnrampAsset {
+  symbol: string;
+  name: string;
+}
+
+export interface OnrampNetwork {
+  id: string;
+  label: string;
+  chain_id: number;
+  assets: OnrampAsset[];
+  receive_assets: string[];
+  note: string;
+}
+
+export type OnrampStatus = "ready" | "not_configured" | "misconfigured" | "disabled";
+
+export interface OnrampConfig {
+  enabled: boolean;
+  status: OnrampStatus | string;
+  provider: {
+    id: string;
+    name: string;
+    mode: string;
+    host: string;
+  };
+  sign_in_required: boolean;
+  missing_configuration: string[];
+  configuration_error: string | null;
+  networks: OnrampNetwork[];
+  note: string;
+}
+
+export interface OnrampConfigEnvelope {
+  data: OnrampConfig;
+  meta: Record<string, unknown>;
+}
+
+export interface OnrampSession {
+  provider: string;
+  provider_name: string;
+  onramp_url: string;
+  network: string;
+  network_label: string;
+  asset: string;
+  address: string;
+  single_use: boolean;
+}
+
+export interface OnrampSessionEnvelope {
+  data: OnrampSession;
+  meta: Record<string, unknown>;
+}
+
 /* --------------------------------------------------- execution workflow */
 
 export interface ExecutionGate {

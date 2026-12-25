@@ -77,6 +77,18 @@ class Settings(BaseSettings):
     execution_unknown_alert_after_s: int = 300
     wallet_challenge_ttl_s: int = 600
 
+    # Fiat-to-crypto on-ramp (Coinbase Onramp hosted checkout). Disabled until
+    # a CDP Secret API Key is configured; the server never sees card details,
+    # keys or funds and only creates single-use checkout URLs. The buyer must
+    # be signed in to start a purchase.
+    onramp_enabled: bool = True
+    cdp_api_key_id: str | None = None
+    cdp_api_key_secret: str | None = None
+    coinbase_onramp_api_base: str = "https://api.cdp.coinbase.com/platform"
+    coinbase_onramp_redirect_url: str | None = None
+    coinbase_onramp_timeout_s: float = 10.0
+    onramp_sessions_per_minute: int = 10
+
     # Optional AI assistant. Any OpenAI-compatible chat endpoint works: the
     # hosted DeepSeek API by default, or a self-hosted server (Ollama, vLLM,
     # llama.cpp, LM Studio). Unset means the assistant route fails closed with
