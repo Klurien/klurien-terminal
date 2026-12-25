@@ -26,8 +26,8 @@ import type {
 import {
   cancelHyperliquidOrders,
   fetchHyperliquidBook,
-  getBrowserWallet,
   getConnectedWallet,
+  getSigningWallet,
   sameAddress,
   setHyperliquidLeverage,
   shortAddress,
@@ -853,7 +853,7 @@ export default function TradeRail({
 
     let phase: "preflight" | "signing" | "recording" = "preflight";
     try {
-      const provider = getBrowserWallet();
+      const provider = getSigningWallet();
       setSigningStage("preflight");
       const latest = await api.wallets(false);
       const latestWallets = latest.data.wallets;
@@ -1002,7 +1002,7 @@ export default function TradeRail({
     setTicketError(null);
     setSubmitMessage(null);
     try {
-      const provider = getBrowserWallet();
+      const provider = getSigningWallet();
       const connected = await getConnectedWallet(provider, false);
       if (!sameAddress(connected.address, intent.wallet.address)) {
         setTicketError(
@@ -1058,7 +1058,7 @@ export default function TradeRail({
     setTicketError(null);
     setTicketInfo(null);
     try {
-      const provider = getBrowserWallet();
+      const provider = getSigningWallet();
       const connected = await getConnectedWallet(provider, false);
       if (!sameAddress(connected.address, intent.wallet.address)) {
         setTicketError(
@@ -1095,7 +1095,7 @@ export default function TradeRail({
     setOpenOrderCancel(String(order.oid));
     setTicketError(null);
     try {
-      const provider = getBrowserWallet();
+      const provider = getSigningWallet();
       const connected = await getConnectedWallet(provider, false);
       if (!sameAddress(connected.address, activeWallet.address)) {
         setTicketError(
@@ -1275,7 +1275,8 @@ export default function TradeRail({
           </div>
           <p className="trade-note">
             Sign in to link and verify a wallet, preview risk-checked limit or market orders and sign
-            in your browser wallet. Klurien never asks for seed phrases or private keys.
+            with your verified wallet — a browser extension or Klurien Wallet. Klurien servers never
+            ask for or receive seed phrases or private keys.
           </p>
           <button className="state-action trade-signin" onClick={onRequestSignIn}>
             Sign in
@@ -2604,8 +2605,9 @@ export default function TradeRail({
           <em>Non-custodial</em>
         </div>
         <p className="trade-note">
-          Klurien stores only public addresses, immutable order intents and reported results. It
-          never holds funds, private keys or signatures, and cannot sign or relay orders.
+          Klurien servers store only public addresses, immutable order intents and reported results.
+          They never hold funds, private keys or signatures, and cannot sign or relay orders. An
+          optional Klurien Wallet keeps its encrypted keys in your browser only.
         </p>
         <button className="workspace-action" onClick={onOpenWallet}>
           Open wallet &amp; account

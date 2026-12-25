@@ -49,9 +49,9 @@ export const LESSONS: LearnLesson[] = [
         heading: "Custodial vs non-custodial",
         body: [
           "A custodial exchange holds your assets and you trust it to release them. A non-custodial wallet keeps signing authority with you.",
-          "Klurien is non-custodial: it stores public addresses, order intents and reported results. It never holds funds, private keys or signatures, and it cannot sign or relay an order for you.",
+          "Klurien is non-custodial: its servers store public addresses, order intents and reported results. They never hold funds, private keys or signatures, and cannot sign or relay an order for you. You can optionally create a browser-local Klurien Wallet whose keys are encrypted only in this browser.",
         ],
-        note: "No legitimate service needs your seed phrase. Klurien never asks for one.",
+        note: "No legitimate service needs your seed phrase by email or chat. Klurien servers never receive one; only the optional browser-local wallet handles a phrase, inside your browser.",
       },
       {
         heading: "Verify, don't assume",
@@ -433,7 +433,7 @@ export const LESSONS: LearnLesson[] = [
         heading: "Safety gates",
         body: [
           "Signing in attributes an order intent to an account. Verifying a wallet proves you control the address with a signature. Every order is still signed in your wallet.",
-          "Mainnet real-money execution additionally needs an explicit owner authorization recorded on the instance. Testnet remains available for practice. Klurien never holds funds or keys.",
+          "Mainnet real-money execution additionally needs an explicit owner authorization recorded on the instance. Testnet remains available for practice. Klurien servers never hold funds or keys.",
         ],
       },
       {

@@ -6,13 +6,16 @@ import { ApiError, api } from "@/lib/api";
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
 import { usePersistentState } from "@/lib/hooks";
 import type { WalletLink } from "@/lib/types";
+import { getEmbeddedWalletProvider } from "@/lib/embeddedWallet";
 import {
   getBrowserWallet,
   getConnectedWallet,
   personalSign,
+  setWalletSourcePreference,
   shortAddress,
 } from "@/lib/wallet";
 import AddressQr from "./AddressQr";
+import EmbeddedWalletPanel from "./EmbeddedWalletPanel";
 
 interface HyperliquidPosition {
   coin: string;
@@ -587,7 +590,7 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
         <span className="wallet-chip">Read-only · no signature</span>
       </div>
       <p className="wallet-lead">
-        Read any public EVM address directly from your browser. Klurien never sees a key and never
+        Read any public EVM address directly from your browser. No Klurien server sees a key and it never
         signs a transaction here.
       </p>
 
@@ -1170,12 +1173,59 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
       setPendingRevoke(null);
       setInput(wallet.address);
       setAddress(wallet.address);
+      setWalletSourcePreference("browser");
     } catch (error) {
       setLinkError(errorMessage(error));
     } finally {
       setLinkBusy(false);
     }
   };
+
+  const linkEmbeddedWallet = async (label: string | null): Promise<string> => {
+    if (!signedIn) throw new Error("Sign in to link and verify a wallet.");
+    if (linkBusy) throw new Error("A wallet verification is already in progress.");
+    setLinkBusy(true);
+    setLinkError(null);
+    setLinkSuccess(null);
+    try {
+      const provider = getEmbeddedWalletProvider();
+      const { address: account, chainId } = await getConnectedWallet(provider, true);
+      const challengeResponse = await api.createWalletChallenge(account, chainId);
+      const challenge = challengeResponse.data.challenge;
+      const signature = await personalSign(provider, account, challenge.message);
+      const linkResponse = await api.linkWallet(
+        challenge.challenge_id,
+        account,
+        signature,
+        label?.trim() || null,
+      );
+      const wallet = linkResponse.data.wallet;
+      setWallets((previous) => [
+        wallet,
+        ...previous.filter((item) => item.id !== wallet.id && item.address !== wallet.address),
+      ]);
+      setWalletsLoaded(true);
+      setLinkSuccess(
+        `Verified ownership of ${shortAddress(wallet.address)} and linked the public address.`,
+      );
+      setPendingRevoke(null);
+      setInput(wallet.address);
+      setAddress(wallet.address);
+      setWalletSourcePreference("embedded");
+      return `Verified ${shortAddress(wallet.address)} locally. This wallet is now selected for signing trade intents.`;
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
+  const adoptEmbeddedAddress = useCallback(
+    (next: string) => {
+      if (!ADDRESS_RE.test(next)) return;
+      setInput(next);
+      setAddress(next);
+    },
+    [setAddress],
+  );
 
   const revokeWallet = async (id: string) => {
     if (revokeBusyId) return;
@@ -1199,8 +1249,8 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
   const current = snapshot.key === snapshotKey ? snapshot : null;
   const loading = validAddress && !current;
   const [walletTab, setWalletTab] = useState<
-    "overview" | "onchain" | "receive" | "send" | "learn"
-  >("overview");
+    "wallet" | "overview" | "onchain" | "receive" | "send" | "learn"
+  >("wallet");
   const [addressCopied, setAddressCopied] = useState(false);
   const copyAddress = async () => {
     if (!validAddress) return;
@@ -1225,8 +1275,8 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         <div>
           <h2>Wallet</h2>
           <p>
-            Verify wallet ownership, inspect public Hyperliquid accounts and review positions.
-            Klurien never holds funds or keys.
+            Create a self-custody wallet in this browser, verify wallet ownership, inspect public
+            Hyperliquid accounts and review positions. Klurien servers never hold funds or keys.
           </p>
         </div>
         <div className="view-provenance">
@@ -1243,6 +1293,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
       <nav className="wallet-tabs" role="tablist" aria-label="Wallet sections">
         {(
           [
+            ["wallet", "Klurien Wallet", "Create, import, back up and use a wallet in this browser"],
             ["overview", "My wallet", "Balances, positions, orders and fills"],
             ["onchain", "On-chain", "Live EVM balances and transfers"],
             ["receive", "Receive", "How to safely receive crypto"],
@@ -1263,11 +1314,27 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         ))}
       </nav>
 
+      <div className="wallet-panel" hidden={walletTab !== "wallet"}>
+        <EmbeddedWalletPanel
+          signedIn={signedIn}
+          onRequestSignIn={onRequestSignIn}
+          linkedWallets={wallets}
+          onLinkWallet={linkEmbeddedWallet}
+          onAddressChange={adoptEmbeddedAddress}
+          onOpenOnchain={() => setWalletTab("onchain")}
+          onOpenReceive={() => setWalletTab("receive")}
+          onOpenMyWallet={() => setWalletTab("overview")}
+        />
+      </div>
+
       <div className="wallet-panel" hidden={walletTab !== "overview"}>
         <ol className="wallet-onboarding" aria-label="Getting started with the wallet">
           <li>
-            <b>1 · Connect or inspect</b>
-            <span>Link a browser wallet, or paste any public 0x address below.</span>
+            <b>1 · Create, connect or inspect</b>
+            <span>
+              Create a Klurien Wallet in this browser, link an external wallet, or paste any public
+              0x address below.
+            </span>
           </li>
           <li>
             <b>2 · Read your account</b>
@@ -1340,8 +1407,10 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
             </div>
             <p className="wallet-disclosure">
               Ownership proof: EIP-191 <code>personal_sign</code> recovered as an EOA signature.
-              Smart-contract wallets (EIP-1271) are not yet verified. No seed phrase, private key or
-              signature is stored, and no gas is spent.
+              Smart-contract wallets (EIP-1271) are not yet verified. No seed phrase or private key
+              is sent to Klurien servers, the ownership signature is used once and not stored, and
+              no gas is spent. For the built-in browser wallet, link it from the Klurien Wallet
+              tab.
             </p>
 
             {walletsError && !walletsLoaded ? (
@@ -1507,7 +1576,8 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
             <b className="inline-kicker">No wallet loaded</b>
             <p>
               Link a browser wallet above for verified testnet access, or paste any 0x address to
-              inspect public positions. Klurien never asks for a seed phrase or private key.
+              inspect public positions. Klurien servers never ask for or receive your seed phrase or
+              private key.
             </p>
           </div>
         ) : loading ? (
@@ -1796,7 +1866,8 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           <h3>Send crypto</h3>
           <p className="wallet-lead">
             Sending moves assets out of a wallet. Klurien does not hold funds and does not sign
-            transfers in this build.
+            transfers in this build — including Klurien Wallet, which only signs messages and
+            Hyperliquid testnet order intents.
           </p>
           <ol className="wallet-checklist">
             <li>
@@ -1843,7 +1914,7 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           <dl className="wallet-glossary">
             {[
               ["Wallet address", "A public identifier for an account, usually starting with 0x. Safe to share when receiving."],
-              ["Private key / seed phrase", "The secret that controls a wallet. Never share it. Klurien never asks for it."],
+              ["Recovery phrase / private key", "The secret that controls a wallet. Never share it. Klurien servers never receive it; a Klurien Wallet is encrypted only in your browser."],
               ["Network (chain)", "The blockchain an asset moves on. The same ticker can exist on several networks."],
               ["Gas fee", "A small payment to the network that processes a transaction."],
               ["Stablecoin", "A token designed to track a fiat currency, such as USDT or USDC tracking the US dollar."],
@@ -1862,15 +1933,15 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
           <div className="wallet-two">
             <div className="wallet-boundary">
               <span className="provider-section-label">Klurien can</span>
-              <span>Read public account state.</span>
-              <span>Verify wallet ownership with a signed message.</span>
-              <span>Explain the numbers and where they came from.</span>
+              <span>Create an optional wallet encrypted in this browser.</span>
+              <span>Read public account state and verify ownership with a signed message.</span>
+              <span>Sign Hyperliquid testnet order intents locally with your selected wallet.</span>
             </div>
             <div className="wallet-boundary">
               <span className="provider-section-label">Klurien cannot</span>
-              <span>Hold your funds or keys.</span>
-              <span>Sign or send transfers.</span>
-              <span>Recover a lost seed phrase or reverse a transaction.</span>
+              <span>See your wallet password, recovery phrase or private key on our servers.</span>
+              <span>Hold funds, sign or send token transfers, or lend you keys.</span>
+              <span>Recover a lost backup or reverse a transaction.</span>
             </div>
           </div>
         </section>

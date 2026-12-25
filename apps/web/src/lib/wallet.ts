@@ -1,13 +1,17 @@
 import type { ExchangeClient } from "@nktkas/hyperliquid";
 import type { AbstractViemJsonRpcAccount } from "@nktkas/hyperliquid/signing";
 
+import { getEmbeddedWalletProvider } from "./embeddedWallet";
+
 /**
  * Browser wallet connectivity helpers (EIP-1193).
  *
- * Klurien never sees private keys or seed phrases. These helpers only ask an
- * injected wallet for its public account and, when the user explicitly
- * approves an action, for a signature over a server-provided message or a
- * Hyperliquid typed-data payload.
+ * These helpers ask the selected signing wallet for its public account and,
+ * when the user explicitly approves an action, for a signature over a
+ * server-provided message or a Hyperliquid typed-data payload. The wallet can
+ * be an injected EVM extension or Klurien's own browser-local self-custody
+ * wallet; in both cases signing happens in the browser and no key, seed phrase
+ * or signature is sent to Klurien servers for storage.
  */
 
 export interface Eip1193Provider {
@@ -86,10 +90,48 @@ export function shortAddress(address: string, edge = 4): string {
 export function getBrowserWallet(): Eip1193Provider {
   if (typeof window === "undefined" || !window.ethereum) {
     throw new Error(
-      "No EIP-1193 browser wallet detected. Open this in a browser with an EVM wallet extension.",
+      "No EIP-1193 browser wallet detected. Open this in a browser with an EVM wallet extension, or use Klurien Wallet in Wallet Center.",
     );
   }
   return window.ethereum;
+}
+
+export type WalletSourcePreference = "browser" | "embedded";
+
+const WALLET_SOURCE_KEY = "klurien.walletSource.v1";
+
+export function getWalletSourcePreference(): WalletSourcePreference | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.localStorage.getItem(WALLET_SOURCE_KEY);
+    return stored === "embedded" || stored === "browser" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setWalletSourcePreference(source: WalletSourcePreference): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WALLET_SOURCE_KEY, source);
+  } catch {
+    // Storage unavailable: the fallback order still prefers an installed extension.
+  }
+}
+
+/**
+ * Pick the wallet that signs Klurien actions. An explicitly verified wallet
+ * source wins; otherwise an installed EIP-1193 extension keeps the existing
+ * behavior, and Klurien's browser-local wallet is the fallback when no
+ * extension exists. Rejections and locked-wallet errors surface from the
+ * provider on the first `eth_accounts` request.
+ */
+export function getSigningWallet(): Eip1193Provider {
+  if (typeof window === "undefined") return getBrowserWallet();
+  const preference = getWalletSourcePreference();
+  if (preference === "embedded") return getEmbeddedWalletProvider();
+  if (window.ethereum) return window.ethereum;
+  return getEmbeddedWalletProvider();
 }
 
 function toAddress(value: unknown): WalletAddress | null {
