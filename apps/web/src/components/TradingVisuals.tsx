@@ -200,11 +200,11 @@ export default function TradingVisuals({
         </label>
         <span className="chart-visuals-context">
           {interval.toUpperCase()} · {range.toUpperCase()} · {rows.length} bars ·{" "}
-          {trades.trades.length} trades · {historyRows.length} daily history
+          {trades.trades.length} trades
           {family !== "price" && family !== "microstructure"
             ? multi.loading
-              ? " · loading pair matrix…"
-              : ` · ${multi.groups.length} pairs aligned`
+              ? " · loading pairs…"
+              : ` · ${multi.groups.length} pairs`
             : ""}
         </span>
       </div>
@@ -235,7 +235,7 @@ export default function TradingVisuals({
           ? `Series error · ${bars.error}`
           : bars.loading
             ? `Loading ${symbol} ${interval} bars…`
-            : `${symbol} · ${interval} · ${range} · ${rows.length} bars · live chart context, not a pinned research snapshot.`}
+            : `${symbol} · ${interval} · ${rows.length} bars · live context, not a pinned snapshot.`}
       </p>
     </div>
   );

@@ -57,9 +57,6 @@ const ASSET_RULES: Array<{ symbol: string; pattern: RegExp }> = [
   { symbol: "HYPE", pattern: /\b(hyperliquid|hype)\b/i },
 ];
 
-const REGULATORY_PATTERN =
-  /\b(sec|cftc|regulat\w*|lawsuit|court|congress|senate|bill|treasury|doj|fca|mica|policy)\b/i;
-
 const MODES: Array<{ id: NewsMode; label: string }> = [
   { id: "editorial", label: "Editorial" },
   { id: "compact", label: "Compact" },
@@ -84,6 +81,55 @@ function timestampOf(item: NewsItem): number | null {
   if (!item.published_at) return null;
   const parsed = Date.parse(item.published_at);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function NewsImage({
+  item,
+  variant,
+  eager = false,
+}: {
+  item: NewsItem;
+  variant: "lead" | "row" | "card" | "compact";
+  eager?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const source = item.image_url;
+  const showFallback = !source || failed;
+
+  if (showFallback) {
+    // Compact rows stay text-only when the feed has no image. Larger cards
+    // keep the slot and say plainly that no publisher image was supplied.
+    if (variant === "compact") return null;
+    return (
+      <div
+        className={`news-media is-${variant} is-fallback`}
+        role="img"
+        aria-label={
+          failed
+            ? `Publisher image unavailable for ${item.source}`
+            : `No image supplied by ${item.source}`
+        }
+      >
+        <span>{failed ? "Image unavailable" : "No image in feed"}</span>
+        <small>{item.source}</small>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`news-media is-${variant}`}>
+      {/* Publisher-hosted URLs are loaded directly: no image proxy, optimizer or synthetic art. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={source}
+        alt=""
+        loading={eager ? "eager" : "lazy"}
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
 }
 
 function ItemMeta({ item }: { item: NewsItem }) {
@@ -139,7 +185,6 @@ function ItemActions({
   item,
   saved,
   copied,
-  read,
   onToggleSaved,
   onCopy,
   onOpen,
@@ -175,12 +220,6 @@ function ItemActions({
       >
         {copied ? "Copied" : "Copy link"}
       </button>
-      <span
-        className={`news-read-state ${read ? "is-read" : ""}`}
-        title={read ? "Read in this browser" : "Unread"}
-      >
-        {read ? "read" : "unread"}
-      </span>
     </div>
   );
 }
@@ -271,21 +310,6 @@ export default function NewsView({ onInspect }: NewsViewProps) {
       .sort((left, right) => right.count - left.count);
   }, [items]);
 
-  const assetCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of items) {
-      for (const symbol of assetsFor(item)) counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .map(([symbol, count]) => ({ symbol, count }))
-      .sort((left, right) => right.count - left.count);
-  }, [items]);
-
-  const regulatoryItems = useMemo(
-    () => items.filter((item) => REGULATORY_PATTERN.test(item.title)).slice(0, 5),
-    [items],
-  );
-
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const hours = DATE_FILTERS.find((entry) => entry.id === dateFilter)?.hours ?? null;
@@ -359,16 +383,18 @@ export default function NewsView({ onInspect }: NewsViewProps) {
     onOpen: () => markRead(item.id),
   });
 
+  const activeScope = [
+    topic !== "all" ? TOPIC_RULES.find((rule) => rule.id === topic)?.label ?? topic : null,
+    source !== "all" ? sources.find((entry) => entry.id === source)?.name ?? source : null,
+    dateFilterActive ? DATE_FILTERS.find((entry) => entry.id === dateFilter)?.label : null,
+  ].filter(Boolean);
+
   return (
     <section className="news-workspace" aria-label="Crypto news">
       <header className="news-ws-head">
         <div className="news-ws-title">
-          <span className="view-kicker">Intelligence</span>
           <h2>News</h2>
-          <p>
-            Publisher headlines from public RSS feeds, linked to the original article. Klurien
-            never republishes the body or invents summaries.
-          </p>
+          <p>Publisher headlines from public RSS feeds, linked to the original article.</p>
         </div>
         <div className="news-ws-status">
           <div className="news-ws-status-line">
@@ -552,17 +578,15 @@ export default function NewsView({ onInspect }: NewsViewProps) {
               <span>
                 {filtered.length} of {uniqueItems.length} headlines
                 {deduped.hidden > 0 ? ` · ${deduped.hidden} duplicate${deduped.hidden === 1 ? "" : "s"} hidden` : ""}
-                {topic !== "all"
-                  ? ` · topic ${TOPIC_RULES.find((rule) => rule.id === topic)?.label ?? topic}`
-                  : ""}
-                {source !== "all" ? ` · ${sources.find((entry) => entry.id === source)?.name ?? source}` : ""}
               </span>
               <span>
                 {onlySaved ? "Saved only · " : ""}
                 {onlyUnread ? "Unread only · " : ""}
-                {dateFilterActive
-                  ? `${DATE_FILTERS.find((entry) => entry.id === dateFilter)?.label} window`
-                  : "newest first"}
+                {activeScope.length > 0
+                  ? activeScope.join(" · ")
+                  : dateFilterActive
+                    ? "date window"
+                    : "newest first"}
               </span>
             </div>
             {hiddenForTimestamp > 0 ? (
@@ -594,16 +618,24 @@ export default function NewsView({ onInspect }: NewsViewProps) {
             ) : null}
 
             {lead ? (
-              <article className={`news-lead ${readSet.has(lead.id) ? "is-read" : ""}`}>
-                <ItemMeta item={lead} />
-                <h3 className="news-lead-title">
-                  <a href={lead.url} target="_blank" rel="noopener noreferrer">
-                    {lead.title}
-                  </a>
-                </h3>
-                {lead.summary ? <p className="news-lead-summary">{lead.summary}</p> : null}
-                <ItemTags item={lead} />
-                <ItemActions {...actionProps(lead)} />
+              <article
+                className={`news-lead ${mode === "compact" ? "is-compact" : ""} ${
+                  readSet.has(lead.id) ? "is-read" : ""
+                }`}
+                key={`lead-${lead.id}`}
+              >
+                <NewsImage item={lead} variant="lead" eager />
+                <div className="news-lead-body">
+                  <ItemMeta item={lead} />
+                  <h3 className="news-lead-title">
+                    <a href={lead.url} target="_blank" rel="noopener noreferrer">
+                      {lead.title}
+                    </a>
+                  </h3>
+                  {lead.summary ? <p className="news-lead-summary">{lead.summary}</p> : null}
+                  <ItemTags item={lead} />
+                  <ItemActions {...actionProps(lead)} />
+                </div>
               </article>
             ) : null}
 
@@ -614,140 +646,53 @@ export default function NewsView({ onInspect }: NewsViewProps) {
                   <em>{rest.length}</em>
                 </div>
                 <div className={`news-ws-feed is-${mode}`}>
-                {rest.map((item) =>
-                  mode === "grid" ? (
-                    <article
-                      className={`news-card ${readSet.has(item.id) ? "is-read" : ""}`}
-                      key={item.id}
-                    >
-                      <ItemMeta item={item} />
-                      <h3 className="news-card-title">
-                        <a href={item.url} target="_blank" rel="noopener noreferrer">
-                          {item.title}
-                        </a>
-                      </h3>
-                      {item.summary ? <p className="news-card-summary">{item.summary}</p> : null}
-                      <ItemTags item={item} />
-                      <ItemActions {...actionProps(item)} />
-                    </article>
-                  ) : (
-                    <article
-                      className={`news-row ${mode === "compact" ? "is-compact" : ""} ${
-                        readSet.has(item.id) ? "is-read" : ""
-                      }`}
-                      key={item.id}
-                    >
-                      <div className="news-row-body">
-                        <ItemMeta item={item} />
-                        <h3 className="news-row-title">
-                          <a href={item.url} target="_blank" rel="noopener noreferrer">
-                            {item.title}
-                          </a>
-                        </h3>
-                        {mode === "editorial" && item.summary ? (
-                          <p className="news-row-summary">{item.summary}</p>
-                        ) : null}
-                        <ItemTags item={item} />
-                      </div>
-                      <ItemActions {...actionProps(item)} />
-                    </article>
-                  ),
-                )}
+                  {rest.map((item) =>
+                    mode === "grid" ? (
+                      <article
+                        className={`news-card ${readSet.has(item.id) ? "is-read" : ""}`}
+                        key={item.id}
+                      >
+                        <NewsImage item={item} variant="card" />
+                        <div className="news-card-body">
+                          <ItemMeta item={item} />
+                          <h3 className="news-card-title">
+                            <a href={item.url} target="_blank" rel="noopener noreferrer">
+                              {item.title}
+                            </a>
+                          </h3>
+                          {item.summary ? <p className="news-card-summary">{item.summary}</p> : null}
+                          <ItemTags item={item} />
+                        </div>
+                        <ItemActions {...actionProps(item)} />
+                      </article>
+                    ) : (
+                      <article
+                        className={`news-row ${mode === "compact" ? "is-compact" : ""} ${
+                          readSet.has(item.id) ? "is-read" : ""
+                        }`}
+                        key={item.id}
+                      >
+                        <NewsImage item={item} variant={mode === "compact" ? "compact" : "row"} />
+                        <div className="news-row-body">
+                          <ItemMeta item={item} />
+                          <h3 className="news-row-title">
+                            <a href={item.url} target="_blank" rel="noopener noreferrer">
+                              {item.title}
+                            </a>
+                          </h3>
+                          {mode === "editorial" && item.summary ? (
+                            <p className="news-row-summary">{item.summary}</p>
+                          ) : null}
+                          {mode === "editorial" ? <ItemTags item={item} /> : null}
+                        </div>
+                        <ItemActions {...actionProps(item)} />
+                      </article>
+                    ),
+                  )}
                 </div>
               </>
             ) : null}
           </div>
-
-          <aside className="news-ws-side" aria-label="Feed signals">
-            <section className="news-side-block">
-              <h3>Topic mix</h3>
-              <p className="news-side-note">
-                Counts of headline keyword matches in the loaded items. Not an editorial
-                classification.
-              </p>
-              <div className="news-side-bars">
-                {topicCounts.slice(0, 8).map((entry) => (
-                  <button
-                    key={entry.id}
-                    onClick={() => setTopic(topic === entry.id ? "all" : entry.id)}
-                    className={topic === entry.id ? "is-active" : ""}
-                  >
-                    <span>{entry.label}</span>
-                    <i
-                      aria-hidden="true"
-                      style={{ width: `${(entry.count / Math.max(1, topicCounts[0]?.count ?? 1)) * 100}%` }}
-                    />
-                    <b>{entry.count}</b>
-                  </button>
-                ))}
-                {topicCounts.length === 0 ? (
-                  <p className="news-side-empty">No topic keywords in the current items.</p>
-                ) : null}
-              </div>
-            </section>
-
-            <section className="news-side-block">
-              <h3>Assets mentioned</h3>
-              <p className="news-side-note">Ticker names matched in headline text only.</p>
-              <div className="news-side-chips">
-                {assetCounts.map((entry) => (
-                  <button
-                    key={entry.symbol}
-                    className="news-tag is-asset"
-                    onClick={() => setQuery(entry.symbol)}
-                    title={`Show headlines mentioning ${entry.symbol}`}
-                  >
-                    {entry.symbol} <em>{entry.count}</em>
-                  </button>
-                ))}
-                {assetCounts.length === 0 ? (
-                  <p className="news-side-empty">No tracked tickers in the current headlines.</p>
-                ) : null}
-              </div>
-            </section>
-
-            <section className="news-side-block">
-              <h3>Publisher mix</h3>
-              <ul className="news-side-list">
-                {sources.map((entry) => (
-                  <li key={entry.id}>
-                    <button onClick={() => setSource(source === entry.id ? "all" : entry.id)}>
-                      <span>{entry.name}</span>
-                      <b>{entry.count}</b>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            <section className="news-side-block">
-              <h3>Regulatory mentions</h3>
-              <p className="news-side-note">
-                Real headlines whose text mentions a regulator or policy term.
-              </p>
-              {regulatoryItems.length > 0 ? (
-                <ul className="news-side-headlines">
-                  {regulatoryItems.map((item) => (
-                    <li key={item.id}>
-                      <a href={item.url} target="_blank" rel="noopener noreferrer">
-                        {item.title}
-                      </a>
-                      <span>
-                        {item.source} · {relativeAge(item.published_at)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="news-side-empty">No regulatory terms in the current headlines.</p>
-              )}
-            </section>
-
-            <p className="news-side-disclaimer">
-              No prices, sentiment scores or generated summaries are shown in this column. Every
-              number is a count of the loaded publisher headlines.
-            </p>
-          </aside>
         </div>
       ) : null}
 
@@ -760,12 +705,17 @@ export default function NewsView({ onInspect }: NewsViewProps) {
               className={feed.status === "ok" ? "news-feed is-ok" : "news-feed is-error"}
               title={feed.detail ?? undefined}
             >
-              {feed.name} · {feed.status === "ok" ? `${feed.items} items` : "unavailable"}
+              {feed.name} · {feed.status === "ok" ? `${feed.items}` : "unavailable"}
             </span>
           ))}
-          <span className="news-ws-foot-note">
-            {state.envelope?.meta.note ??
-              "Headlines are the publishers' own public feeds; summaries are trimmed plain text."}
+          <span
+            className="news-ws-foot-note"
+            title={
+              state.envelope?.meta.note ??
+              "Headlines are the publishers' own public feeds; summaries are trimmed plain text."
+            }
+          >
+            Headlines and images via publisher RSS · images omitted when not supplied.
           </span>
         </footer>
       ) : null}

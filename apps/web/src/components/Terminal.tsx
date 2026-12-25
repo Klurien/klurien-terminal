@@ -1314,19 +1314,13 @@ export default function Terminal() {
               <header className="view-head">
                 <div>
                   <h2>Visuals</h2>
-                  <p>
-                    Every audited representation of the active pair. Switch the pair here and the
-                    chart follows.
-                  </p>
+                  <p>Every audited representation of the active pair.</p>
                 </div>
                 <div className="view-provenance">
                   <div className="provenance-line">
                     <span className="source-pill">Live chart context</span>
-                    <span>Not a pinned research snapshot</span>
+                    <span>Active pair · not a pinned snapshot</span>
                   </div>
-                  <span className="provenance-time">
-                    Bars, aggressor tape and order book from the active pair
-                  </span>
                 </div>
               </header>
               <div className="visuals-page-body">

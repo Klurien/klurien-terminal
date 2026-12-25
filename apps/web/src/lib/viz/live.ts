@@ -6,12 +6,12 @@ import type { BookSnapshot, SeriesGroup, ThreeScene, VizDataset, VizDefinition }
 
 type Option = Record<string, unknown>;
 
-const ACCENT = "#5b9cf6";
+const ACCENT = "#f2f2f2";
 const UP = "#3fb968";
 const DOWN = "#f0616d";
 const WARN = "#d9a757";
-const MUTED = "#8b95a5";
-const BORDER = "#2a3442";
+const MUTED = "#949494";
+const BORDER = "#333333";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const GRID = { left: 52, right: 14, top: 20, bottom: 28 };
@@ -32,7 +32,7 @@ function axisOption(xLabels: string[], series: Option[]): Option {
       type: "value",
       scale: true,
       axisLabel: { color: MUTED, fontSize: 9 },
-      splitLine: { lineStyle: { color: "rgba(42, 52, 66, 0.5)" } },
+      splitLine: { lineStyle: { color: "rgba(51, 51, 51, 0.5)" } },
     },
     series,
   };
@@ -48,14 +48,14 @@ function valueOption(xLabel: string, yLabel: string, series: Option[]): Option {
       name: xLabel,
       nameTextStyle: { color: MUTED, fontSize: 9 },
       axisLabel: { color: MUTED, fontSize: 9 },
-      splitLine: { lineStyle: { color: "rgba(42, 52, 66, 0.5)" } },
+      splitLine: { lineStyle: { color: "rgba(51, 51, 51, 0.5)" } },
     },
     yAxis: {
       type: "value",
       name: yLabel,
       nameTextStyle: { color: MUTED, fontSize: 9 },
       axisLabel: { color: MUTED, fontSize: 9 },
-      splitLine: { lineStyle: { color: "rgba(42, 52, 66, 0.5)" } },
+      splitLine: { lineStyle: { color: "rgba(51, 51, 51, 0.5)" } },
     },
     series,
   };
@@ -242,7 +242,7 @@ const FORMS: FormSpec[] = [
           connectNulls: false,
           lineStyle: { width: 1.4, color: ACCENT },
           itemStyle: { color: ACCENT },
-          areaStyle: { color: "rgba(91, 156, 246, 0.14)" },
+          areaStyle: { color: "rgba(255, 255, 255, 0.087)" },
         },
       ]),
   },
@@ -449,7 +449,7 @@ function extraDefinitions(): VizDefinition[] {
             name: "qty",
             type: "line",
             data: labels.map((label) => buckets.get(label) ?? 0),
-            areaStyle: { color: "rgba(91,156,246,0.16)" },
+            areaStyle: { color: "rgba(255, 255, 255, 0.099)" },
             lineStyle: { color: ACCENT },
             itemStyle: { color: ACCENT },
           },
@@ -488,7 +488,7 @@ function extraDefinitions(): VizDefinition[] {
           xAxis: {
             type: "value",
             axisLabel: { color: MUTED, fontSize: 9 },
-            splitLine: { lineStyle: { color: "rgba(42, 52, 66, 0.5)" } },
+            splitLine: { lineStyle: { color: "rgba(51, 51, 51, 0.5)" } },
           },
           yAxis: {
             type: "category",
@@ -1013,7 +1013,7 @@ function extraDefinitions(): VizDefinition[] {
       family: "multivariate",
       description: "Pairwise return correlations as an orbitable 3D bar field.",
       method:
-        "Common-date alignment, simple returns, Pearson correlation. Height is |r|; colour is signed r (red negative, blue positive).",
+        "Common-date alignment, simple returns, Pearson correlation. Height is |r|; colour is signed r (red negative, white positive).",
       methodVersion: "1",
       dataRequirements: ["Series with ≥2 groups"],
       params: [],

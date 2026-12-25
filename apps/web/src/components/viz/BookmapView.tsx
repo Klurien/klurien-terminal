@@ -201,10 +201,10 @@ function drawBubble(ctx: CanvasRenderingContext2D, bubble: DrawnBubble): void {
       ? "rgba(63, 185, 104, 0.88)"
       : side === "sell"
         ? "rgba(240, 97, 109, 0.88)"
-        : "rgba(154, 166, 184, 0.82)";
+        : "rgba(165, 165, 165, 0.82)";
   ctx.fill();
   ctx.lineWidth = 1.1;
-  ctx.strokeStyle = "rgba(8, 12, 18, 0.92)";
+  ctx.strokeStyle = "rgba(12, 12, 12, 0.92)";
   ctx.stroke();
 }
 
@@ -307,12 +307,12 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = "#0a0e14";
+    ctx.fillStyle = "#0e0e0e";
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     if (!view || view.visible.length === 0) {
       sceneRef.current = null;
-      ctx.fillStyle = "#7a8799";
+      ctx.fillStyle = "#868686";
       ctx.font = "10px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -341,7 +341,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
     );
 
     // Plot background.
-    ctx.fillStyle = "#0a1018";
+    ctx.fillStyle = "#101010";
     ctx.fillRect(left, top, plotW, plotH);
 
     // Heatmap cells: one column per recorded frame, one rect per bucket.
@@ -386,7 +386,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
 
     // Price and time grids.
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "rgba(214, 226, 242, 0.07)";
+    ctx.strokeStyle = "rgba(225, 225, 225, 0.07)";
     const priceTicks = Array.from({ length: 5 }, (_, index) => {
       const price = view.priceMin + (priceSpan * index) / 4;
       return { price, y: yAt(price) };
@@ -503,7 +503,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
       }
       for (const bubble of drawnBubbles) drawBubble(ctx, bubble);
       if (drawnBubbles.length === 0) {
-        ctx.fillStyle = "#7a8799";
+        ctx.fillStyle = "#868686";
         ctx.font = "9px ui-monospace, monospace";
         ctx.textAlign = "right";
         ctx.textBaseline = "top";
@@ -516,7 +516,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
     }
 
     // Mid-price line.
-    ctx.strokeStyle = "#a6ceff";
+    ctx.strokeStyle = "#f0f0f0";
     ctx.lineWidth = 1.4;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
@@ -533,24 +533,24 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
     const lastY = yAt(lastFrame.mid);
     ctx.beginPath();
     ctx.arc(lastX, lastY, 2.6, 0, Math.PI * 2);
-    ctx.fillStyle = "#e1efff";
+    ctx.fillStyle = "#f5f5f5";
     ctx.fill();
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "rgba(10, 14, 20, 0.9)";
+    ctx.strokeStyle = "rgba(14, 14, 14, 0.9)";
     ctx.stroke();
 
     // Plot border.
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "#1d2531";
+    ctx.strokeStyle = "#242424";
     ctx.strokeRect(left + 0.5, top + 0.5, plotW - 1, plotH - 1);
 
     // Traded-volume profile strip.
     if (profileOn) {
       const stripX = plotRight + PROFILE.gap;
       const stripW = WIDTH - PAD.right - stripX;
-      ctx.fillStyle = "#0b1119";
+      ctx.fillStyle = "#111111";
       ctx.fillRect(stripX - 4, top, stripW + 4, plotH);
-      ctx.strokeStyle = "#1d2531";
+      ctx.strokeStyle = "#242424";
       ctx.beginPath();
       ctx.moveTo(stripX - 4.5, top);
       ctx.lineTo(stripX - 4.5, bottom);
@@ -583,7 +583,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
       const maxVolume = Math.max(0, ...volumes);
       if (maxVolume > 0) {
         const binHeight = plotH / bins;
-        ctx.fillStyle = "rgba(91, 156, 246, 0.62)";
+        ctx.fillStyle = "rgba(255, 255, 255, 0.384)";
         for (let bin = 0; bin < bins; bin += 1) {
           const volume = volumes[bin];
           if (volume <= 0) continue;
@@ -595,19 +595,19 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
             Math.max(1.1, binHeight - 0.5),
           );
         }
-        ctx.fillStyle = "#8b95a5";
+        ctx.fillStyle = "#949494";
         ctx.font = "8px ui-monospace, monospace";
         ctx.textAlign = "right";
         ctx.textBaseline = "top";
         ctx.fillText(fmtQty(maxVolume), stripX + stripW, top + 3);
       } else {
-        ctx.fillStyle = "#5f6b7c";
+        ctx.fillStyle = "#6a6a6a";
         ctx.font = "8px ui-monospace, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("no trades", stripX + stripW / 2, top + plotH / 2);
       }
-      ctx.fillStyle = "#6f7c8e";
+      ctx.fillStyle = "#7b7b7b";
       ctx.font = "8px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
@@ -615,7 +615,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
     }
 
     // Axes labels.
-    ctx.fillStyle = "#8b95a5";
+    ctx.fillStyle = "#949494";
     ctx.font = "9px ui-monospace, monospace";
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -688,9 +688,9 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
       const yTop = Math.max(scene.plotY, yFor(hover.bucket.hi));
       const yBottom = Math.min(scene.plotBottom, yFor(hover.bucket.lo));
       if (xRight > xLeft && yBottom > yTop) {
-        ctx.fillStyle = "rgba(233, 240, 250, 0.09)";
+        ctx.fillStyle = "rgba(239, 239, 239, 0.09)";
         ctx.fillRect(xLeft, yTop, xRight - xLeft, yBottom - yTop);
-        ctx.strokeStyle = "rgba(215, 230, 250, 0.62)";
+        ctx.strokeStyle = "rgba(228, 228, 228, 0.62)";
         ctx.lineWidth = 1;
         ctx.strokeRect(
           Math.round(xLeft) + 0.5,
@@ -701,7 +701,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
       }
     }
 
-    ctx.strokeStyle = "rgba(215, 230, 250, 0.3)";
+    ctx.strokeStyle = "rgba(228, 228, 228, 0.3)";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
@@ -715,7 +715,7 @@ export default function BookmapView({ payload }: { payload: BookmapPayload }) {
     if (hover.bubble) {
       ctx.beginPath();
       ctx.arc(hover.bubble.x, hover.bubble.y, Math.max(hover.bubble.r + 2.5, 6), 0, Math.PI * 2);
-      ctx.strokeStyle = "#e5f0ff";
+      ctx.strokeStyle = "#f5f5f5";
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }

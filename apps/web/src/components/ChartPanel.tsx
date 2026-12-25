@@ -800,10 +800,6 @@ export default function ChartPanel({
                   />
                   <span>Logarithmic price scale</span>
                 </label>
-                <p className="chart-settings-note">
-                  The last price, the active candle and the previous close are separate
-                  concepts and are labelled separately.
-                </p>
               </div>
             ) : null}
           </div>

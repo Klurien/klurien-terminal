@@ -55,7 +55,7 @@ export default function TopBar({
         <span className="search-glyph" aria-hidden="true">
           ⌕
         </span>
-        <span className="search-trigger-label">Search markets &amp; commands</span>
+        <span className="search-trigger-label">Search</span>
         <kbd>⌘K</kbd>
       </button>
 

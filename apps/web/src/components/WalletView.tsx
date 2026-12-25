@@ -1275,8 +1275,8 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
         <div>
           <h2>Wallet</h2>
           <p>
-            Create a self-custody wallet in this browser, verify wallet ownership, inspect public
-            Hyperliquid accounts and review positions. Klurien servers never hold funds or keys.
+            Self-custody wallet in this browser, ownership verification and read-only Hyperliquid
+            account views. Klurien never holds funds or keys.
           </p>
         </div>
         <div className="view-provenance">

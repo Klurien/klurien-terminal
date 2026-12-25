@@ -11,12 +11,12 @@ const HEIGHT = 280;
 function colorFor(ratio: number, diverging = false): THREE.Color {
   const t = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
   if (diverging) {
-    const neutral = new THREE.Color("#243244");
+    const neutral = new THREE.Color("#313131");
     return t < 0.5
       ? new THREE.Color("#f0616d").lerp(neutral, t * 2)
-      : neutral.lerp(new THREE.Color("#5b9cf6"), (t - 0.5) * 2);
+      : neutral.lerp(new THREE.Color("#f2f2f2"), (t - 0.5) * 2);
   }
-  return new THREE.Color("#16243a").lerp(new THREE.Color("#8fbcfc"), t);
+  return new THREE.Color("#242424").lerp(new THREE.Color("#ffffff"), t);
 }
 
 function sampleIndices(length: number, limit: number): number[] {
@@ -83,7 +83,7 @@ function buildPoints(scene: Extract<ThreeScene, { kind: "points" }>): THREE.Poin
       normalize(point.y, yMin, yMax) * 0.6 + 0.4,
       normalize(point.z, zMin, zMax),
     );
-    const color = new THREE.Color(point.color ?? "#5b9cf6");
+    const color = new THREE.Color(point.color ?? "#f2f2f2");
     colors.push(color.r, color.g, color.b);
   }
   const geometry = new THREE.BufferGeometry();
@@ -168,7 +168,7 @@ export default function ThreeView({ scene, title }: ThreeViewProps) {
     container.appendChild(renderer.domElement);
 
     const threeScene = new THREE.Scene();
-    threeScene.background = new THREE.Color("#0c1118");
+    threeScene.background = new THREE.Color("#111111");
     const camera = new THREE.PerspectiveCamera(45, (container.clientWidth || 640) / HEIGHT, 0.1, 200);
     camera.position.set(8, 7.5, 9.5);
 
@@ -183,11 +183,11 @@ export default function ThreeView({ scene, title }: ThreeViewProps) {
     const keyLight = new THREE.DirectionalLight(0xffffff, 2);
     keyLight.position.set(6, 12, 8);
     threeScene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight(0x5b9cf6, 0.7);
+    const rimLight = new THREE.DirectionalLight(0xf2f2f2, 0.7);
     rimLight.position.set(-8, 4, -6);
     threeScene.add(rimLight);
 
-    const grid = new THREE.GridHelper(14, 14, 0x1e2733, 0x141b24);
+    const grid = new THREE.GridHelper(14, 14, 0x2a2a2a, 0x1c1c1c);
     grid.position.y = -1.45;
     threeScene.add(grid);
 

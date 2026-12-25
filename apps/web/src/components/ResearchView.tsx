@@ -192,10 +192,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
       <header className="view-head">
         <div>
           <h2>Research log</h2>
-          <p>
-            Reproducible crypto analyses with pinned datasets, assumptions and SHA-256 integrity
-            checks.
-          </p>
+          <p>Reproducible crypto analyses pinned to dataset snapshots and SHA-256 hashes.</p>
         </div>
         <div className="view-provenance">
           <div className="provenance-line">
@@ -204,7 +201,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
           </div>
           <span className="provenance-time">
             {signedIn
-              ? `${runs.length} saved run${runs.length === 1 ? "" : "s"} · hash on every run`
+              ? `${runs.length} run${runs.length === 1 ? "" : "s"} · SHA-256 pinned`
               : "Sign in to run and verify analyses"}
           </span>
         </div>
@@ -214,23 +211,9 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
           <span className="state-kicker">Sign-in required</span>
           <p className="state-title">Research runs are stored per user.</p>
           <p className="state-note">
-            Sign in to run reproducible analyses, revisit past results and verify them against fresh
-            data.
+            Sign in to run reproducible analyses, revisit past results and replay them against
+            pinned datasets.
           </p>
-          <ul className="state-capabilities">
-            <li>
-              <b>Pinned inputs</b>
-              <span>Every run records the dataset hashes it consumed.</span>
-            </li>
-            <li>
-              <b>Replayable results</b>
-              <span>Recompute from the stored snapshot without pretending to refetch.</span>
-            </li>
-            <li>
-              <b>Integrity checks</b>
-              <span>SHA-256 result hash plus source-hash comparison.</span>
-            </li>
-          </ul>
           <button className="state-action" onClick={onRequestSignIn}>
             Sign in
           </button>
@@ -655,8 +638,7 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
               ) : (
                 <div className="research-empty-detail">
                   <p className="command-hint">
-                    Select a saved run to inspect its inputs, dataset hashes, assumptions, result and
-                    verification status.
+                    Select a saved run to inspect its inputs, hashes, result and verification status.
                   </p>
                 </div>
               )}

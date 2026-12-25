@@ -33,10 +33,10 @@
   --status-delayed: #e0a45a;
   --status-stale: #e0a45a;
   --status-degraded: #e08a5a;
-  --status-unavailable: #8b95a5;
-  --status-replay: #8db9fb;
+  --status-unavailable: #949494;
+  --status-replay: #ffffff;
 
-  --kx-focus: 0 0 0 2px rgba(91, 156, 246, 0.28);
+  --kx-focus: 0 0 0 2px rgba(255, 255, 255, 0.174);
 }
 
 /* --------------------------------------------------------------- base type */
@@ -241,12 +241,12 @@ textarea:focus-visible {
 
 .kx-status.is-unavailable {
   color: var(--status-unavailable);
-  background: rgba(139, 149, 165, 0.08);
+  background: rgba(148, 148, 148, 0.08);
 }
 
 .kx-status.is-replay {
   color: var(--status-replay);
-  background: rgba(141, 185, 251, 0.08);
+  background: rgba(255, 255, 255, 0.046);
 }
 
 /* ------------------------------------------------------- navigation / tabs */
@@ -358,11 +358,11 @@ textarea:focus-visible {
 }
 
 .market-table tbody tr:hover {
-  background: rgba(91, 156, 246, 0.055);
+  background: rgba(255, 255, 255, 0.034);
 }
 
 .market-table tbody tr.is-live:hover {
-  background: rgba(91, 156, 246, 0.08);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .market-table .market-sort {
@@ -658,7 +658,7 @@ textarea:focus-visible {
   margin-top: 3px;
   overflow: hidden;
   border-radius: var(--kx-radius-pill);
-  background: rgba(139, 149, 165, 0.22);
+  background: rgba(148, 148, 148, 0.22);
 }
 
 .overview-breadth-bar i {
@@ -1552,7 +1552,7 @@ textarea:focus-visible {
 /* ------------------------------------------------------------- scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a3442 transparent;
+  scrollbar-color: #333333 transparent;
 }
 
 ::-webkit-scrollbar {
@@ -1567,12 +1567,12 @@ textarea:focus-visible {
 ::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: var(--kx-radius-pill);
-  background: #2a3442;
+  background: #333333;
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4859;
+  background: #474747;
   background-clip: padding-box;
 }
 
@@ -2260,11 +2260,11 @@ textarea:focus-visible {
   height: 26px;
   flex: 0 0 26px;
   border-radius: 8px;
-  background: linear-gradient(145deg, #9bc4ff 0%, #5b9cf6 46%, #2a5d9f 100%);
+  background: linear-gradient(145deg, #f5f5f5 0%, #f2f2f2 46%, #555555 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 4px 12px rgba(47, 82, 133, 0.45);
-  color: #06101f;
+    0 4px 12px rgba(255, 255, 255, 0.126);
+  color: #0c0c0c;
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 800;
@@ -2352,16 +2352,16 @@ textarea:focus-visible {
 
 .kw-btn-primary {
   border-color: transparent;
-  background: linear-gradient(180deg, #7eb4ff 0%, #5b9cf6 100%);
-  box-shadow: 0 8px 20px rgba(47, 82, 133, 0.32);
-  color: #061120;
+  background: linear-gradient(180deg, #f0f0f0 0%, #f2f2f2 100%);
+  box-shadow: 0 8px 20px rgba(255, 255, 255, 0.09);
+  color: #0c0c0c;
   font-weight: 700;
 }
 
 .kw-btn-primary:hover:not(:disabled) {
   border-color: transparent;
-  background: linear-gradient(180deg, #96c2ff 0%, #6aa8fa 100%);
-  color: #061120;
+  background: linear-gradient(180deg, #ededed 0%, #f2f2f2 100%);
+  color: #0c0c0c;
 }
 
 .kw-btn-ghost {
@@ -2430,7 +2430,7 @@ textarea:focus-visible {
 }
 
 .kw-text-btn:hover {
-  color: #b7d4ff;
+  color: #e8e8e8;
   text-decoration: underline;
 }
 
@@ -2443,12 +2443,12 @@ textarea:focus-visible {
   align-items: center;
   overflow: hidden;
   padding: 22px;
-  border: 1px solid #223044;
+  border: 1px solid #2f2f2f;
   border-radius: 16px;
   background:
-    radial-gradient(85% 120% at 100% 0%, rgba(91, 156, 246, 0.2), transparent 55%),
+    radial-gradient(85% 120% at 100% 0%, rgba(255, 255, 255, 0.124), transparent 55%),
     radial-gradient(55% 90% at 0% 100%, rgba(63, 185, 104, 0.08), transparent 60%),
-    linear-gradient(150deg, #0f1722 0%, #0b1017 66%);
+    linear-gradient(150deg, #171717 0%, #101010 66%);
 }
 
 .kw-intro-copy {
@@ -2521,11 +2521,11 @@ textarea:focus-visible {
   width: 100%;
   max-width: 250px;
   padding: 16px;
-  border: 1px solid rgba(141, 185, 251, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.162);
   border-radius: 16px;
   background:
-    radial-gradient(110% 100% at 100% 0%, rgba(91, 156, 246, 0.36), transparent 58%),
-    linear-gradient(155deg, #182436 0%, #0c131d 72%);
+    radial-gradient(110% 100% at 100% 0%, rgba(255, 255, 255, 0.223), transparent 58%),
+    linear-gradient(155deg, #242424 0%, #131313 72%);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.35);
   transform: rotate(1.5deg);
 }
@@ -2558,7 +2558,7 @@ textarea:focus-visible {
   display: block;
   height: 6px;
   border-radius: 999px;
-  background: rgba(141, 185, 251, 0.2);
+  background: rgba(255, 255, 255, 0.116);
 }
 
 .kw-preview-lines i:nth-child(1) {
@@ -2617,12 +2617,12 @@ textarea:focus-visible {
   gap: 14px;
   overflow: hidden;
   padding: 18px;
-  border: 1px solid #263a55;
+  border: 1px solid #393939;
   border-radius: 16px;
   background:
-    radial-gradient(95% 150% at 100% 0%, rgba(91, 156, 246, 0.28), transparent 52%),
+    radial-gradient(95% 150% at 100% 0%, rgba(255, 255, 255, 0.174), transparent 52%),
     radial-gradient(60% 100% at 0% 100%, rgba(63, 185, 104, 0.08), transparent 55%),
-    linear-gradient(140deg, #111b28 0%, #0b1119 68%);
+    linear-gradient(140deg, #1a1a1a 0%, #111111 68%);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22);
 }
 
@@ -2668,10 +2668,10 @@ textarea:focus-visible {
   height: 34px;
   max-width: 100%;
   padding: 0 30px 0 10px;
-  border: 1px solid #2a3a50;
+  border: 1px solid #393939;
   border-radius: 8px;
   outline: 0;
-  background-color: #0b1119;
+  background-color: #111111;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 11.5px;
@@ -2699,9 +2699,9 @@ textarea:focus-visible {
   gap: 8px;
   min-width: 0;
   padding: 7px 8px 7px 10px;
-  border: 1px solid rgba(141, 185, 251, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.104);
   border-radius: 9px;
-  background: rgba(4, 8, 13, 0.42);
+  background: rgba(8, 8, 8, 0.42);
 }
 
 .kw-address {
@@ -2722,7 +2722,7 @@ textarea:focus-visible {
   justify-content: space-between;
   gap: 14px;
   padding-top: 12px;
-  border-top: 1px solid rgba(141, 185, 251, 0.13);
+  border-top: 1px solid rgba(255, 255, 255, 0.075);
 }
 
 .kw-balance {
@@ -3032,10 +3032,10 @@ textarea:focus-visible {
   max-width: 470px;
   margin: 0 auto;
   padding: 22px;
-  border: 1px solid #263a55;
+  border: 1px solid #393939;
   border-radius: 16px;
   background:
-    radial-gradient(100% 120% at 100% 0%, rgba(91, 156, 246, 0.2), transparent 58%),
+    radial-gradient(100% 120% at 100% 0%, rgba(255, 255, 255, 0.124), transparent 58%),
     var(--bg-panel);
 }
 
@@ -3066,7 +3066,7 @@ textarea:focus-visible {
   padding: 10px 11px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(4, 8, 13, 0.35);
+  background: rgba(8, 8, 8, 0.35);
 }
 
 .kw-locked-account > span {
@@ -3142,7 +3142,7 @@ textarea:focus-visible {
   border: 1px solid var(--border-bright);
   border-radius: 8px;
   outline: 0;
-  background: #0b1017;
+  background: #101010;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 12px;
@@ -3217,7 +3217,7 @@ textarea:focus-visible {
   padding: 7px 8px;
   border: 1px solid var(--border-bright);
   border-radius: 7px;
-  background: #0d141d;
+  background: #131313;
 }
 
 .kw-seed-grid li span {
@@ -3280,9 +3280,9 @@ textarea:focus-visible {
   width: min(560px, 100%);
   max-height: min(84vh, 820px);
   overflow-y: auto;
-  border: 1px solid #313a46;
+  border: 1px solid #393939;
   border-radius: 16px;
-  background: #0a0e13;
+  background: #0e0e0e;
   box-shadow:
     0 30px 90px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 rgba(255, 255, 255, 0.025);
@@ -3299,7 +3299,7 @@ textarea:focus-visible {
   gap: 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
-  background: #080b0f;
+  background: #0b0b0b;
 }
 
 .kw-dialog-head > div {
@@ -3389,7 +3389,7 @@ textarea:focus-visible {
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #080c11;
+  background: #0c0c0c;
 }
 
 .kw-segment button {
@@ -3478,7 +3478,7 @@ textarea:focus-visible {
   padding: 7px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #0b1017;
+  background: #101010;
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 10px;

@@ -26,7 +26,7 @@ const PERIODS: Array<{ id: PeriodId; label: string }> = [
 
 const UP_COLOR = "#3fb968";
 const DOWN_COLOR = "#f0616d";
-const FLAT_COLOR = "#778290";
+const FLAT_COLOR = "#818181";
 const TIP_WIDTH = 154;
 const TIP_HEIGHT = 56;
 

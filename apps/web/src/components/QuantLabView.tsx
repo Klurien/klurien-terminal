@@ -53,17 +53,17 @@ const MODULES: Array<{ id: LabModule; label: string; note: string }> = [
 
 const MODULE_DESCRIPTION: Record<Analysis, string> = {
   statistics:
-    "Descriptive statistics, return distributions, autocorrelation and a constant-lag ADF stationarity test on aligned daily closes.",
+    "Descriptive statistics, return distributions, autocorrelation and ADF stationarity on daily closes.",
   correlation:
-    "Pearson and Spearman association, covariance, common-date alignment and a trailing rolling correlation for each pair.",
+    "Pearson/Spearman association, covariance and rolling correlation for each pair.",
   volatility:
-    "Full-sample and rolling annualized volatility from close-to-close returns, with an explicit sample-median regime label.",
+    "Full-sample and rolling annualized volatility from close-to-close returns.",
   regression:
-    "Ordinary least squares on aligned same-day returns. The first symbol is the dependent variable; the remaining symbols are regressors.",
+    "OLS on aligned same-day returns; first symbol dependent, the rest regressors.",
   risk:
-    "Historical drawdown, Sharpe, Sortino, VaR and CVaR for each symbol plus an equal-weight portfolio volatility and correlation view.",
+    "Drawdown, Sharpe, Sortino, VaR and CVaR per symbol plus an equal-weight portfolio view.",
   backtest:
-    "A deterministic long-only historical simulation. A signal formed at close t executes at open t+1 with explicit costs and slippage.",
+    "Long-only historical simulation: close signal, next-open fill, explicit costs and slippage.",
 };
 
 const STRATEGY_DETAILS: Array<{
@@ -94,7 +94,7 @@ const STRATEGY_DETAILS: Array<{
 ];
 
 const DEFAULT_RANGES = ["1mo", "3mo", "6mo", "1y"];
-const CHART_COLORS = ["#5b9cf6", "#72a7d8", "#d7a45a", "#f0616d", "#a78bfa", "#5cc8c2"];
+const CHART_COLORS = ["#f2f2f2", "#a8a8a8", "#d7a45a", "#f0616d", "#c8c8c8", "#b5b5b5"];
 
 function isAnalysis(value: LabModule): value is Analysis {
   return (ANALYSIS_MODULES as string[]).includes(value);
@@ -236,14 +236,14 @@ export function LineChart({ series }: { series: QuantLabSeries }) {
                 x2={width - right}
                 y1={lineY}
                 y2={lineY}
-                stroke="#1a2029"
+                stroke="#202020"
                 strokeDasharray="2 4"
               />
               <text
                 x={left - 7}
                 y={lineY + 3}
                 textAnchor="end"
-                fill="#778290"
+                fill="#818181"
                 fontSize="8"
                 fontFamily="var(--font-mono)"
               >
@@ -268,7 +268,7 @@ export function LineChart({ series }: { series: QuantLabSeries }) {
         <text
           x={left}
           y={height - 8}
-          fill="#778290"
+          fill="#818181"
           fontSize="8"
           fontFamily="var(--font-mono)"
         >
@@ -278,7 +278,7 @@ export function LineChart({ series }: { series: QuantLabSeries }) {
           x={width - right}
           y={height - 8}
           textAnchor="end"
-          fill="#778290"
+          fill="#818181"
           fontSize="8"
           fontFamily="var(--font-mono)"
         >
@@ -700,23 +700,8 @@ export default function QuantLabView({
           <span className="state-kicker">Sign-in required</span>
           <p className="state-title">Quant Lab runs are stored per user and pinned to their data.</p>
           <p className="state-note">
-            Sign in to calculate statistics, run a historical simulation and replay the exact
-            snapshot later.
+            Sign in to run statistics, risk studies and backtests on immutable snapshots.
           </p>
-          <ul className="state-capabilities">
-            <li>
-              <b>Immutable daily bars</b>
-              <span>Results are computed from a pinned snapshot, not a moving window.</span>
-            </li>
-            <li>
-              <b>Method visible</b>
-              <span>Assumptions, formulas and warnings ship with every result.</span>
-            </li>
-            <li>
-              <b>Next-open execution</b>
-              <span>Backtests fill at the next open with explicit costs and slippage.</span>
-            </li>
-          </ul>
           <button className="state-action" onClick={onRequestSignIn}>
             Sign in
           </button>
@@ -750,8 +735,7 @@ export default function QuantLabView({
             ))}
             <div className="quant-rail-note">
               <b>Boundaries</b>
-              <span>Daily bars only in v1. Long-only simulation. No survivorship-free universe.</span>
-              <span>No new market-data provider, no real-time claim, no fabricated observations.</span>
+              <span>Daily bars · long-only · no real-time claim · no fabricated observations.</span>
             </div>
           </aside>
 
@@ -794,9 +778,8 @@ export default function QuantLabView({
                 <div className="quant-overview-lead">
                   <h3>Calculations you can inspect, replay and challenge.</h3>
                   <p>
-                    Every result is computed from an immutable daily bar snapshot, stored with its
-                    inputs, assumptions and a SHA-256 result hash. Replay recomputes the result from
-                    the pinned bars without pretending the original market data was fetched again.
+                    Every result comes from an immutable daily-bar snapshot with its inputs and a
+                    SHA-256 hash. Replay recomputes from pinned bars — it never refetches market data.
                   </p>
                   <div className="quant-overview-actions">
                     <button className="auth-submit" onClick={() => selectModule("statistics")}>
@@ -876,9 +859,8 @@ export default function QuantLabView({
                 <div className="quant-strategy-warning">
                   <b>What these templates do not do</b>
                   <span>
-                    They do not short, use leverage, model dividends, taxes, borrow, liquidity or a
-                    survivorship-free universe. They are transparent research baselines, not
-                    trading recommendations.
+                    No shorting, leverage, dividends, taxes or survivorship-free universe. Research
+                    baselines only, not trading recommendations.
                   </span>
                 </div>
               </div>
@@ -1106,8 +1088,8 @@ export default function QuantLabView({
                     </button>
                   </div>
                   <p className="quant-form-footnote">
-                    The run is saved only after the calculation succeeds. Bars are pinned at
-                    retrieval; missing dates are excluded, never filled.
+                    Saved only after calculation succeeds · bars pinned at retrieval · missing dates
+                    excluded, never filled.
                   </p>
                 </form>
 
@@ -1124,8 +1106,8 @@ export default function QuantLabView({
                   <div className="quant-empty-result">
                     <span className="state-kicker">No result yet</span>
                     <p>
-                      Configure an analysis above. The result, tables, chart series, assumptions and
-                      provenance will appear here once the run completes and is saved.
+                      Configure an analysis above; results, tables, charts and provenance appear here
+                      after the saved run completes.
                     </p>
                     <span>
                       {symbolsText.trim() ? `Will use ${symbolsText}` : `Will use ${symbol}`} ·{" "}

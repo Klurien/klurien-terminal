@@ -146,7 +146,7 @@ export default function OverviewView({
       <header className="view-head">
         <div>
           <h2>Overview</h2>
-          <p>Global aggregates, leading narratives and the assets driving the market.</p>
+          <p>Global crypto snapshot, narratives and top assets.</p>
         </div>
         <div className="view-provenance">
           <div className="provenance-line">
@@ -189,9 +189,7 @@ export default function OverviewView({
             {formatPct(global?.market_cap_change_24h_pct)} <span className="overview-hero-sub">24h</span>
           </span>
           <span className="overview-hero-sub">
-            24h volume {money(global?.volume_24h_usd)} ·{" "}
-            {global?.active_cryptocurrencies?.toLocaleString("en-US") ?? "—"} assets ·{" "}
-            {global?.markets?.toLocaleString("en-US") ?? "—"} markets
+            24h volume {money(global?.volume_24h_usd)}
           </span>
         </div>
 
@@ -254,7 +252,7 @@ export default function OverviewView({
           </div>
           <span className="overview-hero-sub">
             {breadth.flat > 0 ? `${breadth.flat} flat or unpriced · ` : ""}
-            across {markets.length} loaded assets
+            {markets.length} loaded assets
           </span>
         </div>
       </div>
@@ -270,7 +268,6 @@ export default function OverviewView({
         <section className="overview-panel">
           <div className="overview-panel-head">
             <h3>Movers · 24h</h3>
-            <span className="panel-meta">Strongest and weakest</span>
           </div>
           <div className="movers">
             {[
@@ -305,7 +302,6 @@ export default function OverviewView({
         <section className="overview-panel">
           <div className="overview-panel-head">
             <h3>Trending</h3>
-            <span className="panel-meta">Top search interest</span>
           </div>
           <div className="trending-strip">
             {trending.length === 0 ? (
@@ -342,7 +338,6 @@ export default function OverviewView({
         <section className="overview-panel">
           <div className="overview-panel-head">
             <h3>Categories</h3>
-            <span className="panel-meta">By market cap</span>
           </div>
           <div className="category-chips">
             {topCategories.length === 0 ? (
@@ -390,7 +385,6 @@ export default function OverviewView({
         <div className="overview-panel-head">
           <div className="panel-heading">
             <h3>Top assets</h3>
-            <span className="panel-meta">By market capitalisation</span>
           </div>
           <button className="workspace-action" onClick={onOpenMarkets}>
             View all markets
@@ -413,8 +407,7 @@ export default function OverviewView({
 
       {overview.data ? (
         <footer className="overview-attribution">
-          Data via CoinGecko · aggregated, may be delayed · commercial redistribution requires a
-          CoinGecko plan.
+          Data via CoinGecko · aggregated, may lag live venues · licensing notes in Data center.
         </footer>
       ) : null}
     </section>

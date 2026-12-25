@@ -32,10 +32,7 @@ export default function LearnView() {
       <header className="view-head">
         <div>
           <h2>Learn</h2>
-          <p>
-            Short, self-contained lessons on wallets, market structure, execution, risk and reading
-            data honestly.
-          </p>
+          <p>Short lessons on wallets, market structure, execution and risk.</p>
         </div>
         <div className="view-provenance">
           <div className="provenance-line">

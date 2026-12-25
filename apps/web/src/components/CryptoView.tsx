@@ -102,7 +102,7 @@ function CryptoOrderBook({
       <div className="crypto-book-head">
         <div>
           <span className="provider-section-label">Binance USDT order book</span>
-          <p>Top 20 levels · 100 ms public depth stream · not a USD book</p>
+          <p>Top 20 levels · public depth stream · not a USD book</p>
         </div>
         <div className="crypto-book-meta">
           <span className={book.status === "connected" ? "value-up" : "value-warn"}>
@@ -423,7 +423,7 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
           <header className="crypto-head">
             <div>
               <h2>{symbol}</h2>
-              <p>Independent public books across venues. No synthetic consolidated price.</p>
+              <p>Independent public venue books. No consolidated price.</p>
             </div>
             <div className="crypto-head-mid">
               <span>Mid · {compareCurrency}</span>
@@ -553,9 +553,8 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
             </div>
             {crossed ? (
               <p className="crypto-crossed-note">
-                Best bid is above best ask among {compareCurrency}-quoted venues. That can be a
-                real arbitrage window or, more often, stale timestamps and asymmetric liquidity.
-                Treat it as a prompt to inspect, not a guaranteed fill.
+                Best bid is above best ask among {compareCurrency}-quoted venues. Inspect timestamps
+                and liquidity before treating it as an opportunity.
               </p>
             ) : null}
           </div>
@@ -572,16 +571,12 @@ export default function CryptoView({ symbol, onSymbolChange }: CryptoViewProps) 
                 </b>
               </div>
             ))}
-            <p>
-              Best bid, ask and dispersion compare same-currency venues only. Streams are public
-              venue data, not execution quotes.
-            </p>
+            <p>Same-currency venues only · public streams, not execution quotes.</p>
           </div>
         </aside>
       </div>
       <p className="crypto-desk-footnote">
-        Public exchange WebSocket data. Not execution quotes. No orders are placed. Best bid/ask
-        and dispersion use same-currency venues only.
+        Public venue streams · not execution quotes · no orders placed.
       </p>
     </section>
   );

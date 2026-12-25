@@ -92,7 +92,7 @@ function Empty({ message }: { message: string }) {
   return <p className="viz-empty">{message}</p>;
 }
 
-const FALLBACK_COLORS = ["#5b9cf6", "#72a7d8", "#d7a45a", "#f0616d"];
+const FALLBACK_COLORS = ["#f2f2f2", "#a8a8a8", "#d7a45a", "#f0616d"];
 
 function LineView({ payload }: { payload: Extract<VizPayload, { kind: "line" }> }) {
   const allValues = payload.series.flatMap((series) => series.values);
@@ -262,7 +262,7 @@ function HistogramView({ payload }: { payload: Extract<VizPayload, { kind: "hist
             .map((point, index) => `${index === 0 ? "M" : "L"}${x(point.x).toFixed(2)} ${y(point.y).toFixed(2)}`)
             .join(" ")}
           fill="none"
-          stroke="#72a7d8"
+          stroke="#a8a8a8"
           strokeWidth={1.5}
         />
       ) : null}
@@ -355,16 +355,16 @@ function ScatterView({ payload }: { payload: Extract<VizPayload, { kind: "scatte
 }
 
 function colorFor(value: number | null, min: number, max: number, diverging: boolean): string {
-  if (value == null) return "rgba(120, 130, 145, 0.08)";
+  if (value == null) return "rgba(129, 129, 129, 0.08)";
   if (diverging) {
     const limit = Math.max(Math.abs(min), Math.abs(max), 1e-9);
     const ratio = Math.max(-1, Math.min(1, value / limit));
     return ratio >= 0
-      ? `rgba(91, 156, 246, ${0.1 + Math.abs(ratio) * 0.72})`
+      ? `rgba(242, 242, 242, ${0.1 + Math.abs(ratio) * 0.72})`
       : `rgba(240, 97, 109, ${0.1 + Math.abs(ratio) * 0.72})`;
   }
   const ratio = max === min ? 0.5 : (value - min) / (max - min);
-  return `rgba(91, 156, 246, ${0.08 + Math.max(0, Math.min(1, ratio)) * 0.68})`;
+  return `rgba(242, 242, 242, ${0.08 + Math.max(0, Math.min(1, ratio)) * 0.68})`;
 }
 
 function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix" }> }) {
@@ -438,7 +438,7 @@ function MatrixView({ payload }: { payload: Extract<VizPayload, { kind: "matrix"
       )}
       <text x={116} y={height - 6} className="viz-axis-label">
         {payload.format === "corr"
-          ? "Pearson r · −1 red · 0 neutral · +1 blue"
+          ? "Pearson r · −1 red · 0 neutral · +1 white"
           : "Linear colour scale · observed min → max"}
       </text>
     </svg>
@@ -623,7 +623,7 @@ function HeatmapView({ payload }: { payload: Extract<VizPayload, { kind: "heatma
         const value = payload.values[row][column];
         if (value == null) continue;
         const ratio = Math.max(0, Math.min(1, (value - payload.min) / span));
-        ctx.fillStyle = `rgba(91, 156, 246, ${0.04 + ratio * 0.9})`;
+        ctx.fillStyle = `rgba(242, 242, 242, ${0.04 + ratio * 0.9})`;
         ctx.fillRect(
           left + column * cellWidth,
           top + row * cellHeight,
@@ -633,7 +633,7 @@ function HeatmapView({ payload }: { payload: Extract<VizPayload, { kind: "heatma
       }
     }
 
-    ctx.fillStyle = "#7f8b9c";
+    ctx.fillStyle = "#8a8a8a";
     ctx.font = "9px ui-monospace, monospace";
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -653,7 +653,7 @@ function HeatmapView({ payload }: { payload: Extract<VizPayload, { kind: "heatma
       );
     }
 
-    ctx.fillStyle = "#5f6b7c";
+    ctx.fillStyle = "#6a6a6a";
     ctx.textAlign = "right";
     ctx.fillText(payload.xLabel ?? "time", width - right, height - 10);
     ctx.save();

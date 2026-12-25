@@ -1527,6 +1527,7 @@ export interface NewsItem {
   source_id: string;
   published_at: string | null;
   summary: string;
+  image_url?: string | null;
 }
 
 export interface NewsFeedStatus {

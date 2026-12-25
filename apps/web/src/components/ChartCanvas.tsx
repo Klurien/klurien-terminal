@@ -63,10 +63,10 @@ echarts.use([
 
 const UP = "#3fb968";
 const DOWN = "#f0616d";
-const ACCENT = "#5b9cf6";
-const TEXT_MUTED = "#8b95a5";
-const GRID_LINE = "#1c2430";
-const AXIS_LINE = "#222c39";
+const ACCENT = "#f2f2f2";
+const TEXT_MUTED = "#949494";
+const GRID_LINE = "#232323";
+const AXIS_LINE = "#2b2b2b";
 const MONO = "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export interface ChartCanvasProps {
@@ -428,13 +428,13 @@ function tooltipFor(
     });
     return (
       `<div style="padding:10px 12px;font-family:${MONO};font-size:11px;line-height:1.5;min-width:190px;max-width:260px">` +
-      `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid #232d3b">` +
+      `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid #2c2c2c">` +
       `<b style="color:#f0f3f8;font-weight:600">${escapeHtml(symbol)}</b>` +
-      `<span style="color:#7f8b9c;font-size:10px">${escapeHtml(dateText)}</span></div>` +
+      `<span style="color:#8a8a8a;font-size:10px">${escapeHtml(dateText)}</span></div>` +
       `<div style="color:#d9a757;font-weight:600;margin-bottom:3px">No candle for this interval</div>` +
-      `<div style="color:#8b95a5">The provider returned no OHLCV row for this bucket. The empty time slot is kept on the axis rather than compressing past it.</div>` +
+      `<div style="color:#949494">The provider returned no OHLCV row for this bucket. The empty time slot is kept on the axis rather than compressing past it.</div>` +
       (timeText
-        ? `<div style="color:#7f8b9c;margin-top:6px;padding-top:6px;border-top:1px solid #232d3b">Bucket time · ${escapeHtml(timeText)}</div>`
+        ? `<div style="color:#8a8a8a;margin-top:6px;padding-top:6px;border-top:1px solid #2c2c2c">Bucket time · ${escapeHtml(timeText)}</div>`
         : "") +
       `</div>`
     );
@@ -456,16 +456,16 @@ function tooltipFor(
     const exchange = pairLabel?.includes("·")
       ? pairLabel.split("·").slice(1).join("·").trim()
       : pairLabel ?? "";
-    const cell = (label: string, value: string, color = "#e6e9ef") =>
-      `<span style="color:#7f8b9c">${label}</span><span style="color:${color};text-align:right;font-variant-numeric:tabular-nums">${value}</span>`;
-    const stat = (label: string, value: string, color = "#e6e9ef") =>
-      `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:16px"><span style="color:#7f8b9c">${label}</span><span style="color:${color};font-variant-numeric:tabular-nums">${value}</span></div>`;
+    const cell = (label: string, value: string, color = "#e9e9e9") =>
+      `<span style="color:#8a8a8a">${label}</span><span style="color:${color};text-align:right;font-variant-numeric:tabular-nums">${value}</span>`;
+    const stat = (label: string, value: string, color = "#e9e9e9") =>
+      `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:16px"><span style="color:#8a8a8a">${label}</span><span style="color:${color};font-variant-numeric:tabular-nums">${value}</span></div>`;
     const head = `
-      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid #232d3b">
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding-bottom:6px;margin-bottom:7px;border-bottom:1px solid #2c2c2c">
         <span><b style="color:#f0f3f8;font-weight:600">${escapeHtml(symbol)}</b>${
-          exchange ? ` <span style="color:#7f8b9c">· ${escapeHtml(exchange)}</span>` : ""
+          exchange ? ` <span style="color:#8a8a8a">· ${escapeHtml(exchange)}</span>` : ""
         }</span>
-        <span style="color:#7f8b9c;font-size:10px">${escapeHtml(dateText)}</span>
+        <span style="color:#8a8a8a;font-size:10px">${escapeHtml(dateText)}</span>
       </div>`;
     const grid = `
       <div style="display:grid;grid-template-columns:auto 1fr auto 1fr;gap:3px 10px;font-size:10.5px">
@@ -475,10 +475,10 @@ function tooltipFor(
         ${cell("Close", formatPrice(bar.close, unit), tone)}
       </div>`;
     const stats = `
-      <div style="display:flex;flex-direction:column;gap:2px;margin-top:7px;padding-top:6px;border-top:1px solid #232d3b;font-size:10.5px">
+      <div style="display:flex;flex-direction:column;gap:2px;margin-top:7px;padding-top:6px;border-top:1px solid #2c2c2c;font-size:10.5px">
         ${stat("Change", changeText, tone)}
         ${stat("Volume", formatCompact(bar.volume))}
-        ${timeText ? stat("Bar time", timeText, "#aeb7c4") : ""}
+        ${timeText ? stat("Bar time", timeText, "#b6b6b6") : ""}
       </div>`;
     sections.push(`<div>${head}${grid}${stats}</div>`);
   }
@@ -495,12 +495,12 @@ function tooltipFor(
     if (Math.abs(execution.fee) > 1e-12) extras.push(`fee $${usdAmount(execution.fee)}`);
     const tone = execution.side === "sell" ? DOWN : UP;
     sections.push(
-      `<div style="margin-top:7px;padding-top:6px;border-top:1px solid #232d3b;font-size:10.5px">` +
+      `<div style="margin-top:7px;padding-top:6px;border-top:1px solid #2c2c2c;font-size:10.5px">` +
         `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px">` +
         `<span style="color:${tone};font-weight:600">◆ Venue fill · ${label}${dir}</span>` +
-        `<span style="color:#e6e9ef;font-variant-numeric:tabular-nums">${detail}</span></div>` +
+        `<span style="color:#e9e9e9;font-variant-numeric:tabular-nums">${detail}</span></div>` +
         (extras.length
-          ? `<div style="color:#7f8b9c;margin-top:1px">${extras.join(" · ")}</div>`
+          ? `<div style="color:#8a8a8a;margin-top:1px">${extras.join(" · ")}</div>`
           : "") +
         `</div>`,
     );
@@ -518,11 +518,11 @@ function tooltipFor(
           ? "▲ Buy aggressor"
           : "▼ Sell aggressor";
     sections.push(
-      `<div style="margin-top:7px;padding-top:6px;border-top:1px solid #232d3b;font-size:10.5px">` +
+      `<div style="margin-top:7px;padding-top:6px;border-top:1px solid #2c2c2c;font-size:10.5px">` +
         `<div style="display:flex;align-items:baseline;justify-content:space-between;gap:14px">` +
         `<span style="color:${tone};font-weight:600">${side}</span>` +
-        `<span style="color:#e6e9ef;font-variant-numeric:tabular-nums">${formatPrice(trade.price, unit)} × ${formatQty(trade.qty)}</span></div>` +
-        `<div style="color:#7f8b9c;margin-top:1px">${escapeHtml(trade.venue)} · ${formatTradeTimeMs(trade.tradeAt)} · ${escapeHtml(trade.source)}</div>` +
+        `<span style="color:#e9e9e9;font-variant-numeric:tabular-nums">${formatPrice(trade.price, unit)} × ${formatQty(trade.qty)}</span></div>` +
+        `<div style="color:#8a8a8a;margin-top:1px">${escapeHtml(trade.venue)} · ${formatTradeTimeMs(trade.tradeAt)} · ${escapeHtml(trade.source)}</div>` +
         `</div>`,
     );
   }
@@ -581,7 +581,7 @@ function seriesFor(
       connectNulls: false,
       lineStyle: { color: ACCENT, width: 1.4 },
       itemStyle: { color: ACCENT },
-      areaStyle: mode === "area" ? { color: "rgba(91, 156, 246, 0.12)" } : undefined,
+      areaStyle: mode === "area" ? { color: "rgba(255, 255, 255, 0.074)" } : undefined,
       data: slotLineValues(timeline, paddedLength),
       z: 3,
     });
@@ -804,7 +804,7 @@ function baseOption(
           nameLocation: "end",
           nameGap: 6,
           nameTextStyle: {
-            color: "#7c8898",
+            color: "#878787",
             fontFamily: MONO,
             fontSize: 9.5,
             padding: [0, 0, 0, 4],
@@ -831,7 +831,7 @@ function baseOption(
           nameLocation: "end",
           nameGap: 6,
           nameTextStyle: {
-            color: "#7c8898",
+            color: "#878787",
             fontFamily: MONO,
             fontSize: 9.5,
             padding: [0, 0, 0, 4],
@@ -894,7 +894,7 @@ function baseOption(
     splitLine: { show: false },
     axisLabel: {
       show: true,
-      color: "#6f7c8d",
+      color: "#7b7b7b",
       fontFamily: MONO,
       fontSize: 9.5,
       margin: 10,
@@ -927,16 +927,16 @@ function baseOption(
     series.push(overlay(`sma-${indicators.sma}`, `SMA ${indicators.sma}`, smaValues(closes, indicators.sma), "#d7a45a"));
   }
   if (indicators.ema > 0) {
-    series.push(overlay(`ema-${indicators.ema}`, `EMA ${indicators.ema}`, emaValues(closes, indicators.ema), "#a78bfa"));
+    series.push(overlay(`ema-${indicators.ema}`, `EMA ${indicators.ema}`, emaValues(closes, indicators.ema), "#c8c8c8"));
   }
   if (indicators.bollinger) {
     const bands = bollingerValues(closes);
-    series.push(overlay("bb-mid", "BB 20", bands.middle, "#72a7d8"));
-    series.push(overlay("bb-upper", "BB upper", bands.upper, "#72a7d8", true));
-    series.push(overlay("bb-lower", "BB lower", bands.lower, "#72a7d8", true));
+    series.push(overlay("bb-mid", "BB 20", bands.middle, "#a8a8a8"));
+    series.push(overlay("bb-upper", "BB upper", bands.upper, "#a8a8a8", true));
+    series.push(overlay("bb-lower", "BB lower", bands.lower, "#a8a8a8", true));
   }
   if (indicators.vwap) {
-    series.push(overlay("vwap", "VWAP", vwapValues(realBars), "#5cc8c2"));
+    series.push(overlay("vwap", "VWAP", vwapValues(realBars), "#b5b5b5"));
   }
   if (markers.length > 0) {
     series.push({
@@ -954,7 +954,7 @@ function baseOption(
               ? DOWN
               : marker.trade.side === "buy"
                 ? UP
-                : "#8b95a3",
+                : "#949494",
         },
       })),
       tooltip: { show: true },
@@ -970,7 +970,7 @@ function baseOption(
       symbol: "triangle",
       symbolSize: 10,
       symbolOffset: [0, 7],
-      itemStyle: { color: UP, borderColor: "#07090c", borderWidth: 1 },
+      itemStyle: { color: UP, borderColor: "#090909", borderWidth: 1 },
       tooltip: { show: false },
       silent: true,
       data: myExecutions.buys,
@@ -986,7 +986,7 @@ function baseOption(
       symbolSize: 10,
       symbolRotate: 180,
       symbolOffset: [0, -7],
-      itemStyle: { color: DOWN, borderColor: "#07090c", borderWidth: 1 },
+      itemStyle: { color: DOWN, borderColor: "#090909", borderWidth: 1 },
       tooltip: { show: false },
       silent: true,
       data: myExecutions.sells,
@@ -1008,7 +1008,7 @@ function baseOption(
         position: "end",
         distance: 4,
         formatter: () => formatPrice(lastPrice, unit),
-        color: "#081018",
+        color: "#0f0f0f",
         backgroundColor: lastTone,
         padding: [3, 5],
         borderRadius: 4,
@@ -1021,7 +1021,7 @@ function baseOption(
   if (prevClose != null && (lastPrice == null || Math.abs(prevClose - lastPrice) > 1e-12)) {
     levels.push({
       yAxis: prevClose,
-      lineStyle: { color: "#596575", type: "dotted", width: 1, opacity: 0.65 },
+      lineStyle: { color: "#646464", type: "dotted", width: 1, opacity: 0.65 },
       label: { show: false },
     });
   }
@@ -1045,13 +1045,13 @@ function baseOption(
     backgroundColor: "transparent",
     axisPointer: {
       link: [{ xAxisIndex: "all" }],
-      lineStyle: { color: "#4a586c", width: 1, type: "dashed" },
-      crossStyle: { color: "#4a586c", width: 1, type: "dashed" },
+      lineStyle: { color: "#575757", width: 1, type: "dashed" },
+      crossStyle: { color: "#575757", width: 1, type: "dashed" },
       label: {
-        backgroundColor: "#243044",
-        borderColor: "#3a4a61",
+        backgroundColor: "#303030",
+        borderColor: "#494949",
         borderWidth: 1,
-        color: "#eef2f7",
+        color: "#f2f2f2",
         padding: [4, 7],
         borderRadius: 4,
         fontFamily: MONO,
@@ -1062,12 +1062,12 @@ function baseOption(
       trigger: "axis",
       axisPointer: { type: "cross" },
       confine: true,
-      backgroundColor: "#0f141c",
-      borderColor: "#2c3849",
+      backgroundColor: "#141414",
+      borderColor: "#373737",
       borderWidth: 1,
       padding: 0,
       extraCssText: "border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.52);",
-      textStyle: { color: "#e6e9ef", fontFamily: MONO, fontSize: 11 },
+      textStyle: { color: "#e9e9e9", fontFamily: MONO, fontSize: 11 },
       formatter: (params: unknown) =>
         tooltipFor(params, timeline, symbol, pairLabel, precision, timezone, interval, myExecutions.byBar),
     },
@@ -1456,7 +1456,7 @@ export default function ChartCanvas({
             width: Math.abs(second[0] - first[0]),
             height: Math.abs(second[1] - first[1]),
           },
-          style: { fill: "rgba(91, 156, 246, 0.08)", stroke: ACCENT, lineWidth: 1 },
+          style: { fill: "rgba(255, 255, 255, 0.05)", stroke: ACCENT, lineWidth: 1 },
         });
       }
     }
@@ -1528,7 +1528,7 @@ export default function ChartCanvas({
               {
                 key: "pos-entry",
                 price: positionEntry,
-                color: "#72a7d8",
+                color: "#a8a8a8",
                 label: `POS ${Number(position.szi) < 0 ? "SHORT" : "LONG"}`,
                 dashed: false,
               },
@@ -1616,7 +1616,7 @@ export default function ChartCanvas({
             font: "10px ui-monospace, SFMono-Regular, Menlo, monospace",
             align: "right",
             verticalAlign: "bottom",
-            stroke: "#07090c",
+            stroke: "#090909",
             lineWidth: 2,
           },
         });
@@ -1752,9 +1752,9 @@ export default function ChartCanvas({
   const unit = priceUnit(precision);
   const indicatorChips = [
     ...(sma > 0 ? [{ label: `SMA ${sma}`, color: "#d7a45a" }] : []),
-    ...(ema > 0 ? [{ label: `EMA ${ema}`, color: "#a78bfa" }] : []),
-    ...(bollinger ? [{ label: "BB 20", color: "#72a7d8" }] : []),
-    ...(vwap ? [{ label: "VWAP", color: "#5cc8c2" }] : []),
+    ...(ema > 0 ? [{ label: `EMA ${ema}`, color: "#c8c8c8" }] : []),
+    ...(bollinger ? [{ label: "BB 20", color: "#a8a8a8" }] : []),
+    ...(vwap ? [{ label: "VWAP", color: "#b5b5b5" }] : []),
   ];
 
   return (

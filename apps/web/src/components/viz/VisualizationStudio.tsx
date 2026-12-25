@@ -557,9 +557,6 @@ export default function VisualizationStudio({
                 </option>
               ))}
             </select>
-            <small className="viz-control-note">
-              Switching pairs updates the chart behind this panel too.
-            </small>
           </div>
         ) : null}
 

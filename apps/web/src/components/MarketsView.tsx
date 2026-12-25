@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { formatCompact, formatPct, formatUtc } from "@/lib/format";
+import { formatPct, formatUtc } from "@/lib/format";
 import {
   isTickerFresh,
   useBinanceTickers,
@@ -71,11 +71,8 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
   const summary = useMemo(() => {
     let advancing = 0;
     let declining = 0;
-    let marketCap = 0;
-    let volume = 0;
     let topGainer: CryptoMarketRow | null = null;
     let topLoser: CryptoMarketRow | null = null;
-    let mostActive: CryptoMarketRow | null = null;
     for (const row of rows) {
       const change = row.price_change_pct_24h;
       if (change != null && change > 0) advancing += 1;
@@ -86,24 +83,13 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       if (change != null && (topLoser == null || change < (topLoser.price_change_pct_24h ?? Infinity))) {
         topLoser = row;
       }
-      if (
-        row.total_volume != null &&
-        (mostActive == null || row.total_volume > (mostActive.total_volume ?? 0))
-      ) {
-        mostActive = row;
-      }
-      marketCap += row.market_cap ?? 0;
-      volume += row.total_volume ?? 0;
     }
     const directional = advancing + declining;
     return {
       advancing,
       declining,
-      marketCap,
-      volume,
       topGainer,
       topLoser,
-      mostActive,
       upShare: directional > 0 ? (advancing / directional) * 100 : 0,
     };
   }, [rows]);
@@ -178,8 +164,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         <div>
           <h2>Markets</h2>
           <p>
-            Ranked crypto universe. Live Binance, Coinbase or Kraken prices and 24h change where
-            a spot pair exists; CoinGecko supplies rankings, volume and longer horizons.
+            Crypto universe ranked by market cap, with live venue prices where a spot pair exists.
           </p>
         </div>
         <div className="view-provenance">
@@ -210,7 +195,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <div className="markets-controls">
         <label>
-          <span>Filter loaded rows</span>
+          <span>Filter</span>
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -219,7 +204,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           />
         </label>
         <label>
-          <span>Ranking order</span>
+          <span>Order</span>
           <select value={order} onChange={(event) => changeOrder(event.target.value)}>
             {ORDERS.map((item) => (
               <option key={item.id} value={item.id}>
@@ -278,7 +263,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <div className="markets-summary" aria-label="Loaded market summary">
         <span>
-          <b>{rows.length}</b> loaded rows
+          <b>{rows.length}</b> rows
         </span>
         <span className="value-up">{summary.advancing} advancing</span>
         <span className="value-down">{summary.declining} declining</span>
@@ -287,10 +272,6 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
             <i style={{ width: `${summary.upShare}%` }} />
           </span>
           {summary.upShare.toFixed(0)}% up
-        </span>
-        <span>
-          Loaded cap <b>${formatCompact(summary.marketCap)}</b> · Vol{" "}
-          <b>${formatCompact(summary.volume)}</b>
         </span>
         {summary.topGainer ? (
           <span
@@ -308,11 +289,6 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
           >
             ▼ <b>{summary.topLoser.symbol}</b>{" "}
             {formatPct(summary.topLoser.price_change_pct_24h)}
-          </span>
-        ) : null}
-        {summary.mostActive ? (
-          <span title={`Most active · ${summary.mostActive.symbol} 24h quote volume`}>
-            VOL <b>{summary.mostActive.symbol}</b>
           </span>
         ) : null}
         <span className="summary-spacer" />
@@ -350,8 +326,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <div className="markets-foot">
         <span>
-          Page {page} · {rows.length} loaded rows
-          {category ? ` · category ${category}` : ""} · column headers sort the loaded rows
+          Page {page} · {rows.length} rows · column headers sort the loaded page
         </span>
         <div className="markets-pagination">
           <button
@@ -372,8 +347,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       </div>
 
       <footer className="overview-attribution">
-        Data via CoinGecko · aggregated and may be delayed · commercial redistribution requires a
-        CoinGecko plan. The row filter applies to this loaded page, not the entire remote universe.
+        Data via CoinGecko · aggregated, may lag live venues · filter and sort apply to the loaded page.
       </footer>
     </section>
   );

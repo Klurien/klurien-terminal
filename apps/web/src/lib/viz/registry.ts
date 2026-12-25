@@ -39,7 +39,7 @@ import {
   type VizSupport,
 } from "./types";
 
-const COLORS = ["#4ade9a", "#72a7d8", "#d7a45a", "#e05a5f", "#a78bfa", "#5cc8c2"];
+const COLORS = ["#4ade9a", "#a8a8a8", "#d7a45a", "#e05a5f", "#c8c8c8", "#b5b5b5"];
 
 const INPUT_PARAM: VizParam = {
   key: "input",
@@ -258,7 +258,7 @@ function bookSpreadPayload(snapshots: BookSnapshot[]): VizPayload | null {
     title: "Spread · session recording",
     note: `Best bid/ask from the live book · ${points.length} samples · basis points · forward-only`,
     xLabels: points.map((point) => new Date(point.at).toISOString().slice(11, 19)),
-    series: [{ label: "spread (bps)", color: "#5cc8c2", values: points.map((point) => point.bps) }],
+    series: [{ label: "spread (bps)", color: "#b5b5b5", values: points.map((point) => point.bps) }],
     format: "number",
     zeroLine: true,
     area: true,
@@ -1181,7 +1181,7 @@ export const VIZ_DEFINITIONS: VizDefinition[] = [
         paramNumber(params, "paths", 200),
       );
       if (!fan) throw new Error("not enough returns");
-      const colors = ["#e05a5f", "#d7a45a", "#4ade9a", "#72a7d8", "#a78bfa"];
+      const colors = ["#e05a5f", "#d7a45a", "#4ade9a", "#a8a8a8", "#c8c8c8"];
       return {
         kind: "line",
         title: `Monte Carlo fan · ${group.label}`,
