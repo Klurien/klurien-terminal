@@ -48,6 +48,18 @@ export default function TopBar({
       </div>
 
       <button
+        type="button"
+        className={`topbar-more ${navOpen ? "is-active" : ""}`}
+        onClick={onToggleNav}
+        aria-label={navOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={navOpen}
+        aria-controls="terminal-side-nav"
+        title="Navigation menu"
+      >
+        <span aria-hidden="true">{navOpen ? "✕" : "☰"}</span>
+      </button>
+
+      <button
         className="search-trigger"
         onClick={onOpenSearch}
         aria-keyshortcuts="Meta+K Control+K"
@@ -101,17 +113,6 @@ export default function TopBar({
           {time}
         </span>
       </div>
-      <button
-        type="button"
-        className={`topbar-more ${navOpen ? "is-active" : ""}`}
-        onClick={onToggleNav}
-        aria-label={navOpen ? "Close navigation menu" : "Open navigation menu"}
-        aria-expanded={navOpen}
-        aria-controls="terminal-side-nav"
-        title="Navigation menu"
-      >
-        <span aria-hidden="true">{navOpen ? "✕" : "☰"}</span>
-      </button>
     </header>
   );
 }
