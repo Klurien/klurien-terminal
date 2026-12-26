@@ -67,7 +67,9 @@ The terminal UI is styled by three ordered layers imported in
 `ux-upgrade.css` loads last so it can override legacy breakpoints without
 editing the 25k-line `globals.css`. When adding responsive rules, prefer
 extending `ux-upgrade.css` and keep existing routes, data provenance, wallet
-and execution safety strings unchanged.
+and execution safety strings unchanged. See
+[docs/14-ui-upgrade.md](docs/14-ui-upgrade.md) for the full responsive behavior
+and status vocabulary notes.
 
 Verify web changes with:
 
