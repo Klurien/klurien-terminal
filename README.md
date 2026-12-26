@@ -53,6 +53,31 @@ shows the failure and the API returns a structured error.
   extension exists), optional Redis (in-process TTL cache otherwise).
 - **Tooling:** `uv` for Python, npm for the web app, pytest, ruff, eslint.
 
+### UI layers and responsive behavior
+
+The terminal UI is styled by three ordered layers imported in
+`apps/web/src/app/layout.tsx`:
+
+1. `globals.css` — legacy terminal theme and component styles.
+2. `ux-polish.css` — shared design tokens and the earlier polish pass.
+3. `ux-upgrade.css` — final override layer for the readable type floor,
+   40–44px mobile touch targets, single-row scrollable workspace tabs, mobile
+   view switchers, and consistent dialog close controls.
+
+`ux-upgrade.css` loads last so it can override legacy breakpoints without
+editing the 25k-line `globals.css`. When adding responsive rules, prefer
+extending `ux-upgrade.css` and keep existing routes, data provenance, wallet
+and execution safety strings unchanged.
+
+Verify web changes with:
+
+```bash
+cd apps/web
+npm run lint
+npx tsc --noEmit
+npm run build
+```
+
 ## Repository layout
 
 ```
