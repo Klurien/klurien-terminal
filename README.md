@@ -1,5 +1,8 @@
 # KLURIEN TERMINAL
 
+[![CI](https://github.com/Klurien/klurien-terminal/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Klurien/klurien-terminal/actions/workflows/ci.yml)
+[![Live](https://img.shields.io/badge/live-klurien--terminal.vercel.app-0f766e?style=flat-square)](https://klurien-terminal.vercel.app)
+
 A provenance-first market terminal for research: real quotes, real OHLCV
 history, instrument search and an explicit data-lineage rail. Built as an
 original project after auditing the open-source financial stack; no project was
@@ -7,7 +10,7 @@ copied wholesale and every dataset names its provider.
 
 Current milestone: **M3 — Financial intelligence** (M2 institutional foundation is working), plus the P1 non-custodial wallet-link, deposits/on-ramp and testnet execution foundation. Mainnet/real-money execution is hard-locked pending review gates.
 
-**Live:** https://klurien-terminal.vercel.app · **Repo:** private (`Klurien/klurien-terminal`)
+**Live:** https://klurien-terminal.vercel.app · **Code:** [Klurien/klurien-terminal](https://github.com/Klurien/klurien-terminal)
 See [docs/07-m2-foundation.md](docs/07-m2-foundation.md) for the M2 audit/scope and
 [docs/12-execution-architecture.md](docs/12-execution-architecture.md) for the execution architecture, custody invariants, testnet workflow and mainnet review gates.
 

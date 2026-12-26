@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Terminal (production) | **https://klurien-terminal.vercel.app** |
-| Private repository | https://github.com/Klurien/klurien-terminal |
+| Repository | https://github.com/Klurien/klurien-terminal |
 | Vercel project | `klurien-terminal` (team `kluriens-projects`, Hobby) |
 | Database | Neon Postgres (free plan, Vercel Marketplace), connected to the project |
 | Deployment model | Vercel Services: Next.js `web` + FastAPI `api` in one project, one domain |
