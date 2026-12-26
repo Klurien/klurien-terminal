@@ -167,8 +167,8 @@ export default function AdminPanel({ open, onClose }: AdminPanelProps) {
     <Dialog open={open} label="Administration" className="admin-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">ADMINISTRATION · OPERATIONS</span>
-          <button className="command-close" onClick={onClose} aria-label="Close admin center">
-            ESC
+          <button type="button" className="command-close" onClick={onClose} aria-label="Close admin center">
+            Close ✕
           </button>
         </div>
 

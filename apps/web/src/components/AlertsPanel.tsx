@@ -111,8 +111,8 @@ export default function AlertsPanel({
     <Dialog open={open} label="Alerts" className="alerts-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">ALERTS · SERVER-SIDE EVALUATION · IN-APP DELIVERY</span>
-          <button className="command-close" onClick={onClose} aria-label="Close alerts">
-            ESC
+          <button type="button" className="command-close" onClick={onClose} aria-label="Close alerts">
+            Close ✕
           </button>
         </div>
 

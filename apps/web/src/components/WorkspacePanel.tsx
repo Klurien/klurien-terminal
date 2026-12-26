@@ -83,8 +83,8 @@ export default function WorkspacePanel({
     <Dialog open={open} label="Saved workspaces" className="workspace-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">WORKSPACES · SAVED LAYOUTS</span>
-          <button className="command-close" onClick={onClose} aria-label="Close workspaces">
-            ESC
+          <button type="button" className="command-close" onClick={onClose} aria-label="Close workspaces">
+            Close ✕
           </button>
         </div>
 

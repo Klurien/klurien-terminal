@@ -26,12 +26,22 @@ const ORDERS = [
   { id: "id_desc", label: "Name Z–A" },
 ];
 
+const SEGMENTS = [
+  { id: "all", label: "All" },
+  { id: "gainers", label: "Gainers" },
+  { id: "losers", label: "Losers" },
+] as const;
+
+type Segment = (typeof SEGMENTS)[number]["id"];
+
 export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(100);
   const [order, setOrder] = useState("market_cap_desc");
   const [category, setCategory] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [segment, setSegment] = useState<Segment>("all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const markets = useCryptoMarkets(page, perPage, order, category);
   const categories = useCryptoCategories();
 
@@ -45,16 +55,25 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
     );
   }, [markets.data, query]);
 
+  const visibleRows = useMemo(() => {
+    if (segment === "all") return rows;
+    return rows.filter((row) => {
+      const change = row.price_change_pct_24h;
+      if (change == null) return false;
+      return segment === "gainers" ? change > 0 : change < 0;
+    });
+  }, [rows, segment]);
+
   // Live tickers from Binance's public WebSocket for every loaded row that
   // has a streamable spot pair. Prices, 24h change and the sparkline tick
   // every second; the 30s aggregate refresh still supplies rankings, market
   // caps, volume and the longer-horizon columns.
   const liveSymbols = useMemo(
     () =>
-      rows
+      visibleRows
         .map((row) => (row.symbol ? `${row.symbol.toUpperCase()}-USD` : ""))
         .filter(Boolean),
-    [rows],
+    [visibleRows],
   );
   const tickers = useBinanceTickers(liveSymbols);
   const now = useNow(10_000);
@@ -73,7 +92,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
     let declining = 0;
     let topGainer: CryptoMarketRow | null = null;
     let topLoser: CryptoMarketRow | null = null;
-    for (const row of rows) {
+    for (const row of visibleRows) {
       const change = row.price_change_pct_24h;
       if (change != null && change > 0) advancing += 1;
       else if (change != null && change < 0) declining += 1;
@@ -92,7 +111,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       topLoser,
       upShare: directional > 0 ? (advancing / directional) * 100 : 0,
     };
-  }, [rows]);
+  }, [visibleRows]);
   const fallbackVia = tickers.detail?.startsWith("Streaming via ")
     ? tickers.detail.slice("Streaming via ".length).replace(/\.$/, "")
     : null;
@@ -109,6 +128,8 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
   const liveTone =
     tickers.status === "connected" ? "live" : streamDown ? "stale" : "degraded";
 
+  const activeFilterCount = (query.trim() ? 1 : 0) + (category ? 1 : 0);
+
   const changeOrder = (next: string) => {
     setOrder(next);
     setPage(1);
@@ -119,6 +140,11 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
   };
   const changePerPage = (next: number) => {
     setPerPage(next);
+    setPage(1);
+  };
+  const clearFilters = () => {
+    setQuery("");
+    setCategory(null);
     setPage(1);
   };
 
@@ -134,7 +160,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       "market_cap_usd",
       "volume_24h_usd",
     ];
-    const lines = rows.map((row) =>
+    const lines = visibleRows.map((row) =>
       [
         row.market_cap_rank ?? "",
         row.symbol ?? "",
@@ -193,7 +219,36 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         </div>
       </header>
 
-      <div className="markets-controls">
+      <div className="markets-toolbar-row">
+        <div className="markets-quick" role="group" aria-label="Quick market filters">
+          {SEGMENTS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={segment === item.id ? "is-active" : ""}
+              aria-pressed={segment === item.id}
+              onClick={() => setSegment(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="markets-filters-toggle"
+          aria-expanded={filtersOpen}
+          aria-controls="markets-filters-panel"
+          onClick={() => setFiltersOpen((value) => !value)}
+        >
+          Filters{activeFilterCount > 0 ? ` · ${activeFilterCount}` : ""}
+          <span aria-hidden="true">{filtersOpen ? "▴" : "▾"}</span>
+        </button>
+      </div>
+
+      <div
+        id="markets-filters-panel"
+        className={`markets-controls ${filtersOpen ? "is-open" : ""}`}
+      >
         <label>
           <span>Filter</span>
           <input
@@ -237,25 +292,28 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
         <div className="markets-controls-actions">
           {query || category ? (
             <button
+              type="button"
               className="markets-filter-clear"
-              onClick={() => {
-                setQuery("");
-                setCategory(null);
-                setPage(1);
-              }}
+              onClick={clearFilters}
               title="Clear the row filter and category"
             >
               Clear filters{query && category ? " · 2" : " · 1"}
             </button>
           ) : null}
           <button
+            type="button"
             className="workspace-action"
             onClick={() => markets.reload()}
             disabled={markets.loading || markets.refreshing}
           >
             {markets.refreshing ? "Refreshing…" : "Refresh"}
           </button>
-          <button className="workspace-action" onClick={exportCsv} disabled={rows.length === 0}>
+          <button
+            type="button"
+            className="workspace-action"
+            onClick={exportCsv}
+            disabled={visibleRows.length === 0}
+          >
             Export CSV
           </button>
         </div>
@@ -263,7 +321,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
 
       <div className="markets-summary" aria-label="Loaded market summary">
         <span>
-          <b>{rows.length}</b> rows
+          <b>{visibleRows.length}</b> rows
         </span>
         <span className="value-up">{summary.advancing} advancing</span>
         <span className="value-down">{summary.declining} declining</span>
@@ -311,25 +369,28 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
       ) : null}
 
       <CryptoMarketTable
-        rows={rows}
+        rows={visibleRows}
         liveTickers={tickers.bySymbol}
         onSelect={onOpenAsset}
         loading={markets.loading}
         emptyLabel={
           query
             ? `No loaded asset matches ${query}.`
-            : category
-              ? "No assets returned for this category."
-              : "No market rows returned."
+            : segment !== "all"
+              ? `No loaded asset is a ${segment === "gainers" ? "gainer" : "loser"} in the current 24h window.`
+              : category
+                ? "No assets returned for this category."
+                : "No market rows returned."
         }
       />
 
       <div className="markets-foot">
         <span>
-          Page {page} · {rows.length} rows · column headers sort the loaded page
+          Page {page} · {visibleRows.length} rows · column headers sort the loaded page
         </span>
         <div className="markets-pagination">
           <button
+            type="button"
             className="workspace-action"
             onClick={() => setPage((value) => Math.max(1, value - 1))}
             disabled={page === 1 || markets.loading}
@@ -337,6 +398,7 @@ export default function MarketsView({ onOpenAsset }: MarketsViewProps) {
             Previous
           </button>
           <button
+            type="button"
             className="workspace-action"
             onClick={() => setPage((value) => value + 1)}
             disabled={markets.loading || (markets.data?.data.markets.length ?? 0) < perPage}

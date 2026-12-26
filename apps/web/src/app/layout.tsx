@@ -4,6 +4,7 @@ import "@fontsource-variable/jetbrains-mono";
 
 import "./globals.css";
 import "./ux-polish.css";
+import "./ux-upgrade.css";
 
 export const metadata: Metadata = {
   title: "KLURIEN TERMINAL — Crypto Intelligence",

@@ -12,10 +12,22 @@ interface DataCenterProps {
 }
 
 function statusTone(status: string | null | undefined): string {
-  if (status === "ok" || status === "fresh") return "value-up";
-  if (status === "degraded" || status === "stale" || status === "partial") return "value-warn";
-  if (status === "error") return "value-down";
+  if (status === "ok" || status === "fresh" || status === "live") return "value-up";
+  if (status === "degraded" || status === "stale" || status === "partial" || status === "delayed") {
+    return "value-warn";
+  }
+  if (status === "error" || status === "unavailable") return "value-down";
   return "";
+}
+
+function badgeLabel(status: string | null | undefined): string {
+  if (status === "ok" || status === "fresh" || status === "live") return "LIVE";
+  if (status === "degraded" || status === "partial") return "DEGRADED";
+  if (status === "delayed") return "DELAYED";
+  if (status === "stale") return "STALE";
+  if (status === "error" || status === "unavailable") return "UNAVAILABLE";
+  if (status === "replay") return "REPLAY";
+  return (status ?? "unknown").replaceAll("_", " ").toUpperCase();
 }
 
 export default function DataCenter({ open, onClose }: DataCenterProps) {
@@ -31,11 +43,15 @@ export default function DataCenter({ open, onClose }: DataCenterProps) {
         <div className="command-head">
           <span className="command-kicker">DATA CENTER · PROVIDERS, CAPABILITIES, FRESHNESS</span>
           <div className="data-center-head-actions">
-            <button className="command-close" onClick={() => setRefreshTick((tick) => tick + 1)}>
-              REFRESH
+            <button
+              type="button"
+              className="workspace-action data-center-refresh"
+              onClick={() => setRefreshTick((tick) => tick + 1)}
+            >
+              Refresh
             </button>
-            <button className="command-close" onClick={onClose} aria-label="Close data center">
-              ESC
+            <button type="button" className="command-close" onClick={onClose} aria-label="Close data center">
+              Close ✕
             </button>
           </div>
         </div>
@@ -47,7 +63,18 @@ export default function DataCenter({ open, onClose }: DataCenterProps) {
             </div>
           ) : null}
           {providers.loading && !envelope ? (
-            <div className="data-center-loading">QUERYING PROVIDER DIRECTORY…</div>
+            <div className="data-center-loading" role="status">
+              <span>Loading provider directory…</span>
+              <div className="data-center-skeleton-grid" aria-hidden="true">
+                {[0, 1, 2].map((item) => (
+                  <div className="data-center-skeleton-card" key={item}>
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : null}
 
           {envelope ? (
@@ -76,11 +103,17 @@ export default function DataCenter({ open, onClose }: DataCenterProps) {
                         <p>{provider.name}</p>
                       </div>
                       <div className="provider-badges">
-                        <span className={`provider-badge ${statusTone(provider.health?.status)}`}>
-                          HEALTH {provider.health?.status?.toUpperCase() ?? "UNKNOWN"}
+                        <span
+                          className={`provider-badge ${statusTone(provider.health?.status)}`}
+                          title={`Health status: ${provider.health?.status ?? "unknown"}`}
+                        >
+                          Health {badgeLabel(provider.health?.status)}
                         </span>
-                        <span className={`provider-badge ${statusTone(provider.freshness.status)}`}>
-                          DATA {provider.freshness.status.toUpperCase()}
+                        <span
+                          className={`provider-badge ${statusTone(provider.freshness.status)}`}
+                          title={`Data freshness: ${provider.freshness.status}`}
+                        >
+                          Data {badgeLabel(provider.freshness.status)}
                         </span>
                       </div>
                     </header>

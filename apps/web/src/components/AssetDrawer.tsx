@@ -61,8 +61,8 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
     >
       <div className="command-head">
         <span className="command-kicker">Asset research</span>
-        <button className="command-close" onClick={onClose} aria-label="Close asset detail">
-          Esc ×
+        <button type="button" className="command-close" onClick={onClose} aria-label="Close asset detail">
+          Close ✕
         </button>
       </div>
 
@@ -153,10 +153,10 @@ export default function AssetDrawer({ assetId, onClose, onOpenChart }: AssetDraw
           </div>
 
           {data.description ? (
-            <section className="asset-detail-about">
-              <span className="provider-section-label">About</span>
+            <details className="asset-detail-about section-disclosure asset-about-details">
+              <summary>About {data.name}</summary>
               <p>{data.description}</p>
-            </section>
+            </details>
           ) : null}
 
           <div className="asset-detail-links">

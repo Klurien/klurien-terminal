@@ -56,8 +56,8 @@ export default function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps)
     <Dialog open={open} label="Keyboard shortcuts" className="shortcuts-panel" onClose={onClose}>
       <div className="command-head">
         <span className="command-kicker">KEYBOARD REFERENCE</span>
-        <button className="command-close" onClick={onClose} aria-label="Close keyboard shortcuts">
-          ESC
+        <button type="button" className="command-close" onClick={onClose} aria-label="Close keyboard shortcuts">
+          Close ✕
         </button>
       </div>
       <div className="shortcuts-body">

@@ -50,8 +50,8 @@ export default function AuthPanel({ open, onClose, onSuccess }: AuthPanelProps) 
     <Dialog open={open} label="Sign in to Klurien" className="auth-panel" onClose={onClose}>
         <div className="command-head">
           <span className="command-kicker">KLURIEN IDENTITY</span>
-          <button className="command-close" onClick={onClose} aria-label="Close sign in">
-            ESC
+          <button type="button" className="command-close" onClick={onClose} aria-label="Close sign in">
+            Close ✕
           </button>
         </div>
 

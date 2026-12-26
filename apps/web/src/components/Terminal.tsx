@@ -763,6 +763,7 @@ export default function Terminal() {
     if (symbol) setStoredActive(symbol);
     if (urlInterval) setInterval(urlInterval);
     if (urlRange) setRange(urlRange);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL params are only readable after hydration and must override persisted preferences
     setUrlReady(true);
   }, [setInterval, setRange, setStoredActive, setStoredView]);
 
@@ -1200,6 +1201,17 @@ export default function Terminal() {
                 </button>
               </div>
             </details>
+            <button
+              role="tab"
+              aria-selected={workspaceView === "learn"}
+              className={`workspace-tab workspace-tab-mobile ${
+                workspaceView === "learn" ? "is-active" : ""
+              }`}
+              onClick={() => setStoredView("learn")}
+            >
+              <WorkspaceIcon id="learn" />
+              <span>Learn</span>
+            </button>
             <div className="workspace-tab-tail">
               <InstrumentChip
                 symbol={active}
@@ -1286,6 +1298,7 @@ export default function Terminal() {
               }}
               onOpenMarkets={() => setStoredView("markets")}
               watchlist={watchlist}
+              watchlistOpen={watchlistOpen}
               onSelectSymbol={selectSymbol}
             />
           ) : workspaceView === "markets" ? (

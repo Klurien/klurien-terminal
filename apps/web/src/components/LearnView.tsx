@@ -43,10 +43,37 @@ export default function LearnView() {
         </div>
       </header>
 
-      <div className="learn-progress" aria-label="Lesson progress">
-        <span style={{ width: `${progress}%` }} />
-        <em>{progress}% complete</em>
+      <div className="learn-progress-row">
+        <div
+          className="learn-progress"
+          role="progressbar"
+          aria-label="Lesson progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress}
+        >
+          <span style={{ width: `${progress}%` }} />
+        </div>
+        <span className="learn-progress-label">
+          {readIds.length} of {LESSONS.length} read · {progress}% complete
+        </span>
       </div>
+
+      <label className="learn-mobile-select">
+        <span>Lesson</span>
+        <select
+          value={lesson.id}
+          onChange={(event) => select(event.target.value)}
+          aria-label="Choose a lesson"
+        >
+          {LESSONS.map((item, itemIndex) => (
+            <option key={item.id} value={item.id}>
+              {String(itemIndex + 1).padStart(2, "0")} · {item.title}
+              {readIds.includes(item.id) ? " ✓" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <div className="learn-grid">
         <nav className="learn-rail" aria-label="Lessons">

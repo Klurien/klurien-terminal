@@ -1,12 +1,13 @@
 "use client";
 
 import {
+  DATA_STATUS_LABEL,
   describeStatus,
   healthProviderStatus,
   metaStatus,
   worstStatus,
 } from "@/lib/dataStatus";
-import type { HealthState } from "@/lib/hooks";
+import { useClock, type HealthState } from "@/lib/hooks";
 import type { ProvenanceMeta } from "@/lib/types";
 import DataStatusBadge from "./DataStatusBadge";
 
@@ -17,16 +18,15 @@ interface StatusBarProps {
   onOpenDataCenter: () => void;
 }
 
-function healthTone(status: string | undefined): string {
-  if (status === "ok" || status === "live") return "is-ok";
-  if (status === "degraded" || status === "partial" || status === "stale" || status === "delayed") {
-    return "is-warn";
-  }
-  if (status === "error" || status === "unavailable") return "is-error";
-  return "";
+function platformTone(status: string): string {
+  if (status === "live") return "is-ok";
+  if (status === "unavailable") return "is-error";
+  return "is-warn";
 }
 
 export default function StatusBar({ health, meta, barsError, onOpenDataCenter }: StatusBarProps) {
+  const clock = useClock();
+  const time = clock ? `${clock.toISOString().slice(11, 19)}Z` : "--:--:--Z";
   const data = health.envelope?.data;
   const providers = data?.checks.providers ?? [];
   const freshness = data?.checks.data_freshness ?? {};
@@ -38,42 +38,63 @@ export default function StatusBar({ health, meta, barsError, onOpenDataCenter }:
   const healthyCount = providerInfos.filter((entry) => entry.info.status === "live").length;
   const providerTitle = providerInfos.map(({ info }) => describeStatus(info)).join("\n\n");
   const db = data?.checks.database;
-  const apiStatus = health.error ? "offline" : data?.status ?? "checking";
+  const apiStatus = health.error ? "offline" : (data?.status ?? "checking");
   const seriesInfo = metaStatus(meta, barsError);
+
+  const platformStatus =
+    health.error || apiStatus === "offline"
+      ? "unavailable"
+      : apiStatus === "checking"
+        ? "checking"
+        : apiStatus !== "ok" || (db != null && db.status !== "ok")
+          ? "degraded"
+          : "live";
+  const platformLabel =
+    platformStatus === "live"
+      ? "Platform LIVE"
+      : platformStatus === "checking"
+        ? "Platform checking…"
+        : platformStatus === "degraded"
+          ? "Platform DEGRADED"
+          : "Platform UNAVAILABLE";
+  const platformTitle = `API ${apiStatus} · DB ${db?.status ?? "—"}`;
 
   return (
     <footer className="statusbar" aria-label="System status">
       <div className="statusbar-left">
-        <span className={`status-item api-status ${healthTone(apiStatus === "checking" ? "degraded" : apiStatus)}`}>
+        <span
+          className={`status-item api-status ${platformTone(platformStatus)}`}
+          title={platformTitle}
+        >
           <span className="status-dot" aria-hidden="true" />
-          API {apiStatus}
-        </span>
-        <span className={`status-item ${healthTone(db?.status)}`}>
-          DB {db?.status ?? "—"}
+          {platformLabel}
         </span>
         <span className="status-sep" aria-hidden="true" />
-        <span className="status-providers" aria-label="Provider health">
+        <span className="status-providers" aria-label="Source health">
           {health.loading && providers.length === 0 ? (
-            <span className="status-provider">Checking providers…</span>
+            <span className="status-provider">Checking sources…</span>
           ) : health.error && providers.length === 0 ? (
             <span className="status-provider is-error" title={health.error}>
-              Provider health unavailable
+              Sources UNAVAILABLE
             </span>
           ) : providers.length === 0 ? (
-            <span className="status-provider">No providers reported</span>
+            <span className="status-provider">Sources not reported</span>
           ) : worst && worst !== "live" ? (
             <button
-              className={`status-provider status-data-warning ${healthTone(worst)}`}
+              type="button"
+              className={`status-provider status-data-warning ${platformTone(
+                worst === "unavailable" ? "unavailable" : "degraded",
+              )}`}
               onClick={onOpenDataCenter}
               title={providerTitle}
             >
               <span className="status-dot" aria-hidden="true" />
-              Providers {healthyCount}/{providers.length} · {worst}
+              Sources {DATA_STATUS_LABEL[worst]} · {healthyCount}/{providers.length} healthy
             </button>
           ) : (
             <span className="status-provider is-ok" title={providerTitle}>
               <span className="status-dot" aria-hidden="true" />
-              Providers {healthyCount}/{providers.length} live
+              Sources LIVE · {healthyCount}/{providers.length} healthy
             </span>
           )}
         </span>
@@ -85,8 +106,12 @@ export default function StatusBar({ health, meta, barsError, onOpenDataCenter }:
         ) : (
           <span className="status-item status-source">{barsError ? "Series error" : "No series"}</span>
         )}
+        <span className="status-sep status-sep-clock" aria-hidden="true" />
+        <span className="status-item status-clock utc-clock" title="Coordinated Universal Time">
+          {time} UTC
+        </span>
         <span className="status-sep" aria-hidden="true" />
-        <button className="status-item status-button" onClick={onOpenDataCenter}>
+        <button type="button" className="status-item status-button" onClick={onOpenDataCenter}>
           Data center
         </button>
       </div>
