@@ -745,6 +745,40 @@ export default function VisualizationStudio({
             <p>{definition?.description}</p>
           </div>
           <div className="viz-selected-actions">
+            <label className="viz-mobile-picker">
+              <span>Visual type</span>
+              <select
+                value={definition?.id ?? ""}
+                onChange={(event) => {
+                  const next = entries.find(
+                    (entry) => entry.definition.id === event.target.value && entry.support.ok,
+                  );
+                  if (!next) return;
+                  setDefinitionId(next.definition.id);
+                  setFamily(next.definition.family);
+                }}
+                aria-label="Choose a visualization"
+              >
+                {definition && !selectedEntry?.support.ok ? (
+                  <option value={definition.id}>{definition.label} · unavailable</option>
+                ) : null}
+                {VIZ_FAMILIES.map((familyItem) => {
+                  const familyEntries = entries.filter(
+                    (entry) => entry.definition.family === familyItem.id && entry.support.ok,
+                  );
+                  if (familyEntries.length === 0) return null;
+                  return (
+                    <optgroup key={familyItem.id} label={familyItem.label}>
+                      {familyEntries.map((entry) => (
+                        <option key={entry.definition.id} value={entry.definition.id}>
+                          {entry.definition.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+            </label>
             <button
               className="workspace-action viz-browse-action"
               onClick={() =>
@@ -773,46 +807,53 @@ export default function VisualizationStudio({
 
         {autoMode && activeDataset ? (
           <p className="viz-live-source">
-            Live source · <b>{activeDataset.label}</b> · {activeDataset.provenance.source}
+            Live chart context · <b>{activeDataset.label}</b> · {activeDataset.provenance.source}
           </p>
         ) : null}
 
         {definition ? (
-          <div className="viz-method">
-            <span className="provider-section-label">Method &amp; conventions</span>
-            <p>{definition.method}</p>
-            <div className="viz-method-grid">
-              <div>
-                <span>Method version</span>
-                <b>{definition.methodVersion}</b>
+          <details className="viz-method">
+            <summary>
+              <span className="provider-section-label">Method &amp; conventions</span>
+              <span className="viz-method-summary">
+                {definition.methodVersion} · {activeDataset?.provenance.timezone ?? "UTC"}
+              </span>
+            </summary>
+            <div className="viz-method-body">
+              <p>{definition.method}</p>
+              <div className="viz-method-grid">
+                <div>
+                  <span>Method version</span>
+                  <b>{definition.methodVersion}</b>
+                </div>
+                <div>
+                  <span>Data requirements</span>
+                  <b>{definition.dataRequirements.join(" · ")}</b>
+                </div>
+                <div>
+                  <span>Timezone</span>
+                  <b>{activeDataset?.provenance.timezone ?? "UTC"}</b>
+                </div>
+                <div>
+                  <span>Provenance</span>
+                  <b
+                    title={
+                      activeDataset?.provenance.resultHash ?? activeDataset?.provenance.source
+                    }
+                  >
+                    {activeDataset?.provenance.resultHash
+                      ? `${activeDataset.provenance.resultHash.slice(0, 20)}…`
+                      : (activeDataset?.label ?? "Live chart series")}
+                  </b>
+                </div>
               </div>
-              <div>
-                <span>Data requirements</span>
-                <b>{definition.dataRequirements.join(" · ")}</b>
-              </div>
-              <div>
-                <span>Timezone</span>
-                <b>{activeDataset?.provenance.timezone ?? "UTC"}</b>
-              </div>
-              <div>
-                <span>Provenance</span>
-                <b
-                  title={
-                    activeDataset?.provenance.resultHash ?? activeDataset?.provenance.source
-                  }
-                >
-                  {activeDataset?.provenance.resultHash
-                    ? `${activeDataset.provenance.resultHash.slice(0, 20)}…`
-                    : (activeDataset?.label ?? "Live chart series")}
-                </b>
-              </div>
+              <p className="viz-method-note">
+                This representation reads the selected dataset. Pinned research datasets never
+                refetch market data, so a saved artifact reproduces the same inputs; live chart bars
+                are labelled as live and are not reproducible snapshots.
+              </p>
             </div>
-            <p className="viz-method-note">
-              This representation reads the selected dataset. Pinned research datasets never
-              refetch market data, so a saved artifact reproduces the same inputs; live chart bars
-              are labelled as live and are not reproducible snapshots.
-            </p>
-          </div>
+          </details>
         ) : null}
 
         {savedConfigs.length > 0 ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import { formatCompact, formatPrice, formatUtc } from "@/lib/format";
@@ -279,19 +279,22 @@ function OnchainPortfolio({ defaultAddress }: { defaultAddress: string }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [walletNotice, setWalletNotice] = useState<string | null>(null);
-  const [hasProvider, setHasProvider] = useState(false);
   const [result, setResult] = useState<OnchainResult | null>(null);
   const [showFlagged, setShowFlagged] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const autoReadRef = useRef("");
+  const [previousDefaultAddress, setPreviousDefaultAddress] = useState(defaultAddress);
+  const hasProvider = useSyncExternalStore(
+    () => () => {},
+    () => typeof window !== "undefined" && Boolean(window.ethereum),
+    () => false,
+  );
 
-  useEffect(() => {
+  // Adjust the input when the linked address changes without an extra effect.
+  if (defaultAddress !== previousDefaultAddress) {
+    setPreviousDefaultAddress(defaultAddress);
     if (defaultAddress) setAddressInput(defaultAddress);
-  }, [defaultAddress]);
-
-  useEffect(() => {
-    setHasProvider(typeof window !== "undefined" && Boolean(window.ethereum));
-  }, []);
+  }
 
   const readOnchainFor = useCallback(async (rawAddress: string, targetChain: OnchainChain) => {
     const address = rawAddress.trim();
@@ -1318,23 +1321,26 @@ export default function WalletView({ signedIn, onRequestSignIn }: WalletViewProp
       </div>
 
       <div className="wallet-panel" hidden={walletTab !== "overview"}>
-        <ol className="wallet-onboarding" aria-label="Getting started with the wallet">
-          <li>
-            <b>1 · Create, connect or inspect</b>
-            <span>
-              Create a Klurien Wallet in this browser, link an external wallet, or paste any public
-              0x address below.
-            </span>
-          </li>
-          <li>
-            <b>2 · Read your account</b>
-            <span>Balances, positions, open orders and recent fills, as the venue reports them.</span>
-          </li>
-          <li>
-            <b>3 · Learn the terms</b>
-            <span>Open Learn for plain-language explanations of networks, gas and addresses.</span>
-          </li>
-        </ol>
+        <details className="wallet-onboarding-disclosure" open>
+          <summary>Getting started with the wallet</summary>
+          <ol className="wallet-onboarding" aria-label="Getting started with the wallet">
+            <li>
+              <b>1 · Create, connect or inspect</b>
+              <span>
+                Create a Klurien Wallet in this browser, link an external wallet, or paste any public
+                0x address below.
+              </span>
+            </li>
+            <li>
+              <b>2 · Read your account</b>
+              <span>Balances, positions, open orders and recent fills, as the venue reports them.</span>
+            </li>
+            <li>
+              <b>3 · Learn the terms</b>
+              <span>Open Learn for plain-language explanations of networks, gas and addresses.</span>
+            </li>
+          </ol>
+        </details>
 
       <section className="wallet-section wallet-links-section" aria-label="Verified wallet links">
         <div className="wallet-section-head">

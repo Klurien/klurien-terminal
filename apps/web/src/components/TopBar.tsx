@@ -1,6 +1,5 @@
 "use client";
 
-import { useClock } from "@/lib/hooks";
 import type { User } from "@/lib/types";
 
 interface TopBarProps {
@@ -32,21 +31,8 @@ export default function TopBar({
   onOpenAssistant,
   onLogout,
 }: TopBarProps) {
-  const clock = useClock();
-  const time = clock ? `${clock.toISOString().slice(11, 19)}Z` : "--:--:--Z";
-
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          K
-        </span>
-        <span className="brand-lockup">
-          <span className="brand-name">KLURIEN</span>
-          <span className="brand-sub">TERMINAL</span>
-        </span>
-      </div>
-
       <button
         type="button"
         className={`topbar-more ${navOpen ? "is-active" : ""}`}
@@ -58,6 +44,16 @@ export default function TopBar({
       >
         <span aria-hidden="true">{navOpen ? "✕" : "☰"}</span>
       </button>
+
+      <div className="brand">
+        <span className="brand-mark" aria-hidden="true">
+          K
+        </span>
+        <span className="brand-lockup">
+          <span className="brand-name">KLURIEN</span>
+          <span className="brand-sub">TERMINAL</span>
+        </span>
+      </div>
 
       <button
         className="search-trigger"
@@ -109,9 +105,6 @@ export default function TopBar({
             Sign in
           </button>
         )}
-        <span className="utc-clock" title="Coordinated Universal Time">
-          {time}
-        </span>
       </div>
     </header>
   );

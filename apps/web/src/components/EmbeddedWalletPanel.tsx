@@ -160,7 +160,7 @@ function DialogHeader({
         <b>{title}</b>
       </div>
       <button type="button" className="command-close" onClick={onClose} aria-label={closeLabel}>
-        ESC
+        Close ✕
       </button>
     </div>
   );

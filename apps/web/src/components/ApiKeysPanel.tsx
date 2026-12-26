@@ -119,8 +119,8 @@ export default function ApiKeysPanel({
     <Dialog open={open} label="API keys" className="api-keys-panel" onClose={close}>
         <div className="command-head">
           <span className="command-kicker">ACCOUNT · API KEYS</span>
-          <button className="command-close" onClick={close} aria-label="Close API keys">
-            ESC
+          <button type="button" className="command-close" onClick={close} aria-label="Close API keys">
+            Close ✕
           </button>
         </div>
 

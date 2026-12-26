@@ -209,10 +209,37 @@ function matchesQuery(text: string, query: string): boolean {
     .every((token) => haystack.includes(token));
 }
 
-function sectionLabel(type: Option["type"]): string {
-  if (type === "command") return "COMMANDS";
-  if (type === "recent") return "RECENT INSTRUMENTS";
-  return "INSTRUMENTS";
+type CommandGroup = "navigate" | "tools" | "account";
+
+const COMMAND_GROUP_ORDER: Record<CommandGroup, number> = {
+  navigate: 0,
+  tools: 1,
+  account: 2,
+};
+
+function commandGroup(command: Command): CommandGroup {
+  if (command.id.endsWith("-view")) return "navigate";
+  if (
+    command.id === "account" ||
+    command.id === "api-keys" ||
+    command.id === "admin" ||
+    command.id === "signout"
+  ) {
+    return "account";
+  }
+  return "tools";
+}
+
+function commandGroupLabel(group: CommandGroup): string {
+  if (group === "navigate") return "Navigate";
+  if (group === "account") return "Account";
+  return "Tools";
+}
+
+function optionSection(option: Option): string {
+  if (option.type === "command") return commandGroupLabel(commandGroup(option.command));
+  if (option.type === "recent") return "Recent instruments";
+  return "Instruments";
 }
 
 export default function CommandSearch({
@@ -319,7 +346,14 @@ export default function CommandSearch({
     if (signedIn) list.push(API_KEYS_COMMAND);
     if (isAdmin) list.push(ADMIN_COMMAND);
     if (signedIn) list.push(SIGN_OUT_COMMAND);
-    return list;
+    return list
+      .map((command, index) => ({ command, index }))
+      .sort(
+        (left, right) =>
+          COMMAND_GROUP_ORDER[commandGroup(left.command)] -
+            COMMAND_GROUP_ORDER[commandGroup(right.command)] || left.index - right.index,
+      )
+      .map((entry) => entry.command);
   }, [isAdmin, signedIn]);
 
   const hasQuery = query.trim().length > 0;
@@ -403,9 +437,9 @@ export default function CommandSearch({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="command-head">
-          <span className="command-kicker">GLOBAL COMMAND · INSTRUMENT SEARCH</span>
-          <button className="command-close" onClick={onClose} aria-label="Close search">
-            ESC
+          <span className="command-kicker">Search instruments &amp; commands</span>
+          <button type="button" className="command-close" onClick={onClose} aria-label="Close search">
+            Close ✕
           </button>
         </div>
         <div className="command-input-row">
@@ -445,11 +479,12 @@ export default function CommandSearch({
 
           {options.map((option, index) => {
             const previous = options[index - 1];
-            const showSection = !previous || previous.type !== option.type;
+            const section = optionSection(option);
+            const showSection = !previous || optionSection(previous) !== section;
             const active = index === safeIndex;
             return (
               <Fragment key={option.key}>
-                {showSection ? <div className="command-section">{sectionLabel(option.type)}</div> : null}
+                {showSection ? <div className="command-section">{section}</div> : null}
                 {option.type === "command" ? (
                   <button
                     id={`search-cmd-${option.command.id}`}
@@ -464,7 +499,6 @@ export default function CommandSearch({
                     </span>
                     <span className="result-symbol">{option.command.label}</span>
                     <span className="result-name">{option.command.hint}</span>
-                    <span className="result-origin is-local">COMMAND</span>
                   </button>
                 ) : option.type === "recent" ? (
                   <button
@@ -480,7 +514,6 @@ export default function CommandSearch({
                     </span>
                     <span className="result-symbol">{option.symbol}</span>
                     <span className="result-name">Recently viewed</span>
-                    <span className="result-origin">RECENT</span>
                   </button>
                 ) : (
                   <button
@@ -528,7 +561,6 @@ export default function CommandSearch({
           <span>
             <kbd>esc</kbd> close
           </span>
-          <span className="command-foot-note">Catalog · commands · recent</span>
         </div>
       </div>
     </div>

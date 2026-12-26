@@ -369,15 +369,20 @@ export default function DepositPanel({
             </>
           ) : config && config.status === "not_configured" ? (
             <div className="deposit-state" role="status">
-              <b>Fiat purchases are not configured</b>
+              <b>Card and bank purchases are not available yet</b>
               <p>
-                This deployment has no on-ramp provider credentials yet. Missing server
-                configuration: {config.missing_configuration.join(", ") || "provider API key"}.
-              </p>
-              <p>
-                Nothing is simulated. To fund your wallet today, buy crypto on an exchange you
+                This deployment has not connected a third-party on-ramp provider, so nothing is
+                simulated or charged here. To fund your wallet today, buy crypto on an exchange you
                 already use and send it to the {network.label} deposit address shown on this page.
               </p>
+              <details className="section-disclosure deposit-operator-details">
+                <summary>Setup details for operators</summary>
+                <p className="deposit-note">
+                  Missing server configuration:{" "}
+                  {config.missing_configuration.join(", ") || "provider API key"}. Live fiat
+                  purchases stay off until the server has provider credentials.
+                </p>
+              </details>
             </div>
           ) : config && config.status === "misconfigured" ? (
             <div className="deposit-state" role="status">

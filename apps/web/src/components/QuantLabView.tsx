@@ -696,12 +696,35 @@ export default function QuantLabView({
         </div>
       </header>
       {!signedIn ? (
-        <div className="company-state">
+        <div className="company-state quant-signin">
           <span className="state-kicker">Sign-in required</span>
           <p className="state-title">Quant Lab runs are stored per user and pinned to their data.</p>
           <p className="state-note">
             Sign in to run statistics, risk studies and backtests on immutable snapshots.
           </p>
+          <ul className="state-capabilities" aria-label="Quant Lab capabilities">
+            <li>
+              <b>Statistics &amp; correlation</b>
+              <span>
+                Descriptive statistics, return distributions, autocorrelation, ADF stationarity,
+                Pearson/Spearman and rolling correlation on daily closes.
+              </span>
+            </li>
+            <li>
+              <b>Risk &amp; volatility</b>
+              <span>
+                Annualized volatility, drawdown, Sharpe, Sortino, VaR and CVaR per symbol plus an
+                equal-weight portfolio view.
+              </span>
+            </li>
+            <li>
+              <b>Backtest &amp; verify</b>
+              <span>
+                Long-only simulation with close signals, next-open fills, explicit costs and
+                SHA-256 pinned snapshots you can replay.
+              </span>
+            </li>
+          </ul>
           <button className="state-action" onClick={onRequestSignIn}>
             Sign in
           </button>

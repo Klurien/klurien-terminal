@@ -233,6 +233,7 @@ export default function NewsView({ onInspect }: NewsViewProps) {
   const [dateFilter, setDateFilter] = useState<DateFilter>("all");
   const [onlySaved, setOnlySaved] = useState(false);
   const [onlyUnread, setOnlyUnread] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [mode, setMode] = usePersistentState<NewsMode>("klurien.newsMode.v1", "editorial");
   const [bookmarks, setBookmarks] = usePersistentState<string[]>("klurien.newsBookmarks.v1", []);
@@ -347,6 +348,7 @@ export default function NewsView({ onInspect }: NewsViewProps) {
   const hiddenForTimestamp = dateFilterActive
     ? items.filter((item) => timestampOf(item) == null).length
     : 0;
+  const activeNewsFilters = (source !== "all" ? 1 : 0) + (topic !== "all" ? 1 : 0);
 
   const toggleSaved = (id: string) => {
     setBookmarks(bookmarks.includes(id) ? bookmarks.filter((entry) => entry !== id) : [id, ...bookmarks]);
@@ -483,14 +485,30 @@ export default function NewsView({ onInspect }: NewsViewProps) {
         >
           Unread <em>{unreadCount}</em>
         </button>
+        <button
+          type="button"
+          className={`news-filters-toggle ${filtersOpen ? "is-open" : ""}`}
+          onClick={() => setFiltersOpen((value) => !value)}
+          aria-expanded={filtersOpen}
+          aria-controls="news-filters-panel"
+        >
+          Filters{activeNewsFilters > 0 ? ` · ${activeNewsFilters}` : ""}
+          <span aria-hidden="true">{filtersOpen ? "▴" : "▾"}</span>
+        </button>
       </div>
 
-      <div className="news-ws-filters">
+      <div
+        id="news-filters-panel"
+        className={`news-ws-filters ${filtersOpen ? "is-open" : ""}`}
+      >
         <div className="news-ws-filter-group" role="group" aria-label="Publisher">
           <span className="filter-label">Publisher</span>
           <button
             className={source === "all" ? "is-active" : ""}
-            onClick={() => setSource("all")}
+            onClick={() => {
+              setSource("all");
+              setFiltersOpen(false);
+            }}
             aria-pressed={source === "all"}
           >
             All <em>{items.length}</em>
@@ -499,7 +517,10 @@ export default function NewsView({ onInspect }: NewsViewProps) {
             <button
               key={entry.id}
               className={source === entry.id ? "is-active" : ""}
-              onClick={() => setSource(entry.id)}
+              onClick={() => {
+                setSource(entry.id);
+                setFiltersOpen(false);
+              }}
               aria-pressed={source === entry.id}
             >
               {entry.name} <em>{entry.count}</em>
@@ -510,7 +531,10 @@ export default function NewsView({ onInspect }: NewsViewProps) {
           <span className="filter-label">Topic</span>
           <button
             className={topic === "all" ? "is-active" : ""}
-            onClick={() => setTopic("all")}
+            onClick={() => {
+              setTopic("all");
+              setFiltersOpen(false);
+            }}
             aria-pressed={topic === "all"}
           >
             All
@@ -519,7 +543,10 @@ export default function NewsView({ onInspect }: NewsViewProps) {
             <button
               key={entry.id}
               className={topic === entry.id ? "is-active" : ""}
-              onClick={() => setTopic(topic === entry.id ? "all" : entry.id)}
+              onClick={() => {
+                setTopic(topic === entry.id ? "all" : entry.id);
+                setFiltersOpen(false);
+              }}
               aria-pressed={topic === entry.id}
               title="Keyword tag derived from headline text, not an editorial category"
             >

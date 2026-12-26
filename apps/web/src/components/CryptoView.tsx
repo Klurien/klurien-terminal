@@ -21,17 +21,17 @@ import {
 import type { CryptoCatalogAsset } from "@/lib/types";
 
 const STATUS_TEXT: Record<VenueStatus, string> = {
-  connected: "Connected",
-  connecting: "Connecting",
-  reconnecting: "Reconnecting",
-  unavailable: "Unavailable",
-  idle: "Idle",
-  not_listed: "Not listed",
-  stale: "Stale",
+  connected: "LIVE",
+  connecting: "DEGRADED",
+  reconnecting: "DEGRADED",
+  unavailable: "UNAVAILABLE",
+  idle: "UNAVAILABLE",
+  not_listed: "NOT LISTED",
+  stale: "STALE",
 };
 
 function statusLabel(status: VenueStatus): string {
-  return STATUS_TEXT[status] ?? status.replaceAll("_", " ").replace(/^\w/, (char) => char.toUpperCase());
+  return STATUS_TEXT[status] ?? status.replaceAll("_", " ").toUpperCase();
 }
 
 function venueTone(status: VenueStatus): string {

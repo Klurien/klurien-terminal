@@ -214,6 +214,29 @@ export default function ResearchView({ symbol, signedIn, onRequestSignIn }: Rese
             Sign in to run reproducible analyses, revisit past results and replay them against
             pinned datasets.
           </p>
+          <ul className="state-capabilities" aria-label="Research log capabilities">
+            <li>
+              <b>Pinned snapshots</b>
+              <span>
+                Every run stores its inputs, dataset snapshot and SHA-256 result hash so it can be
+                replayed without refetching market data.
+              </span>
+            </li>
+            <li>
+              <b>Verification</b>
+              <span>
+                Recompute results against the stored snapshot and inspect drift, missing data or
+                calculation mismatches.
+              </span>
+            </li>
+            <li>
+              <b>Quant &amp; company reports</b>
+              <span>
+                Revisit Quant Lab analyses and company snapshot reports from one reproducibility
+                log.
+              </span>
+            </li>
+          </ul>
           <button className="state-action" onClick={onRequestSignIn}>
             Sign in
           </button>

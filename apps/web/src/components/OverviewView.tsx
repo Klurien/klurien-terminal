@@ -18,6 +18,8 @@ interface OverviewViewProps {
   onOpenAsset: (row: CryptoMarketRow) => void;
   onOpenMarkets: () => void;
   watchlist?: string[];
+  /** When the watchlist column is visible it already shows these rows. */
+  watchlistOpen?: boolean;
   onSelectSymbol?: (symbol: string) => void;
 }
 
@@ -63,6 +65,7 @@ export default function OverviewView({
   onOpenAsset,
   onOpenMarkets,
   watchlist = [],
+  watchlistOpen = false,
   onSelectSymbol,
 }: OverviewViewProps) {
   const overview = useCryptoOverview();
@@ -363,7 +366,7 @@ export default function OverviewView({
         </section>
       </div>
 
-      {watchRows.length > 0 ? (
+      {!watchlistOpen && watchRows.length > 0 ? (
         <div className="overview-watch-strip" aria-label="Your watchlist">
           <span>Your watchlist</span>
           {watchRows.map((item) => (
